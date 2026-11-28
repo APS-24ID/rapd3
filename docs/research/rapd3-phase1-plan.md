@@ -223,7 +223,7 @@ Outlines only. Each needs its own plan when it is next.
 1. **What "under 60 seconds" covers.** The whole chain, from a completed dataset being announced to the DIMPLE result. It is an aim to work toward, not a condition for finishing the phase.
 2. **Sign-in.** RAPD 3 stores no passwords in phase 1: Auth0 at NE-CAT, one local user on a personal system. It is built so another site can use a different way of signing in (section 3.1).
 3. **When the feed and a local edit disagree.** The feed keeps the fields it sends up to date; RAPD 3 edits the rest; records made in RAPD 3 are never touched by a feed.
-4. **Where the code lives.** One public repository on GitHub, `APS-24ID/rapd3` (created 2026-11-28), holding the code, the UI and the documentation, published as several pip packages (D 5.0). The NE-CAT site package (`rapd3-necat`) lives in a repository of its own, because it holds NE-CAT's configuration and other sites never install it. Tools from outside are found through Python entry points, so they can live in any repository. The three planning documents move into `docs/research/` in `APS-24ID/rapd3`.
+4. **Where the code lives.** One public repository on GitHub, `APS-24ID/rapd3` (created 2026-11-28), holding the code, the UI and the documentation, published as several pip packages (D 5.0). The NE-CAT site package (`rapd3-necat`) lives in a private repository of its own, because it holds NE-CAT's configuration and other sites never install it. Tools from outside are found through Python entry points, so they can live in any repository. The three planning documents move into `docs/research/` in `APS-24ID/rapd3`.
 
 ### 8.2 Still open
 
@@ -236,7 +236,6 @@ Each has a recommendation. M1 can start without any of them; the milestone that 
 5. **What the storage in the second goal is.** What it is, how data reaches it, and whether machines beside it can call the hub. *Needed only to confirm that section 3.2 leaves the door open.*
 6. **Records in phase 1.** I have proposed users, groups, sessions, projects, samples and project files, and left out dewars, pucks and shipping (section 3.1). *Needed for M2.*
 7. **Where the tests that need real data run,** now that the code will be on GitHub and NE-CAT's runners are attached to GitLab (section 3.5). *Needed during M1.*
-8. **Where `rapd3-necat` lives,** and whether it is private. *Needed by M1's feed work.*
 
 ---
 
