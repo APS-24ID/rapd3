@@ -245,13 +245,15 @@ Outlines only. Each needs its own plan when it is next.
 
 5. **Outside display and the shared record (2026-11-29).** Outside systems such as remote display RAPD 3's results. The hub keeps a private store and writes a shared, permanent record, read-only to others, with a version number on every record and ids shared across systems. At NE-CAT, a new MongoDB database, not RAPD 2's, with RAPD 2's results copied in unchanged (section 3.4; `docs/adr/0001-shared-record-beside-a-private-working-store.md`).
 
+6. **No Redis in the core (2026-11-29).** Workers and the hub talk over HTTP. At NE-CAT Redis is the sender's input and, where remote or the collection software want it, an output for events, both in the site package (`docs/adr/0002-no-redis-in-the-core.md`).
+
 ### 8.2 Still open
 
 Each has a recommendation. M1 can start without any of them; the milestone that needs each answer is named.
 
 1. **Machines for the measurements.** Undetermined for now. M0 starts on whatever machine is to hand. *Needed to finish M0, and before M4.*
 2. **How the NE-CAT adapter reads the remote system.** Through the Authenticator's HTTP interface, or from the `remote` database directly. Recommendation: the HTTP interface, so RAPD 3 depends on no database of another system. I have not checked that it offers everything needed. *Needed for M2.*
-3. **Who must receive the broadcast in phase 1, and how they listen.** The web page, command line and agents are covered, and remote is one of the outside systems that display results (section 8.1). Which other NE-CAT systems, and by what means. *Needed for M4.*
+3. **Who must receive the broadcast in phase 1, and how they listen.** The web page, command line and agents are covered, and remote is one of the outside systems that display results (section 8.1). Which other NE-CAT systems, and whether each reads the shared record, the hub's event stream, or a Redis stream written by the site package's publisher (section 8.1). *Needed for M4.*
 4. **Where snapshots fall.** They are RAPD 2's most used function and no phase names them. Recommendation: straight after phase 1, before the second goal, because RAPD 2 cannot be retired without them. *Needed before phase 2 is planned.*
 5. **What the storage in the second goal is.** What it is, how data reaches it, and whether machines beside it can call the hub. *Needed only to confirm that section 3.2 leaves the door open.*
 6. **Records in phase 1.** I have proposed users, groups, sessions, projects, samples and project files, and left out dewars, pucks and shipping (section 3.1). *Needed for M2.*

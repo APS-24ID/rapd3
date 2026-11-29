@@ -62,6 +62,10 @@ _Avoid_: Watcher, monitor
 A record that something happened to a job, kept in order, so that anyone listening can follow processing as it runs.
 _Avoid_: Message, notification, update
 
+**Publisher**:
+A program in a site package that passes RAPD 3's events on to systems that listen somewhere other than the hub.
+_Avoid_: Forwarder, bridge, relay
+
 **Consumer**:
 Any person or system that receives RAPD 3's events and results, including systems outside RAPD 3 that display them.
 _Avoid_: Subscriber, client, listener
