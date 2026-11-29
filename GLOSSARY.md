@@ -85,7 +85,7 @@ The number on each shared record that names the shape it is written in. Systems 
 _Avoid_: Schema version, revision
 
 **Record id**:
-The id RAPD 3 gives a record, kept unchanged in every system that refers to it.
+A record's id, kept unchanged in every system that refers to it. RAPD 3 makes it, or takes it from the feed the record came from.
 _Avoid_: Key, uuid, result id (for any record)
 
 ### Data

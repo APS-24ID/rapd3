@@ -264,6 +264,7 @@ Each has a recommendation. M1 can start without any of them; the milestone that 
 ## 9. Risks
 
 - **The 60-second chain may not be reachable on real hardware.** mxi's own figures leave little or nothing for DIMPLE. The maintainer has set it as an aim, so this is a risk to how fast the answer is and not to finishing the phase. M0 shows early how far off it is.
+- **No NE-CAT project holds a model today.** In a copy of the Authenticator's records from 2026-11-11, none of 721 projects has a PDB code, sequence or cell (`rapd3-people-and-samples.md`, section 2.8). The DIMPLE chain needs one, so in phase 1 the model is a project file attached in RAPD 3 or is named with the job, and M5's DIMPLE results depend on staff or users attaching models.
 - **mxi is new.** Its repository dates from 2 October 2026 and RAPD 2 has 19 production results from it (R 5.3.7). Phase 1 has no second integration pipeline to fall back on, because that is the second goal. Running beside RAPD 2 (M5) is the protection: RAPD 2's own result for the same data is the check on every mxi result.
 - **Two systems holding the same people and samples.** Giving RAPD 3 its own records means they can disagree with NE-CAT's. The rule decided in section 8.1 and the recorded history are what contain this.
 - **DIMPLE's inputs.** The step from mxi's output to what DIMPLE reads is unverified (section 3.3).

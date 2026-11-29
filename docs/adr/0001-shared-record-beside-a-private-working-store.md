@@ -4,7 +4,9 @@ The hub keeps its own private working store for work in progress: the queue, job
 
 Every shared record carries its kind and a record version, a number naming the shape it is written in. A change that only adds fields keeps the version, and any other change raises it. While a shape is changing, RAPD 3 can write a record in both the old and the new version, so each system that reads it moves over when it is ready. Readers ignore fields they do not know. The shapes are published, one definition per kind and version.
 
-Every record has a record id that RAPD 3 assigns in MongoDB's object-id form. It is the same id in the working store, the shared record, events, and any outside system that keeps it, such as the Authenticator's lists of result ids. A record that came from a feed also keeps the feed's own id.
+Every record has a record id in MongoDB's object-id form. It is the same id in the working store, the shared record, events, and any outside system that keeps it, such as the Authenticator's lists of result ids. A record RAPD 3 creates gets a new id. A record that comes from a feed whose ids are already object ids, such as NE-CAT's Authenticator, keeps the feed's id as its record id, and notes which feed it came from. A feed whose ids are in another form gets new ids, and its own id is kept beside each one.
+
+_Amended 2026-11-29:_ fed records reuse the feed's object id instead of being given a new one. NE-CAT's beamline already sends the Authenticator's session, sample and puck ids with every run, and remote already uses them, so a new id would have to be translated at every boundary. Object ids do not collide, so ids from the feed and ids RAPD 3 makes can share one space.
 
 At NE-CAT the shared record is a new MongoDB database, not RAPD 2's. RAPD 2's results are copied into it unchanged and marked as RAPD 2's shape, so RAPD 3 never writes to the database RAPD 2 depends on while both run. A separate package, `rapd3-mongo`, does the writing, so the core package installs without a MongoDB client, and a personal installation has no shared record unless it asks for one.
 
@@ -14,6 +16,7 @@ At NE-CAT the shared record is a new MongoDB database, not RAPD 2's. RAPD 2's re
 - **One database that RAPD 3 and other systems all read and write.** Rejected. This is how RAPD 2 works, and it is why RAPD 2's document shapes cannot change without breaking someone.
 - **Writing RAPD 3's records into RAPD 2's MongoDB database.** Rejected. During the overlap, a fault in RAPD 3 could damage the record RAPD 2 and its users depend on.
 - **One version for the whole record set instead of a version per record.** Rejected. Every reader would have to move whenever any one kind of record changed shape.
+- **New ids for fed records, with the feed's id kept beside them.** The original wording of this record; replaced on 2026-11-29. Every run from the beamline and every link remote holds would need translating, for no gain while the feed's ids are already object ids.
 - **The shared record as the hub's only store.** Rejected. Leases and check-ins change many times a second, need transactions, and mean nothing outside the hub. Keeping them private also keeps the core free of a database server.
 
 ## Consequences

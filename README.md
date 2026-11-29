@@ -19,5 +19,6 @@ RAPD 3 is a planned rebuild of RAPD, the software that processes macromolecular 
 | [What RAPD 3 should do](docs/research/rapd3-what-it-does.md) | Requirements, production usage of RAPD 2, and the decisions taken |
 | [Design](docs/research/rapd3-rebuild.md) | Hub, workers, tools and packages, and what to reuse from RAPD 2 |
 | [Phase 1 plan](docs/research/rapd3-phase1-plan.md) | What gets built first, milestones, effort, and open decisions |
+| [People and samples](docs/research/rapd3-people-and-samples.md) | How the Authenticator, remote and RAPD 2 keep groups, sessions, projects and samples today, and RAPD 3's records of them |
 
 Code paths cited as `src/...` in these documents refer to the RAPD 2 repository.
