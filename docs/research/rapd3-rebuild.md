@@ -21,6 +21,17 @@ Limits on the evidence:
 
 Section 9 lists what could not be verified.
 
+## What changed on 2026-11-29
+
+The maintainer read the requirements and decided five things (R 11.1, decisions 11 to 15). This note was edited to match:
+
+- *The hub waits to be told.* It does not watch beamlines or disks. A separate program sends the signal that data are ready: the command line, or a sender in a site package. Section 5.5 is now "Signal and planner", and the NE-CAT watcher is the NE-CAT sender.
+- *Processing during collection is out for now, not for good.* The signal is designed so that a "run in progress" signal could be added later without changing the core (section 5.5).
+- *Wrappers and pipelines.* What this note called a *tool* is now two layers: a wrapper for each crystallography program, and pipelines that answer questions by using wrappers (section 5.2). Elsewhere in this note, read "tool" as "pipeline".
+- *SAD is not planned,* even after cut-over (sections 8.1, 8.3 and 9.1).
+- *Projects span visits* (section 5.9).
+- The repository question is settled: one public repository, `APS-24ID/rapd3`, with `rapd3-necat` in a private one (section 9.1).
+
 ## What changed in this revision (2026-11-28)
 
 The first version of this note was written before the requirements existed. The requirements document checked it (R 8) and found where it held, conflicted or was silent. This revision makes the design answer to those requirements. Sections 2 and 3 (RAPD 2 as it is, and why it is burdensome) and the outside research in sections 4 and 6.2 are kept, with the corrections listed here.
@@ -370,19 +381,20 @@ Inference: in RAPD 2 three things are shared by every part and owned by none: Mo
 - Only the **hub** touches the database and holds the queue.
 - Only a **site package** knows about the beamline and the systems around it.
 - Only the **worker** knows about the machine it runs on.
-- A **tool** knows only its job file and its work directory.
+- A **pipeline** knows only its job, its work directory and the wrappers it uses.
+- A **wrapper** knows only one crystallography program.
 - Everything that crosses a boundary is defined in the **contract**.
 
 ```
- beamline ──▶ WATCHER ──"file complete"──▶ ┌───────────────── HUB ─────────────────┐ ◀── WEB PAGE
+ beamline ──▶ SENDER ───"data ready"───▶ ┌───────────────── HUB ─────────────────┐ ◀── WEB PAGE
  Authenticator ──▶ SAMPLE ADAPTER ───────▶ │ record · jobs · decisions · groups     │ ◀── AGENT / MCP
  collection software ◀── decisions ─────── │ samples and projects (copies) · events │ ◀── COMMAND LINE
                          outcome ────────▶ │ access rules · SQLite, private         │
                                            └───────▲────────────────┬───────────────┘
                                    claim, heartbeat, result         │
                                                    │                ▼
-                                                WORKER ──runs──▶ TOOL ──▶ mxi, XDS, Labelit, Phaser …
-                                    (one per machine;        (job file → result file)
+                                                WORKER ──runs──▶ PIPELINE ──▶ WRAPPERS ──▶ mxi, XDS, Phaser …
+                                    (one per machine;        (answers a question)  (one per program)
                                      states its kinds)
 ```
 
@@ -393,9 +405,9 @@ Inference: in RAPD 2 three things are shared by every part and owned by none: Mo
 | Package | Contains | Installed on | Depends on |
 |---|---|---|---|
 | `rapd3` (core) | Contract, hub, worker, the shared tool runner, the command line, the NXmx header reader, and the built web page | Every machine | FastAPI, Pydantic, SQLAlchemy, uvicorn, httpx, h5py, hdf5plugin. SQLite comes with Python |
-| `rapd3-pipelines` | The first-release tools (section 5.2) | Machines that run jobs | `rapd3`. Optionally `mxi` from PyPI. No crystallography program is a pip dependency |
+| `rapd3-pipelines` | The wrappers and the first-release pipelines (section 5.2) | Machines that run jobs | `rapd3`. Optionally `mxi` from PyPI. No crystallography program is a pip dependency |
 | `rapd3-structure` | The structure-solution tools (section 5.10) | Machines that take those jobs | `rapd3` |
-| `rapd3-necat` | The NE-CAT watcher, the adapter that copies samples and projects from the Authenticator, and the publisher that sends decisions to the collection software | The hub's host at NE-CAT | `rapd3`, a Redis client, and whatever reading the Authenticator needs (section 9.1) |
+| `rapd3-necat` | The NE-CAT sender that tells the hub when data are ready, the adapter that copies samples and projects from the Authenticator, and the publisher that sends decisions to the collection software | The hub's host at NE-CAT | `rapd3`, a Redis client, and whatever reading the Authenticator needs (section 9.1) |
 | `rapd3-agent` | The MCP server and the JSON command line for AI agents | Where an agent connects | `rapd3`, the MCP library RAPD 2's server already uses |
 | `rapd3-legacy` | The importer and plain viewer for RAPD 2's old results (section 5.3) | The hub's host at NE-CAT | `rapd3` |
 
@@ -455,26 +467,42 @@ The tool author does not write this by hand. Section 5.2 says how the shared run
 
 **Options not taken.** MXLIMS, a community MX data model whose authority is JSON Schema (<https://raw.githubusercontent.com/rhfogh/mxlims_data_model/main/README.md>), was at version 0.6 with its licence stated two ways when the first version of this note was written. The maintainer has since chosen the Authenticator's schemas for samples and projects (R 11, decision 8), so MXLIMS is something to watch, not to depend on.
 
-### 5.2 Tools
+### 5.2 Wrappers and pipelines
 
 **Requirements.** Adding a tool is one folder of Python, with no web-page code and no database change (R 5.1). RAPD 3 must be ready for new tools, the first of which is the default integrator (R 5.2). Several integration tools exist side by side (R 11, decision 1).
 
-**What a tool is.** A folder with one Python module that declares five things and provides one function. This is the interface of R 5.2.
+**Two layers (decided 2026-11-29, R 11.1 decision 15).**
+
+*A wrapper* knows one crystallography program and nothing else. It holds:
+
+- how to build the program's command line and write any input files it wants;
+- how to read what the program writes into plain Python values, preferring files written for machines over printed tables;
+- a probe that asks the program its version, and optionally a minimum version;
+- the ways the program is known to fail, each turned into a named error;
+- what the program can use if present: a number of cores, a GPU.
+
+A wrapper starts its program only through the shared runner, so every call is recorded (see below). It knows nothing about jobs, the hub, the six questions or any other program. It can therefore be called from a notebook or a script, and tested with output recorded from real runs, without data or the program installed. This is the layer RAPD 2 calls a plugin (`src/plugins/`), and what Zocalo means by a wrapper: the only place that knows a program's command line (section 4.1).
+
+*A pipeline* answers one question by using wrappers. Several pipelines can share a wrapper: an XDS wrapper serves both an XDS reduction pipeline and a snapshot pipeline, and a Phaser wrapper serves both `solve` and the cell-match confirmation. A new program means a new wrapper; a new way of answering a question with programs already wrapped means a new pipeline and no new wrapper.
+
+RAPD 2 has both words but does not keep to the split: its mxi pipeline builds and runs the `mxi` commands itself (`src/pipelines/mxi/pipeline.py:262`, `:270`, `:332`), and DIMPLE's runner sits in `src/plugins/ccp4_common.py` among 22 functions for several programs. In RAPD 3 only a wrapper starts a program.
+
+**What a pipeline is.** A folder with one Python module that declares five things and provides one function. This is the interface of R 5.2.
 
 1. The question it answers, from the six in section 5.1.
 2. Its inputs and settings, as a schema. The request form on the web page and the agent's tool definition are generated from it, so the four hand-written copies of each pipeline's inputs in RAPD 2 (section 3.5) become one.
-3. The programs it needs, each with a probe: a command that prints a version, and optionally a minimum version.
-4. What it can use if present: a number of cores, a GPU.
+3. The wrappers it uses. The programs it needs and their probes come from those wrappers, so they are declared once.
+4. What it can use if present, also taken from its wrappers: a number of cores, a GPU.
 5. A `run` function that is given the job and a work directory and returns the common summary for its question, any display blocks, and the files it produced.
 
-A tool must not know the hub, the queue, the database, the site, or any cluster software.
+A pipeline must not know the hub, the queue, the database, the site, or any cluster software, and must not start a program except through a wrapper.
 
 **How a tool is found.** By a Python entry point when it is installed as a package, or by putting the folder in a tools directory that the worker is pointed at. The first is how installed packages advertise themselves without a central list (R [T1]); the second is what makes "one folder" literally true for a tool under development.
 
 **The shared runner does the rest.** It is part of the core and is the same code whether a worker or the command line starts the tool.
 
 - It creates the work directory, validates the settings against the schema, and calls `run`.
-- It gives the tool one way to start an external program. That call records the exact command line, the times, the exit code and the program's probed version. This is how provenance (section 5.1) is complete without the tool author doing anything.
+- It gives wrappers the one way to start an external program. That call records the exact command line, the times, the exit code and the program's probed version. This is how provenance (section 5.1) is complete without the tool author doing anything.
 - It enforces a time limit, turns an exception or a time-out into a `failed` result with the reason, and validates the returned summary against the contract.
 - It can be run by hand: `rapd3 run <tool> --job job.json --workdir DIR`, and `rapd3 describe <tool>` prints the declaration.
 
@@ -562,17 +590,19 @@ Recommendation, unchanged: A during the transition, because it is free and RAPD 
 
 Section 6 has the pool's design and the alternatives.
 
-### 5.5 Watcher and planner
+### 5.5 Signal and planner
 
 **Requirements.** RAPD 3 starts work when the NXmx file is complete and does not use the detector stream (R 11, decision 2). One standard pipeline per site answers the collection software; a group may have extra integrations run automatically; the standard job runs first (decision 1).
 
-The first version put "which pipelines run on what" in the watcher. Follow-on jobs are triggered by results, not by the beamline, so the revision splits the two.
+The first version put "which pipelines run on what" in the watcher, now the sender. Follow-on jobs are triggered by results, not by the beamline, so the revision splits the two.
 
-**The watcher reports facts.** It is site-specific and lives in a site package. It tells the hub: this snapshot (or pair) is complete, or this run is complete, with the master file's path, the header values if it has them, the session, the sample id, and the group name and crystal label if the collection software gave them. It decides nothing.
+**The hub waits for a signal (decided 2026-11-29, R 11.1 decision 11).** It does not watch a beamline, a stream or a directory. One operation on its HTTP interface says that data are ready, and anything allowed to call it can: the command line, a script, or a *sender*. A sender is a separate program that belongs with RAPD 3 but is not part of its core; it is site-specific and lives in a site package. Keeping it out of the core is the point: in RAPD 2 the beamline monitors live inside the main code (`src/sites/monitors/`) and the control process both takes their events and decides what runs (`src/control/controller.py:431-739`), which is part of why it became unwieldy (the maintainer's judgement). The signal says: this snapshot (or pair) is complete, or this run is complete, with the master file's path, the header values if it has them, the session, the sample id, and the group name and crystal label if the collection software gave them. The sender decides nothing.
+
+*Later, perhaps: data in progress.* Processing during collection is out for now, not for good (R 11.1 decision 12). The signal operation carries a state, and the first release only sends "complete"; a sender could later send "started" and "growing" for a pipeline that can use them, without a change to the core.
 
 - *At NE-CAT:* port the Redis stream consumers, whose design is already sound (`src/sites/monitors/image_monitors/24-ID-E.py:201-343`), and the logic that tells snapshots, pairs and runs apart (`src/control/controller.py:431-739`, `:928-1217`). Run-tracking state is kept in the hub's database, not in memory, so a restart cannot trigger duplicate jobs.
-- *Elsewhere:* a directory watcher, or no watcher at all. `rapd3 process <master file>` on the command line reports the same fact to a local hub (R 3.6: processing from the command line is first release).
-- *Not stated by the requirements:* what tells RAPD 3 that an NXmx file is complete (section 9.1). The design assumes the beamline or the collection software says so. Watching for the file to stop growing is a fall-back, not a plan.
+- *Elsewhere:* a directory-watching sender, or no sender at all. `rapd3 process <master file>` on the command line reports the same fact to a local hub (R 3.6: processing from the command line is first release).
+- *Not stated by the requirements:* what tells RAPD 3 that an NXmx file is complete (section 9.1). The design assumes the beamline or the collection software says so, and the sender passes it on. Watching for the file to stop growing is a fall-back, not a plan.
 
 **The planner decides what runs.** It is a small rules module in the hub, with its rules kept as data.
 
@@ -652,6 +682,7 @@ What the page is made of:
 **Groups.**
 
 - A group has a name, an owner group, a kind, the project it belongs to where there is one, an optional target, and an open or closed state. It is not tied to a session, which is what lets it span visits.
+- A project is not tied to a session either (R 11.1 decision 14). Its samples, datasets, groups and results come from every visit, and the project page and search gather across all of them. The Authenticator's records already hold a list of session ids on both projects and samples.
 - When a run is reported, the hub places it: in the group named with the run if there is one; otherwise in the "same sample" group for its sample, creating it if needed. Each membership records which of the three ways it joined.
 - A person can add or remove a member or make a group by hand. Each change is recorded with who made it, and it creates a new summary job.
 - The summary is a `combine` result with the list of members it used. Every summary is kept and the newest is the running one. If a `combine` job for a group is already queued when another member arrives, no second job is added; if one is running, one more is queued to follow it.
@@ -696,11 +727,11 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 
 | Pain point | RAPD 2 | RAPD 3 as proposed |
 |---|---|---|
-| 1. Daemons and agreements | Redis, MongoDB, control with four threads, launchers, overwatch wrappers, Slurm daemons, backend | Hub with its database file, one worker per machine, and a watcher. A worker is configured with an address, a token and the kinds it takes. |
+| 1. Daemons and agreements | Redis, MongoDB, control with four threads, launchers, overwatch wrappers, Slurm daemons, backend | Hub with its database file, one worker per machine, and a sender outside the core. A worker is configured with an address, a token and the kinds it takes. |
 | 2. Cluster coupling | Launcher submits; pipeline submits again | A tool is a subprocess on one machine. No cluster code in science code. |
 | 3. Install on every node | Conda environment, SBGrid, RAPD checkout, site file, secrets | `pip install`, and the programs already on the machine. No site file, no database or queue credentials. |
 | 4. Seeing and recovering | Ten hops, no job record | One row per job with outcome, worker, attempts, times and last heartbeat. A lost job is marked lost. |
-| 5. Adding things | 33 files for a pipeline; six files of code for a beamline; a site-file edit and restart for a machine that adds no capacity | One tool folder; one beamline data file and a watcher; one command on the new machine |
+| 5. Adding things | 33 files for a pipeline; six files of code for a beamline; a site-file edit and restart for a machine that adds no capacity | One pipeline folder, plus a wrapper if the program is new; one beamline data file and a sender; one command on the new machine |
 
 ### 5.12 Each requirement and where the design covers it
 
@@ -902,7 +933,7 @@ Inference: reporting versions is not a nicety. autoPROC's release notes name XDS
 
 ### 7.2 Option D: new platform, thin tools, one port, judgement carried over (recommended)
 
-- **What is built new.** The platform of section 5: contract, hub, worker, runner, watcher, web page, and the records RAPD 2 never had (decisions, dataset groups, sample and project copies, provenance).
+- **What is built new.** The platform of section 5: contract, hub, worker, runner, wrappers, web page, the sender, and the records RAPD 2 never had (decisions, dataset groups, sample and project copies, provenance).
 - **Tools.** Thin wrappers on maintained programs for everything that has one: mxi and fast_dp for `reduce`, xia2 as a third, `mxi` for `combine`, Phaser for `solve`, DIMPLE for `fit-ligand`. One real port: index-plus-strategy for `characterise`. One part-port: `assess`.
 - **What is carried over from RAPD 2.** Section 7.4.
 - **What RAPD 2 is used for.** The reference. It runs in production until cut-over, and every dataset RAPD 3 shadows already has a RAPD 2 result to compare with.
@@ -930,7 +961,7 @@ What is worth taking from `integrate` is knowledge, not code: the resolution rul
 | The step sequence of the mxi pipeline | `src/pipelines/mxi/pipeline.py` | The starting point for the `mxi` tool |
 | Unit-cell search of the PDB; the contaminant list; model download and preparation; the AlphaFold fetch | `src/plugins/pdbquery.py:381-477`, `:664-699`, `:292-380`, `:525-616`, `:701` onward | Parts of `assess` and `solve` |
 | Molecular replacement and the DIMPLE wrapper | `src/pipelines/mr/pipeline.py`; `src/plugins/phaser.py`; `src/pipelines/dimple/pipeline.py` | The `solve` and `fit-ligand` tools |
-| The NE-CAT stream consumers and the snapshot, pair and run logic | `src/sites/monitors/image_monitors/24-ID-E.py:201-343`; `src/control/controller.py:431-739`, `:928-1217` | The NE-CAT watcher |
+| The NE-CAT stream consumers and the snapshot, pair and run logic | `src/sites/monitors/image_monitors/24-ID-E.py:201-343`; `src/control/controller.py:431-739`, `:928-1217` | The NE-CAT sender |
 | What is published to the remote-access system, and the dormant strategy fields | `src/sites/site_adapters/necat_remote.py:430-522`, `:564-668`; `src/sites/site_adapters/necat.py:125-249` | The starting field lists for decisions |
 | The per-result archive with checksums, copied to the group's directory | `src/sites/site_adapters/necat_remote.py:233-274`, `:672-698` | Bundles |
 | The agent layer: ops design, access policy, sign-in, audit, `rapd-connect` | `src/agent/ops/authz.py`, `sign_in.py`; `src/agent/connect.py`; `docs/adr/0003-…`, `0006-…` | The hub's access and sign-in; the agent package |
@@ -981,7 +1012,7 @@ And ask the beamline how a completed file is announced. *Done when:* there is a 
 
 **Step 2. The pool, and a second tool for the same question.** A second and third machine. Kinds. A job that waits for another. Cancel. Leases, and the kill tests of section 6.4. The `fastdp` tool. The comparison table. *Done when:* pulling the plug on a worker mid-job produces a visibly lost job that is re-run elsewhere; a machine started for snapshots is never offered an integration; and two reductions of one run by two tools sit in one table.
 
-**Step 3. Snapshots and decisions; shadow running begins.** The `index-strategy` port. The judgement module. Decisions with deadlines and reasons. The NE-CAT watcher. Sign-in through Auth0 and the access policy moved from `src/agent/ops/authz.py`. *Done when:* for a week of beamtime every snapshot and run at NE-CAT has a RAPD 3 result and decision beside RAPD 2's, with a comparison report and the distribution of answer times on the pool. Section 8.2 describes the arrangement.
+**Step 3. Snapshots and decisions; shadow running begins.** The `index-strategy` port. The judgement module. Decisions with deadlines and reasons. The NE-CAT sender. Sign-in through Auth0 and the access policy moved from `src/agent/ops/authz.py`. *Done when:* for a week of beamtime every snapshot and run at NE-CAT has a RAPD 3 result and decision beside RAPD 2's, with a comparison report and the distribution of answer times on the pool. Section 8.2 describes the arrangement.
 
 **Step 4. Samples, projects, groups and the after-run checks.** The sample and project copies and their adapters. Crystals. Dataset groups, the three ways they form, and the `combine-mxi` tool. The `assess` tool. *Done when:* a group's summary updates by itself when a member arrives, and each dataset on the visit page shows its sample and project.
 
@@ -993,7 +1024,7 @@ And ask the beamline how a completed file is announced. *Done when:* there is a 
 
 **Step 8. Legacy import.** Old results are loaded into the hub, and RAPD 2's services are switched off.
 
-Later, and not holding up cut-over (R 3.6): SAD, serial data, fragment-screening projects, processing of uploaded outside data, share links for people outside a group, readers for other detectors, and a PostgreSQL back end if a site asks for one.
+Later, and not holding up cut-over (R 3.6): serial data, fragment-screening projects, processing of uploaded outside data, share links for people outside a group, readers for other detectors, and a PostgreSQL back end if a site asks for one.
 
 ### 8.2 Running alongside RAPD 2 at NE-CAT
 
@@ -1030,7 +1061,7 @@ Later, and not holding up cut-over (R 3.6): SAD, serial data, fragment-screening
 | 11 | Judgement, decisions, deadlines, delivery, outcome | 3–4 | New |
 | 12 | Web page: views per question, visit, group, sample and project pages, live updates, request forms, search, comparison, staff and pool views, marking | 10–14 | New data layer; existing Angular skills and viewer components |
 | 13 | Bundles and image display | 2–3 | New |
-| 14 | NE-CAT site package: watcher and decision publisher | 3–4 | Port of the stream consumer and run logic |
+| 14 | NE-CAT site package: sender and decision publisher | 3–4 | Port of the stream consumer and run logic |
 | 15 | Agent package | 2–3 | Reuse of `src/agent/` |
 | 16 | Shadow running: comparison, timings on the pool, fixes | 6–8 | |
 | | **Core, ready for the first release** | **60–84** | |
@@ -1059,7 +1090,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 - *Shadow running* (row 16) is where what was not foreseen shows up.
 - *Work that belongs to others* is not counted at all: the Authenticator's two new fields and whatever interface it offers, the collection software's side of the decision exchange, and the beamlines' change to NXmx.
 
-**Not included.** SAD, serial data, fragment campaigns, outside-data upload, share links, other detectors and sites, a PostgreSQL back end, and one contingency: a direct XDS tool carrying RAPD 2's recovery behaviour, perhaps four to six weeks, needed only if shadow comparison shows fast_dp falls short (section 5.2).
+**Not included.** SAD (not planned: R 11.1 decision 13), serial data, fragment campaigns, outside-data upload, share links, other detectors and sites, a PostgreSQL back end, and one contingency: a direct XDS tool carrying RAPD 2's recovery behaviour, perhaps four to six weeks, needed only if shadow comparison shows fast_dp falls short (section 5.2).
 
 **What would shorten the path to cut-over.** These are levers, not recommendations; each changes something the maintainer has decided or accepted.
 
@@ -1078,7 +1109,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 **Kept from the first version, narrowed.**
 
 1. **Strategy.** The design ports RAPD's index-plus-strategy pipeline as it is, because nothing maintained replaces it. Should it be compared against EDNA2 before the port is started (section 4.2)? This is the largest single port.
-2. **Repositories.** Several pip packages are now a requirement (section 5.0). Still open: one repository holding all of them, which I recommend to start with, or several; and whether the tools and the contract are published for other beamlines from the start.
+2. **Repositories.** *Answered 2026-11-28:* one public repository, `APS-24ID/rapd3`, holding the packages, with `rapd3-necat` in a private repository of its own.
 3. **Workers without a shared filesystem.** At NE-CAT the pool shares storage with the beamlines (R 11, decision 5). Should a machine that cannot see the storage be able to join elsewhere, with data and results moved through the hub? It widens "link any computer" and adds a file-transfer problem.
 4. **Users, groups and sessions away from NE-CAT.** For other sites and for a personal system, is a minimal built-in list of users and groups acceptable, and are sessions optional there?
 5. **Old results.** How large is the MongoDB data, how much is in GridFS, and do the file paths that results reference still exist? How far back must old results stay fully rendered, as opposed to listed with their summary and files? The answer sets the size of the SQLite file after the import.
@@ -1087,14 +1118,14 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 
 **New, arising from this design.**
 
-8. **How is a completed file announced?** The watcher needs something to tell it that a snapshot's or a run's NXmx file is complete (section 5.5; R 9.1, question 3).
+8. **How is a completed file announced?** The NE-CAT sender needs something to tell it that a snapshot's or a run's NXmx file is complete (section 5.5; R 9.1, question 3).
 9. **When do the beamlines change to NXmx, and what does RAPD 2 read in the overlap?** Shadow running needs both systems to read the same data (section 8.2).
 10. **How does RAPD 3 read the Authenticator?** Through an interface it offers, which I recommend, or from its database (section 5.9; R 9.1, question 6).
 11. **Which XDS-based second tool?** The design chooses fast_dp, with xia2 as a third tool, and keeps a direct XDS tool as a contingency (section 5.2). The maintainer may prefer a different order.
 12. **Is PostgreSQL wanted at all for NE-CAT?** The design uses SQLite there and does not build a second back end until a site asks (section 5.3).
 13. **May a group's summary use only the standard tool's results at first?** Combining members reduced by different programs is left for later (section 5.9).
 14. **May the hub's host see the image storage?** Image display is designed that way (section 5.6).
-15. **Is a gap in SAD after cut-over acceptable?** Five groups used SAD in 2026; RAPD 2 is not kept for it and RAPD 3's comes later (section 8.2).
+15. **Is a gap in SAD after cut-over acceptable?** *Answered 2026-11-29:* SAD is not planned and may never be a requirement (R 11.1 decision 13). Five groups used it in 2026; what they do after cut-over is a question for NE-CAT, not for the design.
 
 ### 9.2 Requirements the design cannot yet satisfy, or that are at risk
 

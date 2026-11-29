@@ -38,13 +38,13 @@ Short path legend for the web interface, used in sections 3 and 6:
 
 *This summary was rewritten on 2026-11-28. It takes in the production counts of section 6.3 and the maintainer's decisions of 2026-11-27, which section 11 records.*
 
-**What RAPD 3 does (decided).** RAPD 3 watches a beamline while a user is collecting and, without being asked, tells whoever is collecting whether the crystal is good, how to collect it, and then hands over reduced data. Each answer follows the completion of the image file it is about: a snapshot, a pair of snapshots, or a whole run. RAPD 3 does not process a run while it is still being collected and does not use the detector's live stream. After the reduced data it checks them (twinning, anomalous signal, radiation damage, and a unit-cell lookup against known structures and common contaminants). Where the project says what the protein is, it then tries to solve the structure and to find the ligand, again without being asked. It keeps a record of the visit: what was collected, what was computed, how each result was made, what RAPD advised and what was done with the advice. It can re-run indexing and integration on collected data with changed settings, from the web page or from the command line. It treats a group of datasets as a thing in its own right, with a summary that updates as members arrive. It runs and judges maintained programs and does not contain crystallographic algorithms of its own.
+**What RAPD 3 does (decided).** When it is told that data are ready, RAPD 3 processes them without being asked again and tells whoever is collecting whether the crystal is good, how to collect it, and then hands over reduced data. Each answer follows the signal that the image file it is about is complete: a snapshot, a pair of snapshots, or a whole run. RAPD 3 waits for that signal and does not watch a beamline or a disk itself; what sends the signal is a separate program and not part of RAPD 3's core (section 11, decision 11). For now RAPD 3 does not process a run while it is still being collected and does not use the detector's live stream; that may change as the processing programs change (decision 12). After the reduced data it checks them (twinning, anomalous signal, radiation damage, and a unit-cell lookup against known structures and common contaminants). Where the project says what the protein is, it then tries to solve the structure and to find the ligand, again without being asked. It keeps a record of the visit: what was collected, what was computed, how each result was made, what RAPD advised and what was done with the advice. It can re-run indexing and integration on collected data with changed settings, from the web page or from the command line. It treats a group of datasets as a thing in its own right, with a summary that updates as members arrive. It runs and judges maintained programs and does not contain crystallographic algorithms of its own.
 
 **In what order (decided).** Three stages, used as markings throughout this document.
 
 - *First release*, the core: feedback on snapshots and runs, machine-readable decisions, dataset groups, the record of a visit, the copy of sample and project information, and processing on request.
 - *Before cut-over*: automatic structure solution, built straight after the core. It is the test of a reference or predicted model against the data ("it solves" or "it does not") and the difference-map step for ligands. NE-CAT switches from RAPD 2 to RAPD 3 only when this exists, and RAPD 2 is not kept running for structure-solution requests afterwards.
-- *Later*: experimental phasing (SAD), serial data, fragment-screening projects, processing of uploaded outside data, and share links for people outside a group. None of these holds up cut-over.
+- *Later*: serial data, fragment-screening projects, processing of uploaded outside data, and share links for people outside a group. None of these holds up cut-over. Experimental phasing (SAD) may not be a requirement at all, even later (decision 13).
 
 **Who it tells (decided).** Four receivers from the first release: the person collecting, through a web page; the collection software, through a small fixed set of machine-readable decisions with a response time that can be relied on; beamline staff watching several users; and AI agents through the existing MCP layer. One pipeline per site is the standard for the collection software, and its result is the answer sent. Any number of integration pipelines may exist beside it, and a group may have more than one run automatically on every dataset; the standard pipeline's job runs first.
 
@@ -113,7 +113,7 @@ Each capability carries one of four markings. In sections 3.1 to 3.6 the marking
 
 ### 3.1 Feedback during collection (first release; the core)
 
-"During collection" means while the user is at the beamline collecting, not while a single run is being recorded. RAPD 3 starts work on a snapshot or a run when its NXmx file is complete, and it does not read the detector's live stream (decided; section 11, decision 2).
+"During collection" means while the user is at the beamline collecting, not while a single run is being recorded. RAPD 3 starts work on a snapshot or a run when it is told that its NXmx file is complete, and for now it does not read the detector's live stream (decided; section 11, decisions 2, 11 and 12).
 
 **Decided.** The moments, what is told and the targets are the maintainer's. The "measured today" column is from the production counts in section 6.3. The two right-hand columns are verified findings about RAPD 2 at NE-CAT and my reading of what is new.
 
@@ -257,7 +257,8 @@ The worker already has to discover programs and versions for the ease-of-use tar
 
 **Decided.**
 
-- RAPD 3 knows about samples and projects and keeps its own copy of that information. It is not the origin of sample, shipping or puck information.
+- RAPD 3 knows about samples and projects and keeps its own copy of that information.
+- A project spans visits. Its samples are collected over as many sessions as it takes, and everything RAPD 3 shows by project gathers datasets and results from all of them (decision 14). The Authenticator's records allow this already: a project and a sample each hold a list of session ids (`session_ids` in both schema files). It is not the origin of sample, shipping or puck information.
 - Sample and experiment information is exchanged between RAPD 3 and the systems around it in a common form, not one defined by RAPD 3 alone (section 11, decision 7).
 - That common form is the Authenticator project's sample and project schemas. RAPD 3's copy uses the same field names and meanings (section 11, decision 8). The Authenticator is the NE-CAT service that keeps users, groups, projects, samples and sessions.
 - RAPD 3 is built so that an adapter can supply the same information at a site that is less integrated, down to a person entering it or a file (decision 7).
@@ -323,7 +324,7 @@ These remain useful in one place: when the ligand-per-sample field is added, a S
 | Marking results: pinning one to carry forward, hiding one as junk | First release |
 | Automatic structure solution: testing a reference or predicted model from the project and sample information against the data ("it solves" or "it does not"), including the Phaser confirmation of a unit-cell match | Before cut-over |
 | The difference-map step for ligands | Before cut-over |
-| Experimental phasing (SAD) | Later; does not hold up cut-over |
+| Experimental phasing (SAD) | Not a requirement, possibly not even later (decision 13) |
 | Serial data; fragment-screening projects | Later, after joining many small datasets |
 | Uploading and processing outside data as a general service | Later |
 | Share links for people outside the group | Later |
@@ -399,9 +400,9 @@ RAPD 3 may be several pip packages, each installable on its own.
 |---|---|---|---|
 | `rapd3` (core) | The record, the job queue, the web server with the built page inside, the worker, the pipeline runner, the command-line entry point | Pure-Python or wheel-only libraries; SQLite from the standard library | conda, CCTBX, dxtbx, MongoDB, Redis, Node |
 | `rapd3-pipelines` | The pipeline folders: thin, each declaring the programs it needs | The core. Optionally `mxi` from PyPI. Small readers such as h5py | Anything not on PyPI as a wheel |
-| `rapd3-necat` (a site package) | The NE-CAT watcher that reads the beamline's Redis streams, the decision channel back to the collection software, the adapter that copies sample and project records from the Authenticator | The core, a Redis client | — |
+| `rapd3-necat` (a site package) | The NE-CAT sender that reads the beamline's Redis streams and tells the core when data are ready (decision 11), the decision channel back to the collection software, the adapter that copies sample and project records from the Authenticator | The core, a Redis client | — |
 | `rapd3-structure` (before cut-over) | The structure-solution pipelines: the model test and the difference map | The core | — |
-| Later add-ons | SAD, serial, fragment campaigns | The core | — |
+| Later add-ons | Serial, fragment campaigns | The core | — |
 
 The web page is built in CI and shipped inside the core wheel (section 5.3.4), so "the web page" need not be a separate install unless the maintainer wants a headless core.
 
@@ -422,11 +423,13 @@ The web page is built in CI and shipped inside the core wheel (section 5.3.4), s
 
 **Verified, RAPD 2.** It has the last property by accident and none of the others. Seven integration pipelines exist (integrate, xia2, dials, autoproc, fastdp, mxi, and mintegrate which runs four of them), each with its own result page, its own final status convention (section 6.2) and its own copy of the life-cycle code. The core team's notes record the wish for the missing properties: "Need a standard for error return" (`docs/meetings/core-team/2025_04_09.md:26`), and an open issue asks for consistent output files across reduction pipelines because MR, merge and SAD each need specific columns (#178, `docs/open-issues-analysis.md:359-371`).
 
-**Recommendation: the tool interface.** A pipeline folder declares five things, and the core does the rest.
+**Decided (2026-11-29): wrappers and pipelines.** Each crystallography program has one *wrapper*, which alone knows how to run that program and read its output; *pipelines* answer questions by using wrappers (decision 15). A new program means a new wrapper; a new way of answering a question with existing programs means a new pipeline and no wrapper. The interface below is the pipeline's.
+
+**Recommendation: the pipeline interface.** A pipeline folder declares five things, and the core does the rest.
 
 1. **The question it answers**, from a short fixed list: `characterise` (snapshots to lattice and strategy), `reduce` (a run to scaled intensities), `assess` (reduced data to twinning, anomalous signal, damage), `combine` (a group's members to a summary). Before cut-over: `solve` (a model tested against the data) and `fit-ligand` (the difference map). The unit-cell lookup against known structures belongs to `assess`, and its Phaser confirmation to `solve` (section 11, decision 3). The questions are also the natural "kinds of job" that a machine says it takes (decision 5).
 2. **Its inputs and settings**, as a schema. The request form on the web page and the agent's tool definition are generated from it.
-3. **The programs it needs**, each with a probe: a command that prints a version, and optionally a minimum version. The worker runs the probes at start and reports the answers. This single mechanism gives target 2 (availability), the provenance requirement (versions) and routing (which worker can run what).
+3. **The programs it needs**, taken from the wrappers it uses; each wrapper declares its program with a probe: a command that prints a version, and optionally a minimum version. The worker runs the probes at start and reports the answers. This single mechanism gives target 2 (availability), the provenance requirement (versions) and routing (which worker can run what).
 4. **What it can use if present**: a GPU, a number of cores. mxi's `--gpu` is the first case (`src/pipelines/mxi/pipeline.py:271-272`).
 5. **Its result in the common shape for that question**, plus display blocks for anything extra, plus the files it produced.
 
@@ -1215,3 +1218,13 @@ The maintainer answered the open questions of the first version's section 9.1 on
 10. **Smaller RAPD 2 features** (accepted "for now", so open to change). Projects inside RAPD: replaced by the Authenticator's projects; RAPD 3 shows results by project from its copy and has no project editor. Re-indexing a snapshot on request: first release, narrow, using the same mechanism as re-integration on request. Processing data from the command line: first release. Marking results (pinning one to carry forward, hiding one as junk): first release. Public share links for people outside the group: later. Crystal re-orientation angles for a minikappa goniometer: out, unless a beamline uses one. AI agents running pipelines on the local machine: kept, through the worker and the command line.
 
 Two further points arose from the counts in section 6.3 and are recommendations, not decisions. The maintainer has not confirmed either. They appear in sections 3.1 and 3.2 marked as unconfirmed, and in section 9.1 as question 8. First, "final data within 2 minutes of the last frame" is stated for a typical dataset, with slower cases expected and reported as such. Second, a negative answer should say why (nothing there, too weak, several lattices, or the tool failed), because more than half of snapshots end in "could not index" and automated collection needs to tell "move on" from "try again".
+
+### 11.1 Decisions of 2026-11-29
+
+The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3.1, 3.5, 3.6, 5.1 and 5.2 were edited to match on the same day.
+
+11. **RAPD 3 waits to be told.** It processes data when it receives a signal that they are ready. The signal can come from software that belongs with RAPD 3, such as a sender at a beamline or the command line, but that software is not part of RAPD 3's core. The maintainer's reason: building the watching of beamlines into the core is part of why RAPD 2 became unwieldy. Inference: in RAPD 2 the beamline's monitors live inside the main code (`src/sites/monitors/`), and the control process both takes their events and decides what runs (`src/control/controller.py:431-739`).
+12. **Processing during collection is out for now, not for good.** Decision 2 stands for the present. Whether RAPD 3 later processes a run while it is being collected, or reads the detector's live stream, depends on how the processing programs develop. Nothing in the design should rule it out.
+13. **SAD may never be a requirement.** Experimental phasing is no longer listed as later work. It is not planned; if it is wanted, it is a pipeline like any other.
+14. **Projects span visits.** A project is not tied to a session. Its samples, datasets and results come from as many visits as it takes.
+15. **Wrappers and pipelines.** Each crystallography program RAPD 3 uses has one wrapper, and pipelines use programs only through wrappers. This is the split RAPD 2 names (a plugin "wraps a single external program"; a pipeline "coordinates a series of actions": RAPD 2's `CLAUDE.md`) but does not keep, since some pipelines run their programs themselves (`src/pipelines/mxi/pipeline.py:262`).

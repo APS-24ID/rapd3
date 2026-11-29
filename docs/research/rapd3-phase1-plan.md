@@ -1,6 +1,6 @@
 # RAPD 3: plan for the first phase
 
-*Plan, 2026-11-28, with the maintainer's answers of the same date worked in (section 8). It follows the goals the maintainer set on that date. The requirements are in `rapd3-what-it-does.md` (cited below as R) and the design is in `rapd3-rebuild.md` (cited as D). Where this plan departs from either, section 2 says so.*
+*Plan, 2026-11-28, with the maintainer's answers of the same date worked in (section 8), and revised on 2026-11-29 for the maintainer's reading of the requirements: RAPD 3 waits to be told what to process, and processing code is split into wrappers and pipelines (section 2). It follows the goals the maintainer set on that date. The requirements are in `rapd3-what-it-does.md` (cited below as R) and the design is in `rapd3-rebuild.md` (cited as D). Where this plan departs from either, section 2 says so.*
 
 Statements about RAPD 2 and other projects carry a source. Everything about what to build, in what order and how long it takes is my recommendation or inference, and the maintainer decides.
 
@@ -28,26 +28,28 @@ Statements about RAPD 2 and other projects carry a source. Everything about what
 
 ## 2. What these goals change
 
-Four points in the earlier documents no longer hold as written. I have not edited those documents; this section is the record until the maintainer confirms.
+The first four rows are points where the phase 1 goals depart from the earlier documents. I have not edited those documents for them; this section is the record until the maintainer confirms. The last two rows were decided on 2026-11-29, and the earlier documents have been revised to match.
 
 | Earlier position | Now |
 |---|---|
 | RAPD 3 does not manage identities and is not the origin of sample information; it keeps copies of what NE-CAT records (R 4; R 11, decisions 8 and 9). | RAPD 3 has its own records of users, groups, projects and samples and can create and edit them. NE-CAT's remote system is one source that feeds them. Field names still follow the Authenticator's schemas (R 11, decision 8), so the feed is a copy and not a translation. |
-| The first tools are thin new wrappers; of RAPD 2's science code only index-plus-strategy is ported (D 7.2). | RAPD 2's wrapping is the starting point for each new tool. For phase 1 that means RAPD 2's `mxi` and `dimple` pipelines, rebuilt for robustness and speed (section 3.5). |
+| The first tools are thin new wrappers; of RAPD 2's science code only index-plus-strategy is ported (D 7.2). | RAPD 2's wrapping is the starting point for each new wrapper and pipeline. For phase 1 that means RAPD 2's `mxi` and `dimple` pipelines, rebuilt for robustness and speed (section 3.5). |
 | Compute machines share storage with the beamlines, and a worker with no shared storage is an open question (R 11, decision 5; D 6.5). | Still true in phase 1. The second goal makes a worker on other storage a planned feature, so phase 1 must not assume one path fits every machine (section 3.2). |
 | The first release centres on snapshots and reduction, with structure solution built afterwards (D 8.1). | Phase 1 centres on reduction by mxi followed at once by DIMPLE. Snapshots are not in it. |
+| RAPD 3 watches the beamline, through a watcher in the site package (R 1; D 5.5). | RAPD 3 waits to be told that data are ready to process. What tells it is a separate program, not part of RAPD 3's core: the command line, or a sender at the beamline that lives in the site package (decided 2026-11-29). |
+| A tool is one folder of Python that both runs its programs and answers its question (D 5.2). | Two layers. A *wrapper* knows one crystallography program; a *pipeline* answers a question by using wrappers (decided 2026-11-29; section 3.5). |
 
-Unchanged and relied on here: no Slurm; one job per machine; built alongside RAPD 2; `pip install`, with no MongoDB, Redis, conda, CCTBX or Node needed by the core; work starts when the file is complete; NXmx input; the hub, worker and tool arrangement of D 5.
+Unchanged and relied on here: no Slurm; one job per machine; built alongside RAPD 2; `pip install`, with no MongoDB, Redis, conda, CCTBX or Node needed by the core; work starts when the file is complete; NXmx input; the hub and worker arrangement of D 5.
 
 ---
 
 ## 3. What gets built
 
-Five parts, one for each goal. The terms are the design note's: the **hub** is the one service that holds the records and the queue; a **worker** is the small program on each compute machine that takes a job and runs it; a **tool** is the code that wraps one crystallography program or chain of programs.
+Five parts, one for each goal. The terms are the design note's: the **hub** is the one service that holds the records and the queue; a **worker** is the small program on each compute machine that takes a job and runs it; a **wrapper** is the code that knows one crystallography program; a **pipeline** is the code that answers one question by using wrappers. Something outside the core *signals* the hub that data are ready; the hub does not watch for data itself.
 
 ### 3.1 Records of people and samples (goal 1)
 
-**Which records.** Users, groups and each user's membership of groups; sessions (a group's visit to a beamline); projects; samples; and files attached to a project, which is where a reference model lives. A sample's puck name and position are fields on the sample. Dewars, pucks as records of their own, shipping and uploaded spreadsheets stay with NE-CAT's systems. This matches the Authenticator's set of record types (verified in its repository at commit `944e0d0e`: `users`, `groups`, `sessions`, `projects`, `samples`, `pucks`, `dewars`, `uploads` under `src/`) less the shipping side.
+**Which records.** Users, groups and each user's membership of groups; sessions (a group's visit to a beamline); projects; samples; and files attached to a project, which is where a reference model lives. A sample's puck name and position are fields on the sample. A project is not tied to a session: its samples are collected over as many visits as it takes, and a project's page gathers the datasets and results from all of them. The Authenticator's records already allow this, since both a project and a sample hold a list of session ids (`session_ids` in `src/projects/schemas/project.schema.ts:147` and `src/samples/schemas/sample.schema.ts:98`). Dewars, pucks as records of their own, shipping and uploaded spreadsheets stay with NE-CAT's systems. This matches the Authenticator's set of record types (verified in its repository at commit `944e0d0e`: `users`, `groups`, `sessions`, `projects`, `samples`, `pucks`, `dewars`, `uploads` under `src/`) less the shipping side.
 
 **Field names.** The Authenticator's, as decided (R 11, decision 8). Two fields RAPD 3 needs are not in those schemas today, a ligand on the sample and an optional group name on the sample (R 11, decision 9). RAPD 3 has them from the start, and they are simply empty in records fed from NE-CAT until the Authenticator gains them.
 
@@ -67,14 +69,14 @@ This is the hub-and-worker pool of D 6.4, built as designed, with specialisation
 
 - **Joining.** On the new machine: `pip install`, then one command giving the hub's address, a token, and what the machine is for. No central file is edited.
 - **What a machine says about itself.** Three things. The *kinds* of job it takes (in phase 1: `reduce` for mxi, `fit-ligand` for DIMPLE). What it *has*, found by the worker at start: programs with versions, cores, memory, a GPU. And free *labels* chosen by whoever set it up, for example `fast-scratch` or `gpu-l40s`.
-- **What a job asks for.** A kind, a tool, and optionally labels. A site setting can attach labels to a tool, for example "mxi runs only on machines labelled `gpu`". That is how a machine is reserved for the work it is best at without the tool knowing anything about machines.
+- **What a job asks for.** A kind, a pipeline, and optionally labels. A site setting can attach labels to a pipeline, for example "the mxi pipeline runs only on machines labelled `gpu`". That is how a machine is reserved for the work it is best at without the pipeline knowing anything about machines.
 - **Claiming.** A worker asks the hub for work and the request waits until there is some, so a new job starts within a fraction of a second of being queued. One job per machine at a time.
 - **When things go wrong.** A worker sends a heartbeat. If it stops, the hub marks the job *lost* and queues it once more or fails it with the reason shown. Every job is always in exactly one stated condition (queued, running, succeeded, negative, failed, lost, cancelled: D 5.1). RAPD 2 has no such record, and 4 to 7% of its integrations were started and never finished (R 6.3).
 - **Storage.** In phase 1 every worker reads the image files in place. To keep the second goal open, a dataset's whereabouts is recorded as a named storage location plus a path, not a bare path, and a worker states which storage locations it can read. In phase 1 there is one location. Results, meaning the summary and the small output files, return to the hub over HTTP, so a worker never needs to write to the hub's disk.
 
 ### 3.3 The first chain: mxi, then DIMPLE (goal 3)
 
-**What happens.** A completed NXmx dataset is announced to the hub. The hub queues an mxi job. When that succeeds, and the dataset's project has a reference model and its structure-solution switch is on (the Authenticator's `structureSolutionToggle`), the hub queues a DIMPLE job with the merged data and the model. Nobody asks for either. Both can also be started by hand with chosen settings, which covers re-integration on request at no extra cost.
+**What happens.** Something tells the hub that an NXmx dataset is complete and should be processed: `rapd3 process <master file>` on the command line, or at NE-CAT a small sender in the site package that hears it from the beamline. The hub does not watch the beamline or the disk itself; it waits for that signal (decided 2026-11-29). The hub queues an mxi job. When that succeeds, and the dataset's project has a reference model and its structure-solution switch is on (the Authenticator's `structureSolutionToggle`), the hub queues a DIMPLE job with the merged data and the model. Nobody asks for either. Both can also be started by hand with chosen settings, which covers re-integration on request at no extra cost.
 
 **What the target means (decided).** "Under 60 seconds, 30 if possible" is the time from the dataset being announced complete to the DIMPLE result being available: the whole chain. It is an aim. Every run reports its time against it, and the work of section 3.5 is directed at it, but phase 1 is not held open until it is met.
 
@@ -117,18 +119,29 @@ Inference: on these figures mxi alone uses most or all of the 60 seconds for a 3
 | AI agents | Through the agent package, which reads the same feed |
 | Other NE-CAT systems, such as the collection software | A *publisher* in the site package, which forwards events to whatever those systems listen on. Which systems, and what they listen on, is open (section 8.2) |
 
-A tool reports progress through the shared runner with one call, so no tool knows who is listening. This replaces RAPD 2's arrangement, in which each compute node pushes results to Redis itself (D 3.3).
+A pipeline reports progress through the shared runner with one call, so no pipeline knows who is listening. This replaces RAPD 2's arrangement, in which each compute node pushes results to Redis itself (D 3.3).
 
-### 3.5 Tools built from RAPD 2's wrapping (goal 5)
+### 3.5 Wrappers and pipelines built from RAPD 2's code (goal 5)
 
-**The method for each tool.** Start from the RAPD 2 pipeline. Keep what it knows about the program: the order of steps, the settings that work, the checks, the known failures and what to do about each. Remove what ties it to RAPD 2's platform: the process and handler classes, the site file, the cluster adapter, the Redis and MongoDB calls. Put what remains behind the tool interface of D 5.2: declared inputs, declared programs, one `run` function, a common result.
+**Two layers (decided 2026-11-29).** Each crystallography program RAPD 3 uses has one *wrapper*, and *pipelines* use the wrappers. D 5.2 has the full description; in short:
+
+- A **wrapper** knows one program: its command line, the input files it wants, how to read its output into plain values, how to ask its version, and the ways it fails. It starts the program only through the shared runner, which records the command, the times and the version. It knows nothing about jobs, the hub or the six questions, so it can be called and tested on its own.
+- A **pipeline** answers one question. It declares its inputs, calls wrappers in order, makes the choices between steps, and returns the common result for its question. The programs it needs are the ones its wrappers declare, so they are stated once.
+
+RAPD 2 has the same two words: a plugin "wraps a single external program" and a pipeline "coordinates a series of actions" (RAPD 2's `CLAUDE.md`). It does not hold to the split. Its mxi pipeline builds and runs the `mxi` commands itself and has no plugin (`src/pipelines/mxi/pipeline.py:262`, `:270`, `:332`), and DIMPLE's runner and parsers sit in `src/plugins/ccp4_common.py` (1,369 lines, 22 functions) beside unrelated CCP4 helpers. In RAPD 3 the rule is strict: only a wrapper starts a program.
+
+**The method.** Start from the RAPD 2 pipeline and plugin. Keep what they know about the program: the order of steps, the settings that work, the checks, the known failures and what to do about each. Move what concerns one program into its wrapper and what concerns the question into the pipeline. Remove what ties either to RAPD 2's platform: the process and handler classes, the site file, the cluster adapter, the Redis and MongoDB calls.
 
 **For phase 1.**
 
-| Tool | Built from | Size of the starting point |
-|---|---|---|
-| `mxi` | `src/pipelines/mxi/pipeline.py` | 940 lines |
-| `dimple` | `src/pipelines/dimple/pipeline.py` and `run_dimple` in `src/plugins/ccp4_common.py` | 722 lines plus the function |
+| Piece | Kind | Built from | Size of the starting point |
+|---|---|---|---|
+| `mxi` | Wrapper | The command building and output reading in `src/pipelines/mxi/pipeline.py` | Part of 940 lines |
+| `mxi-reduce` | Pipeline, question `reduce` | The step order and checks in the same file | Part of 940 lines |
+| `dimple` | Wrapper | `run_dimple` and the `parse_*` functions in `src/plugins/ccp4_common.py` | Part of 1,369 lines |
+| `dimple-refine` | Pipeline, question `fit-ligand` | `src/pipelines/dimple/pipeline.py` | 722 lines |
+
+A wrapper's tests use output recorded from real runs, so most of them need neither data nor the program installed. Only the reference-dataset tests below need both.
 
 **What "robust" means here, as things to build and test.**
 
@@ -151,7 +164,7 @@ Each of these is in the requirements for the first release or for cut-over and i
 - Decisions returned to the collection software with a dependable response time. Phase 1 broadcasts results; it does not yet issue verdicts with deadlines.
 - The after-run checks (twinning, anomalous signal, radiation damage, the unit-cell lookup).
 - Dataset groups and joining many small datasets.
-- A second integration tool. That is the second goal.
+- A second integration pipeline. That is the second goal.
 - Molecular replacement beyond what DIMPLE does itself.
 - Search across visits, bundles for download, image display, comparison side by side.
 - Import of RAPD 2's old results.
@@ -164,13 +177,13 @@ Each milestone ends in something that can be shown. Weeks are person-weeks and a
 
 **M0. Measure (1 to 2 weeks, alongside M1).** On one candidate machine of each kind, with NE-CAT's own NXmx data at three sizes and one dense case: the time of each mxi step with and without the GPU; the time of DIMPLE with its defaults and with reduced settings; whether `mxi merge` output goes straight into DIMPLE. Separately, how long DIMPLE and mxi take in RAPD 2 today, from the production record. *Done when* there is a table of where the 60 seconds goes for each size of dataset, showing how near the aim is and which of the means in section 3.3 are worth building. The machines to measure on are not yet chosen (section 8), so M0 starts on whatever machine is to hand and is repeated when the pool's machines are known.
 
-**M1. One machine, one dataset, live (12 to 15 weeks).** The records for a dataset, a job, a result and an event. The shared runner. The `mxi` tool. The hub with its store and queue. A worker on the same machine. The command line. The event feed. A page that lists datasets and shows a reduction as it progresses. *Done when*, on a machine with only Python, `pip install`, one command to start and one command naming an NXmx file show the steps arriving live and then the result with its statistics and its record of what was run.
+**M1. One machine, one dataset, live (12 to 15 weeks).** The records for a dataset, a job, a result and an event. The shared runner. The `mxi` wrapper and the `mxi-reduce` pipeline. The hub with its store and queue. A worker on the same machine. The command line. The event feed. A page that lists datasets and shows a reduction as it progresses. *Done when*, on a machine with only Python, `pip install`, one command to start and one command naming an NXmx file show the steps arriving live and then the result with its statistics and its record of what was run.
 
 **M2. People and samples (5 to 8 weeks).** Users, groups, sessions, projects, samples and project files, with create and edit on the page and the command line, history, and access by group. The feed operation and the NE-CAT adapter. A dataset linked to its sample and project. Sign-in through Auth0. *Done when* a project made by hand in RAPD 3 and a project fed from NE-CAT each appear with their samples, a reference model can be attached to either, and a person outside the group cannot see them.
 
-**M3. The chain (4 to 5 weeks).** The `dimple` tool. The rule that starts it. The page for its result. The timed path measured end to end. *Done when* announcing a dataset whose project has a model produces an mxi result and then a DIMPLE result with nobody asking, and the time for the chain is reported against the target for each run.
+**M3. The chain (4 to 5 weeks).** The `dimple` wrapper and the `dimple-refine` pipeline. The rule that starts it. The page for its result. The timed path measured end to end. *Done when* announcing a dataset whose project has a model produces an mxi result and then a DIMPLE result with nobody asking, and the time for the chain is reported against the target for each run.
 
-**M4. The pool (8 to 14 weeks).** Several machines. Kinds, labels and what a machine has. Lost jobs and the failure tests. The page that shows every machine and what it is doing. The NE-CAT watcher that announces completed datasets. The publisher for NE-CAT's other systems. *Done when* a machine labelled for mxi takes only mxi jobs, stopping a worker mid-job produces a lost job that is run again elsewhere, and an outside program receives the events for a run.
+**M4. The pool (8 to 14 weeks).** Several machines. Kinds, labels and what a machine has. Lost jobs and the failure tests. The page that shows every machine and what it is doing. The NE-CAT sender: a separate program in `rapd3-necat` that tells the hub when a dataset is complete. The publisher for NE-CAT's other systems. *Done when* a machine labelled for mxi takes only mxi jobs, stopping a worker mid-job produces a lost job that is run again elsewhere, and an outside program receives the events for a run.
 
 **M5. On real data beside RAPD 2 (4 to 6 weeks).** RAPD 3 processes NE-CAT's datasets as they are collected, on its own machines, visible to staff only, with RAPD 2 untouched (D 8.2). A report compares each mxi result with RAPD 2's result for the same data, and gives the distribution of chain times. Faults found are fixed. *Done when* every dataset collected during one week of beamtime has an RAPD 3 result, with DIMPLE where the project has a model, and the times are known at the median and at the slowest tenth.
 
@@ -189,16 +202,16 @@ M2 and M4 depend on M1 and not on each other, so a second person could take one 
 | Hub: store, queue, leases, events, HTTP interface | 5–7 |
 | Worker and shared runner, with the failure tests | 4–5 |
 | Command line, one-command start, NXmx header reading | 2–3 |
-| `mxi` tool | 2–3 |
-| `dimple` tool and the rule that starts it | 2–3 |
+| `mxi` wrapper and `mxi-reduce` pipeline | 2–3 |
+| `dimple` wrapper and `dimple-refine` pipeline, and the rule that starts it | 2–3 |
 | People and samples: records, create and edit, history, access, sign-in, feed and adapter | 4–6 |
 | Broadcast: feed, publisher | 1–2 |
 | Web page for phase 1 | 5–7 |
-| NE-CAT watcher | 2–3 |
+| NE-CAT sender | 2–3 |
 | Running beside RAPD 2, comparison, speed work, fixes | 4–6 |
 | **Total** | **34–50** |
 
-That is 8 to 12 person-months. The milestone figures in section 5 are the same weeks divided by milestone, and add up to the same range; M1 is the largest because the hub, the worker, the runner and the first tool all have to exist before anything can be shown. The rows most likely to be wrong are the web page, which is the least defined, and the last row, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
+That is 8 to 12 person-months. The milestone figures in section 5 are the same weeks divided by milestone, and add up to the same range; M1 is the largest because the hub, the worker, the runner and the first wrapper and pipeline all have to exist before anything can be shown. The rows most likely to be wrong are the web page, which is the least defined, and the last row, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
 
 ---
 
@@ -206,7 +219,7 @@ That is 8 to 12 person-months. The milestone figures in section 5 are the same w
 
 Outlines only. Each needs its own plan when it is next.
 
-**Second goal: data moved to on-site storage outside the local network, for several integration pipelines.** After the standard result, a dataset is copied to the other storage, and workers that can read that storage run further integration tools on it: the XDS-based reduction, xia2, DIALS and autoPROC, each built from its RAPD 2 pipeline in the way of section 3.5. Their results return to the hub like any other. What phase 1 does to make this possible is in section 3.2: storage locations with names, workers that say which they can read, results returned over HTTP. What is not yet known is what the storage is, how data gets there, and whether machines there can reach the hub (section 8.2). For context, two NE-CAT prototypes write the detector's stream into MinIO object storage and turn it back into HDF5 (the `eiger-stream2-minio` and `eiger-minio-hdf5` repositories, read on 2026-11-28); I have not assumed they are the route.
+**Second goal: data moved to on-site storage outside the local network, for several integration pipelines.** After the standard result, a dataset is copied to the other storage, and workers that can read that storage run further integration pipelines on it: the XDS-based reduction, xia2, DIALS and autoPROC, each built from its RAPD 2 pipeline in the way of section 3.5. Their results return to the hub like any other. What phase 1 does to make this possible is in section 3.2: storage locations with names, workers that say which they can read, results returned over HTTP. What is not yet known is what the storage is, how data gets there, and whether machines there can reach the hub (section 8.2). For context, two NE-CAT prototypes write the detector's stream into MinIO object storage and turn it back into HDF5 (the `eiger-stream2-minio` and `eiger-minio-hdf5` repositories, read on 2026-11-28); I have not assumed they are the route.
 
 **Then: choosing the best dataset or datasets.** With several reductions of each run, and several runs of each sample, one rule in the hub ranks them from the common summary (D 5.2) and marks what is carried forward. A person can overrule it. This is where dataset groups and joining many small datasets belong.
 
@@ -242,7 +255,7 @@ Each has a recommendation. M1 can start without any of them; the milestone that 
 ## 9. Risks
 
 - **The 60-second chain may not be reachable on real hardware.** mxi's own figures leave little or nothing for DIMPLE. The maintainer has set it as an aim, so this is a risk to how fast the answer is and not to finishing the phase. M0 shows early how far off it is.
-- **mxi is new.** Its repository dates from 2 October 2026 and RAPD 2 has 19 production results from it (R 5.3.7). Phase 1 has no second integration tool to fall back on, because that is the second goal. Running beside RAPD 2 (M5) is the protection: RAPD 2's own result for the same data is the check on every mxi result.
+- **mxi is new.** Its repository dates from 2 October 2026 and RAPD 2 has 19 production results from it (R 5.3.7). Phase 1 has no second integration pipeline to fall back on, because that is the second goal. Running beside RAPD 2 (M5) is the protection: RAPD 2's own result for the same data is the check on every mxi result.
 - **Two systems holding the same people and samples.** Giving RAPD 3 its own records means they can disagree with NE-CAT's. The rule decided in section 8.1 and the recorded history are what contain this.
 - **DIMPLE's inputs.** The step from mxi's output to what DIMPLE reads is unverified (section 3.3).
 - **Work that belongs to others.** The beamlines' move to NXmx, and whatever the collection software and the Authenticator must do to announce datasets and receive events.
