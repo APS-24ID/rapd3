@@ -1,0 +1,121 @@
+# RAPD 3
+
+RAPD 3 processes macromolecular crystallography data when it is told the data are ready, and tells people and other systems what it found. It is a rebuild of RAPD as a set of smaller packages.
+
+## Language
+
+### Processing code
+
+**Wrapper**:
+The code that knows one crystallography program: how to run it, read what it writes, ask its version and recognise its failures. The only code that starts a program.
+_Avoid_: Plugin, tool, adapter, driver
+
+**Pipeline**:
+The code that answers one question by calling wrappers in order and choosing between steps. It never starts a program itself.
+_Avoid_: Tool, workflow, task, recipe
+
+**Question**:
+One of the fixed things a pipeline can answer, such as `characterise`, `reduce` or `fit-ligand`. Pipelines that answer the same question return results in the same shape.
+_Avoid_: Job type, pipeline type
+
+**Standard pipeline**:
+The one pipeline a site chooses to answer a question for the collection software. Its result is the one sent as the answer.
+_Avoid_: Default pipeline, main pipeline
+
+### Running work
+
+**Hub**:
+The one service that holds RAPD 3's records and its queue of jobs, and decides what runs.
+_Avoid_: Server, controller, control, backend
+
+**Worker**:
+The program on a compute machine that takes jobs from the hub one at a time and runs them.
+_Avoid_: Launcher, node, agent, runner
+
+**Pool**:
+The machines whose workers are currently connected to a hub. A machine joins by starting a worker and leaves by stopping it.
+_Avoid_: Cluster, farm
+
+**Job**:
+A request to run one pipeline on one dataset or dataset group, with its settings and its outcome.
+_Avoid_: Task, process, submission
+
+**Negative**:
+The outcome of a job that ran to the end and whose answer is no, such as "could not index". Not a failure.
+_Avoid_: Failed, error
+
+**Lost**:
+The outcome of a job whose worker stopped reporting before it finished.
+_Avoid_: Hung, stuck, timed out
+
+### Signals and consumers
+
+**Signal**:
+The message that tells the hub data are ready to process. The hub waits for it and never looks for data itself.
+_Avoid_: Announcement, trigger, watch
+
+**Sender**:
+A program outside RAPD 3's core that sends signals, such as the one at a beamline. The command line can send a signal too.
+_Avoid_: Watcher, monitor
+
+**Event**:
+A record that something happened to a job, kept in order, so that anyone listening can follow processing as it runs.
+_Avoid_: Message, notification, update
+
+**Consumer**:
+Any person or system that receives RAPD 3's events and results, including systems outside RAPD 3 that display them.
+_Avoid_: Subscriber, client, listener
+
+### Data
+
+**Snapshot**:
+One or two images taken to judge a crystal before collecting a run.
+_Avoid_: Screening image, test shot
+
+**Run**:
+One continuous sweep of images collected from one crystal.
+_Avoid_: Sweep, scan, collection
+
+**Dataset**:
+A snapshot or a run once it is complete, as RAPD 3 records it for processing.
+_Avoid_: Data collection, image set
+
+**Dataset group**:
+Datasets judged together, with a summary that updates as members arrive. Can span sessions.
+_Avoid_: Merge, merge set, collection
+
+### People and samples
+
+**Group**:
+A research group: the unit that owns sessions, projects and samples, and decides who may see them.
+_Avoid_: Lab, team, account
+
+**Session**:
+A group's block of time at a beamline.
+_Avoid_: Visit, beamtime, shift
+
+**Project**:
+A group's study of one target, holding what is known about it (sequence, models, expected cell). Not tied to a session: its samples are collected over as many sessions as it takes.
+_Avoid_: Experiment, study
+
+**Sample**:
+One holder position of a group's material, such as a loop in a puck, belonging to one project.
+_Avoid_: Specimen
+
+**Crystal**:
+One crystal within a sample, when the collection software tells them apart.
+_Avoid_: Sample (for a single crystal)
+
+**Feed**:
+An outside system that supplies records of people, sessions, projects or samples to RAPD 3, and keeps up to date the fields it supplies.
+_Avoid_: Sync, import, source of truth
+
+### Places
+
+**Site**:
+A RAPD 3 installation's facility: its beamlines, its senders, its feeds and its pool.
+_Avoid_: Beamline (a site can have several), facility, deployment
+
+**Site package**:
+The separately installed code that connects RAPD 3 to one site's systems, such as its sender and its feeds.
+_Avoid_: Site file, site adapter, plugin
