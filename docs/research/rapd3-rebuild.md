@@ -578,7 +578,7 @@ The schema is written against SQLAlchemy 2 (<https://pypi.org/project/SQLAlchemy
 - *Ids that cross systems.* Every record's id is a MongoDB object id minted by RAPD 3 (Identifiers, section 5.1). It is the same id in the hub's store, in the shared record, in events, and in any outside system that keeps it, such as the Authenticator's `result_ids`. A record that came from a feed also keeps the feed's own id beside RAPD 3's.
 - *Where.* MongoDB at NE-CAT, as the maintainer suggested. Inference: it fits because results are documents of varied shape, NE-CAT already runs it, and the Authenticator already holds object-id references. Read-only access for outside systems is a database user with only MongoDB's built-in `read` role. The writer is its own package, `rapd3-mongo`, so the core still installs without a MongoDB client (R 5.1) and a personal system has no shared record unless it asks for one. Another site could write the same versioned documents to another database with another writer.
 - *Which store is permanent.* The shared record is what is kept for good and backed up. The hub's store can drop finished work once it has been written out. Inference: one owner still holds, because the shared record has exactly one writer. RAPD 2's trouble was many writers and shapes with no version, not MongoDB itself.
-- *RAPD 2's results (inference).* Old results can stay in MongoDB and be read as one more shape, marked as RAPD 2's. That makes the converters of route B below optional and shrinks `rapd3-legacy`. Whether the shared record is a new database or RAPD 2's own, with RAPD 3's documents beside the old ones, is open (section 9.1).
+- *RAPD 2's results (inference).* Old results can stay in MongoDB and be read as one more shape, marked as RAPD 2's. That makes the converters of route B below optional and shrinks `rapd3-legacy`. *Decided 2026-11-29:* the shared record is a new database, and RAPD 2's results are copied into it unchanged and marked as RAPD 2's shape (`docs/adr/0001-shared-record-beside-a-private-working-store.md`).
 
 **Keeping the existing MongoDB results viewable (settled: they stay viewable).**
 
@@ -1139,7 +1139,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 13. **May a group's summary use only the standard tool's results at first?** Combining members reduced by different programs is left for later (section 5.9).
 14. **May the hub's host see the image storage?** Image display is designed that way (section 5.6).
 15. **Is a gap in SAD after cut-over acceptable?** *Answered 2026-11-29:* SAD is not planned and may never be a requirement (R 11.1 decision 13). Five groups used it in 2026; what they do after cut-over is a question for NE-CAT, not for the design.
-16. **Which MongoDB holds the shared record?** A new database with RAPD 2's results copied in, or RAPD 2's own database with RAPD 3's records beside the old ones (section 5.3). I recommend a new one, so RAPD 3 never writes into RAPD 2's database while both run.
+16. **Which MongoDB holds the shared record?** *Answered 2026-11-29:* a new database, with RAPD 2's results copied in (section 5.3; ADR 0001).
 
 ### 9.2 Requirements the design cannot yet satisfy, or that are at risk
 
