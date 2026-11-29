@@ -22,13 +22,13 @@ Statements about RAPD 2 and other projects carry a source. Everything about what
 
 **What phase 1 is not.** It does not replace RAPD 2 at NE-CAT. Snapshots with indexing and strategy, which are about 54,000 of RAPD 2's 75,000 results a year (R 6.2), are not among the phase 1 goals, so RAPD 2 keeps running throughout. Section 8.2 asks where snapshots fall.
 
-**Size (my inference, section 6).** About 34 to 50 person-weeks, which is 8 to 12 person-months for one developer working on nothing else. The first thing that can be shown, a single machine that reduces a dataset and reports progress live, is about three months in.
+**Size (my inference, section 6).** About 37 to 54 person-weeks, which is about 9 to 13 person-months for one developer working on nothing else. The first thing that can be shown, a single machine that reduces a dataset and reports progress live, is about three months in.
 
 ---
 
 ## 2. What these goals change
 
-The first four rows are points where the phase 1 goals depart from the earlier documents. I have not edited those documents for them; this section is the record until the maintainer confirms. The last two rows were decided on 2026-11-29, and the earlier documents have been revised to match.
+The first four rows are points where the phase 1 goals depart from the earlier documents. I have not edited those documents for them; this section is the record until the maintainer confirms. The last three rows were decided on 2026-11-29, and the earlier documents have been revised to match.
 
 | Earlier position | Now |
 |---|---|
@@ -37,6 +37,7 @@ The first four rows are points where the phase 1 goals depart from the earlier d
 | Compute machines share storage with the beamlines, and a worker with no shared storage is an open question (R 11, decision 5; D 6.5). | Still true in phase 1. The second goal makes a worker on other storage a planned feature, so phase 1 must not assume one path fits every machine (section 3.2). |
 | The first release centres on snapshots and reduction, with structure solution built afterwards (D 8.1). | Phase 1 centres on reduction by mxi followed at once by DIMPLE. Snapshots are not in it. |
 | RAPD 3 watches the beamline, through a watcher in the site package (R 1; D 5.5). | RAPD 3 waits to be told that data are ready to process. What tells it is a separate program, not part of RAPD 3's core: the command line, or a sender at the beamline that lives in the site package (decided 2026-11-29). |
+| The hub's database is private to it; outside systems get events only (D 5.0, D 5.3). | The hub keeps a private store and also writes a shared, permanent record that other systems read but cannot change, with a version on every record and ids shared across systems (decided 2026-11-29; section 3.4). |
 | A tool is one folder of Python that both runs its programs and answers its question (D 5.2). | Two layers. A *wrapper* knows one crystallography program; a *pipeline* answers a question by using wrappers (decided 2026-11-29; section 3.5). |
 
 Unchanged and relied on here: no Slurm; one job per machine; built alongside RAPD 2; `pip install`, with no MongoDB, Redis, conda, CCTBX or Node needed by the core; work starts when the file is complete; NXmx input; the hub and worker arrangement of D 5.
@@ -49,7 +50,7 @@ Five parts, one for each goal. The terms are the design note's: the **hub** is t
 
 ### 3.1 Records of people and samples (goal 1)
 
-**Which records.** Users, groups and each user's membership of groups; sessions (a group's visit to a beamline); projects; samples; and files attached to a project, which is where a reference model lives. A sample's puck name and position are fields on the sample. A project is not tied to a session: its samples are collected over as many visits as it takes, and a project's page gathers the datasets and results from all of them. The Authenticator's records already allow this, since both a project and a sample hold a list of session ids (`session_ids` in `src/projects/schemas/project.schema.ts:147` and `src/samples/schemas/sample.schema.ts:98`). Dewars, pucks as records of their own, shipping and uploaded spreadsheets stay with NE-CAT's systems. This matches the Authenticator's set of record types (verified in its repository at commit `944e0d0e`: `users`, `groups`, `sessions`, `projects`, `samples`, `pucks`, `dewars`, `uploads` under `src/`) less the shipping side.
+**Which records.** Users, groups and each user's membership of groups; sessions (a group's block of time at a beamline); projects; samples; and files attached to a project, which is where a reference model lives. A sample's puck name and position are fields on the sample. A project is not tied to a session: its samples are collected over as many sessions as it takes, and a project's page gathers the datasets and results from all of them. The Authenticator's records already allow this, since both a project and a sample hold a list of session ids (`session_ids` in `src/projects/schemas/project.schema.ts:147` and `src/samples/schemas/sample.schema.ts:98`). Dewars, pucks as records of their own, shipping and uploaded spreadsheets stay with NE-CAT's systems. This matches the Authenticator's set of record types (verified in its repository at commit `944e0d0e`: `users`, `groups`, `sessions`, `projects`, `samples`, `pucks`, `dewars`, `uploads` under `src/`) less the shipping side.
 
 **Field names.** The Authenticator's, as decided (R 11, decision 8). Two fields RAPD 3 needs are not in those schemas today, a ligand on the sample and an optional group name on the sample (R 11, decision 9). RAPD 3 has them from the start, and they are simply empty in records fed from NE-CAT until the Authenticator gains them.
 
@@ -117,7 +118,10 @@ Inference: on these figures mxi alone uses most or all of the 60 seconds for a 3
 | The web page | A standing HTTP connection from the browser (Server-Sent Events: D 5.3), filtered to what that person may see |
 | The command line and scripts | The same connection: `rapd3 watch` prints events as they arrive |
 | AI agents | Through the agent package, which reads the same feed |
+| Systems that display results, such as NE-CAT's remote system | Events for what is happening, and the shared record for what is done, which holds enough to show a result without RAPD 3's page (decided 2026-11-29) |
 | Other NE-CAT systems, such as the collection software | A *publisher* in the site package, which forwards events to whatever those systems listen on. Which systems, and what they listen on, is open (section 8.2) |
+
+**The shared record (decided 2026-11-29).** Besides its private store, the hub writes each session, dataset, result and its records of projects and samples to a permanent database that other systems may read and only RAPD 3 writes. At NE-CAT that is MongoDB. Every record carries its kind and a version number for its shape, so a consumer can read the shapes it knows and move to a new one when it is ready. Ids are RAPD 3's MongoDB-style object ids, the same in every system that keeps them. The full description is in D 5.3. In phase 1 this covers what phase 1 produces: sessions, datasets, mxi and DIMPLE results, projects and samples.
 
 A pipeline reports progress through the shared runner with one call, so no pipeline knows who is listening. This replaces RAPD 2's arrangement, in which each compute node pushes results to Redis itself (D 3.3).
 
@@ -166,7 +170,7 @@ Each of these is in the requirements for the first release or for cut-over and i
 - Dataset groups and joining many small datasets.
 - A second integration pipeline. That is the second goal.
 - Molecular replacement beyond what DIMPLE does itself.
-- Search across visits, bundles for download, image display, comparison side by side.
+- Search across sessions, bundles for download, image display, comparison side by side.
 - Import of RAPD 2's old results.
 
 ---
@@ -183,7 +187,7 @@ Each milestone ends in something that can be shown. Weeks are person-weeks and a
 
 **M3. The chain (4 to 5 weeks).** The `dimple` wrapper and the `dimple-refine` pipeline. The rule that starts it. The page for its result. The timed path measured end to end. *Done when* announcing a dataset whose project has a model produces an mxi result and then a DIMPLE result with nobody asking, and the time for the chain is reported against the target for each run.
 
-**M4. The pool (8 to 14 weeks).** Several machines. Kinds, labels and what a machine has. Lost jobs and the failure tests. The page that shows every machine and what it is doing. The NE-CAT sender: a separate program in `rapd3-necat` that tells the hub when a dataset is complete. The publisher for NE-CAT's other systems. *Done when* a machine labelled for mxi takes only mxi jobs, stopping a worker mid-job produces a lost job that is run again elsewhere, and an outside program receives the events for a run.
+**M4. The pool and the shared record (11 to 18 weeks).** Several machines. Kinds, labels and what a machine has. Lost jobs and the failure tests. The page that shows every machine and what it is doing. The NE-CAT sender: a separate program in `rapd3-necat` that tells the hub when a dataset is complete. The publisher for NE-CAT's other systems. The shared record in MongoDB, with the published shapes of its records. *Done when* a machine labelled for mxi takes only mxi jobs, stopping a worker mid-job produces a lost job that is run again elsewhere, an outside program receives the events for a run, and an outside program with read-only access can show a finished result from the shared record alone.
 
 **M5. On real data beside RAPD 2 (4 to 6 weeks).** RAPD 3 processes NE-CAT's datasets as they are collected, on its own machines, visible to staff only, with RAPD 2 untouched (D 8.2). A report compares each mxi result with RAPD 2's result for the same data, and gives the distribution of chain times. Faults found are fixed. *Done when* every dataset collected during one week of beamtime has an RAPD 3 result, with DIMPLE where the project has a model, and the times are known at the median and at the slowest tenth.
 
@@ -206,12 +210,13 @@ M2 and M4 depend on M1 and not on each other, so a second person could take one 
 | `dimple` wrapper and `dimple-refine` pipeline, and the rule that starts it | 2–3 |
 | People and samples: records, create and edit, history, access, sign-in, feed and adapter | 4–6 |
 | Broadcast: feed, publisher | 1–2 |
+| Shared record: MongoDB writer, versioned shapes, published schemas, retry queue | 3–4 |
 | Web page for phase 1 | 5–7 |
 | NE-CAT sender | 2–3 |
 | Running beside RAPD 2, comparison, speed work, fixes | 4–6 |
-| **Total** | **34–50** |
+| **Total** | **37–54** |
 
-That is 8 to 12 person-months. The milestone figures in section 5 are the same weeks divided by milestone, and add up to the same range; M1 is the largest because the hub, the worker, the runner and the first wrapper and pipeline all have to exist before anything can be shown. The rows most likely to be wrong are the web page, which is the least defined, and the last row, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
+That is about 9 to 13 person-months. The milestone figures in section 5 are the same weeks divided by milestone, and add up to the same range; M1 is the largest because the hub, the worker, the runner and the first wrapper and pipeline all have to exist before anything can be shown. The rows most likely to be wrong are the web page, which is the least defined, and the last row, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
 
 ---
 
@@ -231,12 +236,14 @@ Outlines only. Each needs its own plan when it is next.
 
 ## 8. Decisions
 
-### 8.1 Decided on 2026-11-28
+### 8.1 Decided
 
 1. **What "under 60 seconds" covers.** The whole chain, from a completed dataset being announced to the DIMPLE result. It is an aim to work toward, not a condition for finishing the phase.
 2. **Sign-in.** RAPD 3 stores no passwords in phase 1: Auth0 at NE-CAT, one local user on a personal system. It is built so another site can use a different way of signing in (section 3.1).
 3. **When the feed and a local edit disagree.** The feed keeps the fields it sends up to date; RAPD 3 edits the rest; records made in RAPD 3 are never touched by a feed.
 4. **Where the code lives.** One public repository on GitHub, `APS-24ID/rapd3` (created 2026-11-28), holding the code, the UI and the documentation, published as several pip packages (D 5.0). The NE-CAT site package (`rapd3-necat`) lives in a private repository of its own, because it holds NE-CAT's configuration and other sites never install it. Tools from outside are found through Python entry points, so they can live in any repository. The three planning documents move into `docs/research/` in `APS-24ID/rapd3`.
+
+5. **Outside display and the shared record (2026-11-29).** Outside systems such as remote display RAPD 3's results. The hub keeps a private store and writes a shared, permanent record, read-only to others, with a version number on every record and ids shared across systems. MongoDB at NE-CAT (section 3.4).
 
 ### 8.2 Still open
 
@@ -244,11 +251,12 @@ Each has a recommendation. M1 can start without any of them; the milestone that 
 
 1. **Machines for the measurements.** Undetermined for now. M0 starts on whatever machine is to hand. *Needed to finish M0, and before M4.*
 2. **How the NE-CAT adapter reads the remote system.** Through the Authenticator's HTTP interface, or from the `remote` database directly. Recommendation: the HTTP interface, so RAPD 3 depends on no database of another system. I have not checked that it offers everything needed. *Needed for M2.*
-3. **Who must receive the broadcast in phase 1, and how they listen.** The web page, command line and agents are covered. Which other NE-CAT systems, and by what means. *Needed for M4.*
+3. **Who must receive the broadcast in phase 1, and how they listen.** The web page, command line and agents are covered, and remote is one of the outside systems that display results (section 8.1). Which other NE-CAT systems, and by what means. *Needed for M4.*
 4. **Where snapshots fall.** They are RAPD 2's most used function and no phase names them. Recommendation: straight after phase 1, before the second goal, because RAPD 2 cannot be retired without them. *Needed before phase 2 is planned.*
 5. **What the storage in the second goal is.** What it is, how data reaches it, and whether machines beside it can call the hub. *Needed only to confirm that section 3.2 leaves the door open.*
 6. **Records in phase 1.** I have proposed users, groups, sessions, projects, samples and project files, and left out dewars, pucks and shipping (section 3.1). *Needed for M2.*
 7. **Where the tests that need real data run,** now that the code will be on GitHub and NE-CAT's runners are attached to GitLab (section 3.5). *Needed during M1.*
+8. **Which MongoDB holds the shared record:** a new database, or RAPD 2's, with RAPD 3's records beside the old results. Recommendation: a new database, with RAPD 2's results copied in unchanged and marked as RAPD 2's shape, so RAPD 3 never writes into RAPD 2's database during the overlap. *Needed for M4.*
 
 ---
 

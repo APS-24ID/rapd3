@@ -29,7 +29,9 @@ The maintainer read the requirements and decided five things (R 11.1, decisions 
 - *Processing during collection is out for now, not for good.* The signal is designed so that a "run in progress" signal could be added later without changing the core (section 5.5).
 - *Wrappers and pipelines.* What this note called a *tool* is now two layers: a wrapper for each crystallography program, and pipelines that answer questions by using wrappers (section 5.2). Elsewhere in this note, read "tool" as "pipeline".
 - *SAD is not planned,* even after cut-over (sections 8.1, 8.3 and 9.1).
-- *Projects span visits* (section 5.9).
+- *Projects span sessions* (section 5.9).
+- *A shared record beside the hub's private store,* read-only to other systems, with a version on every record and ids that cross systems; MongoDB at NE-CAT (section 5.3). Outside systems such as remote display RAPD 3's results themselves (R 11.1 decision 16).
+- *"Session" replaces "visit"* throughout, as in the glossary.
 - The repository question is settled: one public repository, `APS-24ID/rapd3`, with `rapd3-necat` in a private one (section 9.1).
 
 ## What changed in this revision (2026-11-28)
@@ -378,7 +380,7 @@ SSRL runs autoPROC through its own pipeline and shows Slurm job information to s
 
 Inference: in RAPD 2 three things are shared by every part and owned by none: MongoDB's document shapes, Redis's list names, and the site file. Every pain point in section 3 runs through one of them. So the boundaries are drawn so that each of those three has exactly one owner.
 
-- Only the **hub** touches the database and holds the queue.
+- Only the **hub** touches its working store, holds the queue and writes the shared record (section 5.3). Other systems may read the shared record but never write it.
 - Only a **site package** knows about the beamline and the systems around it.
 - Only the **worker** knows about the machine it runs on.
 - A **pipeline** knows only its job, its work directory and the wrappers it uses.
@@ -408,6 +410,7 @@ Inference: in RAPD 2 three things are shared by every part and owned by none: Mo
 | `rapd3-pipelines` | The wrappers and the first-release pipelines (section 5.2) | Machines that run jobs | `rapd3`. Optionally `mxi` from PyPI. No crystallography program is a pip dependency |
 | `rapd3-structure` | The structure-solution tools (section 5.10) | Machines that take those jobs | `rapd3` |
 | `rapd3-necat` | The NE-CAT sender that tells the hub when data are ready, the adapter that copies samples and projects from the Authenticator, and the publisher that sends decisions to the collection software | The hub's host at NE-CAT | `rapd3`, a Redis client, and whatever reading the Authenticator needs (section 9.1) |
+| `rapd3-mongo` | The writer of the shared record to MongoDB (section 5.3) | The hub's host where a site keeps a shared record | `rapd3`, the MongoDB Python driver |
 | `rapd3-agent` | The MCP server and the JSON command line for AI agents | Where an agent connects | `rapd3`, the MCP library RAPD 2's server already uses |
 | `rapd3-legacy` | The importer and plain viewer for RAPD 2's old results (section 5.3) | The hub's host at NE-CAT | `rapd3` |
 
@@ -563,9 +566,19 @@ Recommendation: SQLite is the store everywhere, NE-CAT included, with the databa
 
 The schema is written against SQLAlchemy 2 (<https://pypi.org/project/SQLAlchemy/>), whose generic JSON column type works on both SQLite and PostgreSQL (<https://docs.sqlalchemy.org/en/21/core/type_basics.html>), and avoids anything only SQLite has. PostgreSQL then remains an option that can be added when a site needs it. I recommend not building or testing it until one does: carrying two back ends from the start was the main cost the first version identified, and no requirement now asks for the second.
 
-**What is in the store.** Relational columns for everything that is searched or joined: sessions, datasets, jobs, results, decisions, groups, memberships, samples, projects, crystals, workers, events. The searchable part of each result's summary (cell, space group, resolution, completeness, sample and project) is kept in columns too, which is what makes "search across all their visits by sample name, date, group, space group, resolution" (R 3.4) an ordinary query. The full summary, display blocks and provenance are JSON. Files stay on disk and are referenced by path and checksum.
+**What is in the store.** Relational columns for everything that is searched or joined: sessions, datasets, jobs, results, decisions, groups, memberships, samples, projects, crystals, workers, events. The searchable part of each result's summary (cell, space group, resolution, completeness, sample and project) is kept in columns too, which is what makes "search across all their sessions by sample name, date, group, space group, resolution" (R 3.4) an ordinary query. The full summary, display blocks and provenance are JSON. Files stay on disk and are referenced by path and checksum.
 
 **Signalling.** An `events` table is the source of truth. Browsers read it over Server-Sent Events and resume from the last id they saw: the browser reconnects by itself and sends `Last-Event-ID` (<https://html.spec.whatwg.org/multipage/server-sent-events.html>). Without HTTP/2 a browser allows six connections per domain (<https://developer.mozilla.org/en-US/docs/Web/API/EventSource>), so the page uses one stream per tab. Workers need no push channel, because their claim request simply waits for up to half a minute (long polling). Redis is not in the core. At NE-CAT it remains only as the beamline's ingest feed, read by the watcher in the site package. The alternatives considered in the first version (Redis pub/sub, PostgreSQL `LISTEN/NOTIFY`, WebSockets) are not needed: the first is a server to run, the second does not exist on SQLite, and the third adds reconnection and replay to build for a one-way feed.
+
+**The shared record (decided 2026-11-29, R 11.1 decisions 16 and 17; the details are recommendation).** The hub's own store stays private and holds the working state. Beside it, RAPD 3 writes a *shared record*: a permanent database that other systems may read and only RAPD 3 writes. The maintainer asked for this because a private store alone gives too little permanence and too little interoperability.
+
+- *What goes in.* One document for each session, dataset, dataset group and result, and RAPD 3's records of projects and samples. A result carries its summary, display blocks, provenance and file references, which is enough for another system to show it without asking the hub. Jobs in progress, leases and heartbeats stay in the hub's store: they are working state, not record.
+- *When.* The hub writes a document when the thing it describes changes, for example a result's final write or a group's new summary. Writes go through a queue in the hub's own store and are retried, so an outage of the shared database delays the record but never stops processing. Events still go out live (Signalling, below), so a consumer that only displays can read the shared record for what is done and follow events for what is happening.
+- *A version on every record.* Each document carries the kind of record (`result`, `dataset`, `session` and so on) and an integer version for its shape. A change that only adds fields keeps the version; any other change raises it. While a shape changes, RAPD 3 can write both the old and the new version of a record, so each consumer moves when it is ready. Consumers ignore fields they do not know. The shapes are the contract's models (section 5.1), published as JSON Schema, one file per kind and version.
+- *Ids that cross systems.* Every record's id is a MongoDB object id minted by RAPD 3 (Identifiers, section 5.1). It is the same id in the hub's store, in the shared record, in events, and in any outside system that keeps it, such as the Authenticator's `result_ids`. A record that came from a feed also keeps the feed's own id beside RAPD 3's.
+- *Where.* MongoDB at NE-CAT, as the maintainer suggested. Inference: it fits because results are documents of varied shape, NE-CAT already runs it, and the Authenticator already holds object-id references. Read-only access for outside systems is a database user with only MongoDB's built-in `read` role. The writer is its own package, `rapd3-mongo`, so the core still installs without a MongoDB client (R 5.1) and a personal system has no shared record unless it asks for one. Another site could write the same versioned documents to another database with another writer.
+- *Which store is permanent.* The shared record is what is kept for good and backed up. The hub's store can drop finished work once it has been written out. Inference: one owner still holds, because the shared record has exactly one writer. RAPD 2's trouble was many writers and shapes with no version, not MongoDB itself.
+- *RAPD 2's results (inference).* Old results can stay in MongoDB and be read as one more shape, marked as RAPD 2's. That makes the converters of route B below optional and shrinks `rapd3-legacy`. Whether the shared record is a new database or RAPD 2's own, with RAPD 3's documents beside the old ones, is open (section 9.1).
 
 **Keeping the existing MongoDB results viewable (settled: they stay viewable).**
 
@@ -619,7 +632,7 @@ Because a job starts only when its file is complete, no job waits on a machine f
 
 ### 5.6 Web page
 
-**Requirements (R 2, R 3.4, R 6.1).** One page for the person collecting that answers in order: is this crystal usable, how should I collect it, is the data good, is my group complete, and later does it solve. A view for staff across beamlines and users, with the pool. Search across visits. Results compared side by side. A result, a group or a visit downloaded as one bundle. A diffraction image displayed. Results shown by project. Results pinned or hidden. No Node needed to run it.
+**Requirements (R 2, R 3.4, R 6.1).** One page for the person collecting that answers in order: is this crystal usable, how should I collect it, is the data good, is my group complete, and later does it solve. A view for staff across beamlines and users, with the pool. Search across sessions. Results compared side by side. A result, a group or a session downloaded as one bundle. A diffraction image displayed. Results shown by project. Results pinned or hidden. No Node needed to run it.
 
 | Option | For | Against |
 |---|---|---|
@@ -633,13 +646,13 @@ Recommendation: the second row, as in the first version. Angular in a pip wheel 
 What the page is made of:
 
 - *One renderer per question*, not per tool: a `characterise` view, a `reduce` view, and so on, each reading the common summary, followed by the tool's display blocks. A comparison table is the same `reduce` summaries in columns, which serves both "compare side by side" and a group's several integrations of one dataset.
-- *The visit page*: datasets in order, each with its standard result, its other results, and the decisions offered and their outcomes.
+- *The session page*: datasets in order, each with its standard result, its other results, and the decisions offered and their outcomes.
 - *The group page*: members with their standing, the running summary, earlier summaries, and add or remove.
 - *Samples and projects*: read-only views of the copies, with results by project. No project editor (R 11, decision 10).
-- *Search*: across the caller's visits, on the columns of section 5.3.
+- *Search*: across the caller's sessions, on the columns of section 5.3.
 - *The staff view*: every beamline's current datasets and decisions; the pool with each machine's kinds, programs, state and current job; failed and lost jobs with their reasons.
 - *Request forms*: generated from each tool's schema.
-- *Bundles*: the hub builds a result, group or visit bundle as the result archives, a checksum list and one readable index file. RAPD 2's per-result archive with a `SHA1SUMS` file is the model (`src/sites/site_adapters/necat_remote.py:233-274`, `:672-698`), and the site package keeps copying each result's archive to the group's directory as RAPD 2 does.
+- *Bundles*: the hub builds a result, group or session bundle as the result archives, a checksum list and one readable index file. RAPD 2's per-result archive with a `SHA1SUMS` file is the model (`src/sites/site_adapters/necat_remote.py:233-274`, `:672-698`), and the site package keeps copying each result's archive to the group's directory as RAPD 2 does.
 - *Image display*: the hub reads one frame from the NXmx data file with h5py and hdf5plugin, scales it down and returns a picture. This works only where the hub's host can see the image storage, which it can at NE-CAT (shared storage, R 11 decision 5). Elsewhere the page says the image is not reachable.
 
 ### 5.7 Agent / MCP
@@ -668,7 +681,7 @@ What the page is made of:
 
 ### 5.9 Dataset groups, samples and projects
 
-**Requirements.** A dataset group is first-class, can span visits, and has a running summary that updates as members arrive (R 3.3). A group comes into being in three ways, in this order of authority: named by the collection software; by a default rule of "same sample"; by a person (R 11, decision 6). RAPD 3 keeps its own copy of sample and project information with the Authenticator's field names and meanings; an adapter can supply the same at a less integrated site, down to a file or a person (decisions 7 and 8). The crystal within a sample, the groups formed by rule or by hand, and all decisions and results live in RAPD 3 (decision 9).
+**Requirements.** A dataset group is first-class, can span sessions, and has a running summary that updates as members arrive (R 3.3). A group comes into being in three ways, in this order of authority: named by the collection software; by a default rule of "same sample"; by a person (R 11, decision 6). RAPD 3 keeps its own copy of sample and project information with the Authenticator's field names and meanings; an adapter can supply the same at a less integrated site, down to a file or a person (decisions 7 and 8). The crystal within a sample, the groups formed by rule or by hand, and all decisions and results live in RAPD 3 (decision 9).
 
 **Samples and projects.**
 
@@ -681,8 +694,8 @@ What the page is made of:
 
 **Groups.**
 
-- A group has a name, an owner group, a kind, the project it belongs to where there is one, an optional target, and an open or closed state. It is not tied to a session, which is what lets it span visits.
-- A project is not tied to a session either (R 11.1 decision 14). Its samples, datasets, groups and results come from every visit, and the project page and search gather across all of them. The Authenticator's records already hold a list of session ids on both projects and samples.
+- A group has a name, an owner group, a kind, the project it belongs to where there is one, an optional target, and an open or closed state. It is not tied to a session, which is what lets it span sessions.
+- A project is not tied to a session either (R 11.1 decision 14). Its samples, datasets, groups and results come from every session, and the project page and search gather across all of them. The Authenticator's records already hold a list of session ids on both projects and samples.
 - When a run is reported, the hub places it: in the group named with the run if there is one; otherwise in the "same sample" group for its sample, creating it if needed. Each membership records which of the three ways it joined.
 - A person can add or remove a member or make a group by hand. Each change is recorded with who made it, and it creates a new summary job.
 - The summary is a `combine` result with the list of members it used. Every summary is kept and the newest is the running one. If a `combine` job for a group is already queued when another member arrives, no second job is added; if one is running, one more is queued to follow it.
@@ -1014,9 +1027,9 @@ And ask the beamline how a completed file is announced. *Done when:* there is a 
 
 **Step 3. Snapshots and decisions; shadow running begins.** The `index-strategy` port. The judgement module. Decisions with deadlines and reasons. The NE-CAT sender. Sign-in through Auth0 and the access policy moved from `src/agent/ops/authz.py`. *Done when:* for a week of beamtime every snapshot and run at NE-CAT has a RAPD 3 result and decision beside RAPD 2's, with a comparison report and the distribution of answer times on the pool. Section 8.2 describes the arrangement.
 
-**Step 4. Samples, projects, groups and the after-run checks.** The sample and project copies and their adapters. Crystals. Dataset groups, the three ways they form, and the `combine-mxi` tool. The `assess` tool. *Done when:* a group's summary updates by itself when a member arrives, and each dataset on the visit page shows its sample and project.
+**Step 4. Samples, projects, groups and the after-run checks.** The sample and project copies and their adapters. Crystals. Dataset groups, the three ways they form, and the `combine-mxi` tool. The `assess` tool. *Done when:* a group's summary updates by itself when a member arrives, and each dataset on the session page shows its sample and project.
 
-**Step 5. The rest of the record.** Search across visits, bundles, image display, the staff and pool views, marking, request forms for re-integration and re-indexing, the `xia2` tool, and the agent package. *Done when:* every row marked for the first release in the inventory (R 6.1) can be demonstrated.
+**Step 5. The rest of the record.** Search across sessions, bundles, image display, the staff and pool views, marking, request forms for re-integration and re-indexing, the `xia2` tool, and the agent package. *Done when:* every row marked for the first release in the inventory (R 6.1) can be demonstrated.
 
 **Step 6. Structure solution.** The `solve` and `fit-ligand` tools, the planner rules that start them, and the 3D view. *Done when:* for a project with a reference model, "it solves" and a difference map appear without anyone asking, and they agree with RAPD 2's MR and DIMPLE results on the same data.
 
@@ -1059,7 +1072,7 @@ Later, and not holding up cut-over (R 3.6): serial data, fragment-screening proj
 | 9 | Dataset groups and the `combine-mxi` tool | 4–5 | New |
 | 10 | Sample and project copies, three adapters, crystals | 3–4 | New |
 | 11 | Judgement, decisions, deadlines, delivery, outcome | 3–4 | New |
-| 12 | Web page: views per question, visit, group, sample and project pages, live updates, request forms, search, comparison, staff and pool views, marking | 10–14 | New data layer; existing Angular skills and viewer components |
+| 12 | Web page: views per question, session, group, sample and project pages, live updates, request forms, search, comparison, staff and pool views, marking | 10–14 | New data layer; existing Angular skills and viewer components |
 | 13 | Bundles and image display | 2–3 | New |
 | 14 | NE-CAT site package: sender and decision publisher | 3–4 | Port of the stream consumer and run logic |
 | 15 | Agent package | 2–3 | Reuse of `src/agent/` |
@@ -1095,7 +1108,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 **What would shorten the path to cut-over.** These are levers, not recommendations; each changes something the maintainer has decided or accepted.
 
 - Defer the `xia2` tool until after cut-over (about 1 to 2 weeks).
-- Let search across visits, bundles and image display follow cut-over (about 5 to 7 weeks). They are new in RAPD 3, so no user would lose anything at cut-over, but they are marked first release.
+- Let search across sessions, bundles and image display follow cut-over (about 5 to 7 weeks). They are new in RAPD 3, so no user would lose anything at cut-over, but they are marked first release.
 - Keep RAPD 2's page for old results for longer, and do the legacy import later (2 to 3 weeks moved, not saved).
 
 ---
@@ -1126,6 +1139,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 13. **May a group's summary use only the standard tool's results at first?** Combining members reduced by different programs is left for later (section 5.9).
 14. **May the hub's host see the image storage?** Image display is designed that way (section 5.6).
 15. **Is a gap in SAD after cut-over acceptable?** *Answered 2026-11-29:* SAD is not planned and may never be a requirement (R 11.1 decision 13). Five groups used it in 2026; what they do after cut-over is a question for NE-CAT, not for the design.
+16. **Which MongoDB holds the shared record?** A new database with RAPD 2's results copied in, or RAPD 2's own database with RAPD 3's records beside the old ones (section 5.3). I recommend a new one, so RAPD 3 never writes into RAPD 2's database while both run.
 
 ### 9.2 Requirements the design cannot yet satisfy, or that are at risk
 

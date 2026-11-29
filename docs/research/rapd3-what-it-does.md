@@ -38,15 +38,15 @@ Short path legend for the web interface, used in sections 3 and 6:
 
 *This summary was rewritten on 2026-11-28. It takes in the production counts of section 6.3 and the maintainer's decisions of 2026-11-27, which section 11 records.*
 
-**What RAPD 3 does (decided).** When it is told that data are ready, RAPD 3 processes them without being asked again and tells whoever is collecting whether the crystal is good, how to collect it, and then hands over reduced data. Each answer follows the signal that the image file it is about is complete: a snapshot, a pair of snapshots, or a whole run. RAPD 3 waits for that signal and does not watch a beamline or a disk itself; what sends the signal is a separate program and not part of RAPD 3's core (section 11, decision 11). For now RAPD 3 does not process a run while it is still being collected and does not use the detector's live stream; that may change as the processing programs change (decision 12). After the reduced data it checks them (twinning, anomalous signal, radiation damage, and a unit-cell lookup against known structures and common contaminants). Where the project says what the protein is, it then tries to solve the structure and to find the ligand, again without being asked. It keeps a record of the visit: what was collected, what was computed, how each result was made, what RAPD advised and what was done with the advice. It can re-run indexing and integration on collected data with changed settings, from the web page or from the command line. It treats a group of datasets as a thing in its own right, with a summary that updates as members arrive. It runs and judges maintained programs and does not contain crystallographic algorithms of its own.
+**What RAPD 3 does (decided).** When it is told that data are ready, RAPD 3 processes them without being asked again and tells whoever is collecting whether the crystal is good, how to collect it, and then hands over reduced data. Each answer follows the signal that the image file it is about is complete: a snapshot, a pair of snapshots, or a whole run. RAPD 3 waits for that signal and does not watch a beamline or a disk itself; what sends the signal is a separate program and not part of RAPD 3's core (section 11, decision 11). For now RAPD 3 does not process a run while it is still being collected and does not use the detector's live stream; that may change as the processing programs change (decision 12). After the reduced data it checks them (twinning, anomalous signal, radiation damage, and a unit-cell lookup against known structures and common contaminants). Where the project says what the protein is, it then tries to solve the structure and to find the ligand, again without being asked. It keeps a record of the session: what was collected, what was computed, how each result was made, what RAPD advised and what was done with the advice. It can re-run indexing and integration on collected data with changed settings, from the web page or from the command line. It treats a group of datasets as a thing in its own right, with a summary that updates as members arrive. It runs and judges maintained programs and does not contain crystallographic algorithms of its own.
 
 **In what order (decided).** Three stages, used as markings throughout this document.
 
-- *First release*, the core: feedback on snapshots and runs, machine-readable decisions, dataset groups, the record of a visit, the copy of sample and project information, and processing on request.
+- *First release*, the core: feedback on snapshots and runs, machine-readable decisions, dataset groups, the record of a session, the copy of sample and project information, and processing on request.
 - *Before cut-over*: automatic structure solution, built straight after the core. It is the test of a reference or predicted model against the data ("it solves" or "it does not") and the difference-map step for ligands. NE-CAT switches from RAPD 2 to RAPD 3 only when this exists, and RAPD 2 is not kept running for structure-solution requests afterwards.
 - *Later*: serial data, fragment-screening projects, processing of uploaded outside data, and share links for people outside a group. None of these holds up cut-over. Experimental phasing (SAD) may not be a requirement at all, even later (decision 13).
 
-**Who it tells (decided).** Four receivers from the first release: the person collecting, through a web page; the collection software, through a small fixed set of machine-readable decisions with a response time that can be relied on; beamline staff watching several users; and AI agents through the existing MCP layer. One pipeline per site is the standard for the collection software, and its result is the answer sent. Any number of integration pipelines may exist beside it, and a group may have more than one run automatically on every dataset; the standard pipeline's job runs first.
+**Who it tells (decided).** Outside systems that display RAPD 3's results, such as NE-CAT's remote system, receive enough to show them without RAPD 3's web page, and can read a shared, permanent record of everything RAPD 3 has done (section 11, decisions 16 and 17). Four receivers from the first release: the person collecting, through a web page; the collection software, through a small fixed set of machine-readable decisions with a response time that can be relied on; beamline staff watching several users; and AI agents through the existing MCP layer. One pipeline per site is the standard for the collection software, and its result is the answer sent. Any number of integration pipelines may exist beside it, and a group may have more than one run automatically on every dataset; the standard pipeline's job runs first.
 
 **What is new compared with RAPD 2 (verified in section 6).** Five of the things RAPD 3 is defined by do not exist in RAPD 2 at NE-CAT today:
 
@@ -54,7 +54,7 @@ Short path legend for the web interface, used in sections 3 and 6:
 2. *Dataset groups with a running summary.* Merging is a request a person makes after the fact (`src/control/controller.py:1619`).
 3. *Samples, projects and provenance as part of the record.* RAPD 2 has no sample record, and a result does not record program versions or exact commands (`src/database/mongodb_adapter.py:884-907`). RAPD 3 keeps its own copy of sample and project information in the shapes the Authenticator project defines (section 3.5).
 4. *Structure solution that RAPD starts itself.* In RAPD 2 molecular replacement and DIMPLE start only when a person asks (`src/control/controller.py:1605-1630`).
-5. *Search across visits, side-by-side comparison, bundle download and image display.* None exists in the web interface.
+5. *Search across sessions, side-by-side comparison, bundle download and image display.* None exists in the web interface.
 
 So RAPD 3 is not RAPD 2's functions on a simpler platform. About half of its first release is new function (inference).
 
@@ -172,7 +172,7 @@ The first version of this table had a fifth row, integration that updates as fra
 | `offered_at`, `deadline` | When it was issued and the time it was due |
 | `outcome` | What the collection software reported doing: accepted, changed (with the values used), ignored, or unknown |
 
-A decision of `confidence: none` with a reason is a valid answer. It is what the collection software receives when the deadline passes, so it never waits on RAPD. "Could not index" is a different thing: it is a firm `usable: no`, with its reason. The `outcome` field is what makes the record of a visit able to say "what the collection software did with them" (decided, section 3.4).
+A decision of `confidence: none` with a reason is a valid answer. It is what the collection software receives when the deadline passes, so it never waits on RAPD. "Could not index" is a different thing: it is a firm `usable: no`, with its reason. The `outcome` field is what makes the record of a session able to say "what the collection software did with them" (decided, section 3.4).
 
 Recommendation: thresholds for `usable` come from the project where it gives them. The Authenticator's project record has a required resolution, an expected unit cell and an expected space group (section 3.5).
 
@@ -180,7 +180,7 @@ Still open (section 9.1, question 2): the exact field list for a strategy, the c
 
 ### 3.3 Dataset groups (first release)
 
-**Decided.** A dataset group is a first-class thing in the first release and can span visits. Its shape is a set of datasets with a running summary that updates as members arrive. Order of work among the kinds of group: joining many small datasets first, then serial data and fragment screening.
+**Decided.** A dataset group is a first-class thing in the first release and can span sessions. Its shape is a set of datasets with a running summary that updates as members arrive. Order of work among the kinds of group: joining many small datasets first, then serial data and fragment screening.
 
 **Decided: how a group comes into being (section 11, decisions 6 and 9).** Three ways, in this order of authority.
 
@@ -200,7 +200,7 @@ Open (section 9.1, question 5): whether NE-CAT's sample records identify a sampl
 - Clustering is hierarchical on pairwise intensity correlation, or on unit cell, with a default similarity cut-off of 0.95 (`:651-657`).
 - The final step runs Aimless with `scales constant` and `cycles 0`, so the datasets are merged but not scaled together (`:1125-1134`).
 - It can be re-run from a previous result at the clustering or cut-off step (`:1556`).
-- The UI offers only INTEGRATE and XIA2 results *of the same session* as members (`MX/dialogs/mx-dialog-merge-setup/mx-dialog-merge-setup.component.ts:203-209`), so a group cannot span visits today.
+- The UI offers only INTEGRATE and XIA2 results *of the same session* as members (`MX/dialogs/mx-dialog-merge-setup/mx-dialog-merge-setup.component.ts:203-209`), so a group cannot span sessions today.
 
 **Verified, what maintained tools and other facilities do (section 7.2).** All of them need the same thing from each member: unmerged integrated intensities with cell and orientation. None needs a reference model. The automated ones re-run the whole merge when a member arrives; none updates incrementally. Diamond triggers xia2.multiplex after every collection, on all the successful xia2 results so far in a group that the user defined before collection; without a definition the group defaults to the data from one sample [M2]. That is the same pair of rules the maintainer has now chosen. SLS re-merges at fixed member counts and keeps every selection step's result instead of choosing for the user [M7]. No tool publishes a rule for when a group is complete enough; they show completeness and multiplicity and leave the call to a person.
 
@@ -219,9 +219,9 @@ Three properties make this model carry the later kinds without change (inference
 
 **One point of order that is not settled (inference).** The decisions put structure solution "straight after the core" and name joining many small datasets as the first kind of group processing, but they do not say which of the two is built first. Decision 4 says RAPD 2 is not kept running for structure-solution requests after cut-over and does not mention merging requests. If the same holds for merging, which 27 groups use, then joining has to exist by cut-over at the latest (section 9.1, question 13).
 
-### 3.4 The record of a visit (first release)
+### 3.4 The record of a session (first release)
 
-**Decided.** The record contains every session, run, snapshot and dataset group with collection settings; every result with statistics, plots, log and output files; for each result its provenance (programs and versions, exact inputs and settings, which earlier result it was built on); and the decisions RAPD offered and, where known, what the collection software did with them. Provenance is a requirement. A person can search across all their visits (sample name, date, group, space group, resolution), compare results side by side, download a result, a group or a whole visit as one bundle, and share within their group under the existing access rules. A person can mark results, pinning one to carry forward or hiding one as junk, and can see results by project (section 11, decision 10). Share links for people outside the group come later. RAPD 3 does not store, archive or transfer images; it records where they are and can display one.
+**Decided.** The record contains every session, run, snapshot and dataset group with collection settings; every result with statistics, plots, log and output files; for each result its provenance (programs and versions, exact inputs and settings, which earlier result it was built on); and the decisions RAPD offered and, where known, what the collection software did with them. Provenance is a requirement. A person can search across all their sessions (sample name, date, group, space group, resolution), compare results side by side, download a result, a group or a whole session as one bundle, and share within their group under the existing access rules. A person can mark results, pinning one to carry forward or hiding one as junk, and can see results by project (section 11, decision 10). Share links for people outside the group come later. RAPD 3 does not store, archive or transfer images; it records where they are and can display one.
 
 **Verified, how far RAPD 2 is from this.**
 
@@ -232,9 +232,9 @@ Three properties make this model carry the later kinds without change (inference
 | Provenance: programs and versions | Absent. Each pipeline has a `VERSIONS` table that only its `test.py` reads. No RAPD release or commit is stored. | not found in results (helper search) |
 | Provenance: exact command and inputs | Not recorded consistently. Present only where a raw log happens to contain it. | not found |
 | Decisions offered and their outcome | Absent. | section 3.2 |
-| Search across visits | Sessions can be filtered by support person, and by group name for staff. Nothing searches by sample, space group or resolution. | `FE/mainpanel/sessions/mainpanel-sessions.component.ts:235-259` |
+| Search across sessions | Sessions can be filtered by support person, and by group name for staff. Nothing searches by sample, space group or resolution. | `FE/mainpanel/sessions/mainpanel-sessions.component.ts:235-259` |
 | Compare side by side | A session-wide integration summary table exists but its toggle is commented out. | `FE/mainpanel/session-mx/mainpanel-session-mx.component.ts:371-374` |
-| Download | One archive per result. No bundle for a group or a visit. | `MX/bars/mx-action-bar/mx-action-bar.component.ts:126-146`; `RS:1379-1452` |
+| Download | One archive per result. No bundle for a group or a session. | `MX/bars/mx-action-bar/mx-action-bar.component.ts:126-146`; `RS:1379-1452` |
 | Share | A read-only link to one result that expires in 7 days and needs no sign-in. | `BE/share/share.service.ts:46-51` |
 | Results by project | A project page collects results from several sessions. Its fields cannot be edited there. | `FE/mainpanel/project-mx/mainpanel-project-mx.component.html:37-1014` |
 | Marking results | Pin and junk exist. | `MX/bars/mx-action-bar/mx-action-bar.component.ts:200-282` |
@@ -251,14 +251,14 @@ Three properties make this model carry the later kinds without change (inference
 
 The worker already has to discover programs and versions for the ease-of-use targets (section 5.1), so item 2 costs little once that exists. mxi helps here: each of its files carries a `summary` group listing every step that produced it, with program and time, so that the file itself records how it was made (mxi `docs/output.md`) [MXI].
 
-**An existing bundle to learn from (verified).** RAPD 2 already copies each result's archive into the group's `process/<pipeline>/` directory and appends its hash to a `SHA1SUMS` file (`src/sites/site_adapters/necat_remote.py:233-274`, `:672-698`). GM/CA writes one self-contained HTML summary beside the data (cited in the design note, section 4.6). A visit bundle that is the result archives, a checksum list and one readable index file would travel home with the data and need no server (inference).
+**An existing bundle to learn from (verified).** RAPD 2 already copies each result's archive into the group's `process/<pipeline>/` directory and appends its hash to a `SHA1SUMS` file (`src/sites/site_adapters/necat_remote.py:233-274`, `:672-698`). GM/CA writes one self-contained HTML summary beside the data (cited in the design note, section 4.6). A session bundle that is the result archives, a checksum list and one readable index file would travel home with the data and need no server (inference).
 
 ### 3.5 Samples and projects (first release)
 
 **Decided.**
 
 - RAPD 3 knows about samples and projects and keeps its own copy of that information.
-- A project spans visits. Its samples are collected over as many sessions as it takes, and everything RAPD 3 shows by project gathers datasets and results from all of them (decision 14). The Authenticator's records allow this already: a project and a sample each hold a list of session ids (`session_ids` in both schema files). It is not the origin of sample, shipping or puck information.
+- A project spans sessions. Its samples are collected over as many sessions as it takes, and everything RAPD 3 shows by project gathers datasets and results from all of them (decision 14). The Authenticator's records allow this already: a project and a sample each hold a list of session ids (`session_ids` in both schema files). It is not the origin of sample, shipping or puck information.
 - Sample and experiment information is exchanged between RAPD 3 and the systems around it in a common form, not one defined by RAPD 3 alone (section 11, decision 7).
 - That common form is the Authenticator project's sample and project schemas. RAPD 3's copy uses the same field names and meanings (section 11, decision 8). The Authenticator is the NE-CAT service that keeps users, groups, projects, samples and sessions.
 - RAPD 3 is built so that an adapter can supply the same information at a site that is less integrated, down to a person entering it or a file (decision 7).
@@ -671,13 +671,13 @@ The marking column is my proposal against the maintainer's decisions, including 
 | C3 | A result page per pipeline: statistics, plots, expandable logs, raw JSON | `MX/pipelines/*/` | One hand-written page per pipeline; several views commented out | — | FR, generated from the common shape |
 | C4 | Run and image header details for a result | `MX/dialogs/dialog-run/dialog-run.component.html:1-160` | — | — | FR |
 | C5 | Display a diffraction image | — | Not present | None | FR (new; decided) |
-| C6 | Download one result as an archive | `MX/bars/mx-action-bar/mx-action-bar.component.ts:126-146`; `RS:1379-1452` | The only download form | — | FR, plus group and visit bundles (new) |
+| C6 | Download one result as an archive | `MX/bars/mx-action-bar/mx-action-bar.component.ts:126-146`; `RS:1379-1452` | The only download form | — | FR, plus group and session bundles (new) |
 | C7 | Share one result by a read-only link valid for 7 days, no sign-in | `BE/share/share.service.ts:46-105` | Links for FASTDP and MERGE results lead nowhere (`FE/app.routes.ts:89-125`) | — | L (d10). Sharing within a group under the access rules is FR |
 | C8 | Compare integrations across a session in one table | `MX/reports/integration-summary/integration-summary.component.ts:78` | Unreachable: toggle commented out (`mainpanel-session-mx.component.ts:371-374`) | None: unreachable | FR (decided: compare side by side). It is also where a group's several integrations of one dataset are compared (d1) |
 | C9 | Projects: collect results from several sessions under a name, with protein, ligand and sample fields; act on them from the project page | `FE/mainpanel/project-mx/mainpanel-project-mx.component.html:37-1014`; `GW:477-511`, `:1151-1175` | "New Project" button on the projects page is dead; fields cannot be edited; Remove has no handler. Roadmap item in April 2025 (`2025_04_24.md:26-29`) | — | Replaced by the Authenticator's projects (d8, d10). FR as a read-only view of results by project, from RAPD 3's copy; no project editor |
 | C10 | Pin or junk a result | `mx-action-bar.component.ts:200-282` | — | — | FR (d10) |
 | C11 | View a model and maps in 3D | `MX/components/uglymol/` | — | — | BC, with B8 and B9 |
-| C12 | Search across visits by sample, space group or resolution | — | Not present | None | FR (new; decided) |
+| C12 | Search across sessions by sample, space group or resolution | — | Not present | None | FR (new; decided) |
 | C13 | Provenance of a result | Partial (section 3.4) | Record model unsettled across five open issues (`open-issues-analysis.md:105`, `:167-173`) | — | FR (decided: a requirement) |
 | C14 | Old results stay viewable | MongoDB | — | — | FR (carried over) |
 
@@ -697,7 +697,7 @@ The marking column is my proposal against the maintainer's decisions, including 
 | D10 | Jobs placed on a Slurm cluster | `src/launch/launcher_adapters/slurm.py`; `src/sites/cluster/necat.py` | — | — | OUT (decided: no Slurm). Replaced by the mixed pool (d5) |
 | D11 | Scaffold a new pipeline, plugin or detector | `src/generators/` | — | — | Replaced by ease-of-use target 4 |
 | D12 | Other sites and detectors: fifteen site detector modules; older site definitions for SER-CAT and others | `src/sites/detectors/`; `src/sites/sercat*.py` | Only YAML sites load today (`src/utils/site.py:232-251`): NE-CAT and the test site | — | L (NE-CAT first; decided). NE-CAT itself moves to NXmx (d2) |
-| D13 | Maintenance scripts: move a session to another group, gather a session's archives, prune results | `src/utils/change_session_group.py`, `get_archives.py`, `prune_results.py` | Failed and never-launched jobs clutter the record (#206) | — | Visit bundle is FR; the rest L |
+| D13 | Maintenance scripts: move a session to another group, gather a session's archives, prune results | `src/utils/change_session_group.py`, `get_archives.py`, `prune_results.py` | Failed and never-launched jobs clutter the record (#206) | — | Session bundle is FR; the rest L |
 
 ### 6.2 What the production counts do and do not show
 
@@ -817,7 +817,7 @@ Statements here are verified from the owners' sources unless marked *excerpt onl
 
 1. *A request record per sample that carries thresholds.* ESRF's diffraction plan and ISPyB's `DiffractionPlan` (required resolution, completeness, multiplicity, forced space group) are what let processing answer "usable or not" against the user's intent and not a fixed rule [I1]. RAPD 3's `usable` decision needs the same input. For NE-CAT the Authenticator's project record already carries it: a required resolution, an expected cell and an expected space group (section 3.5).
 2. *A defined fallback.* Both ESRF and Diamond say what happens when processing gives no answer. RAPD 3's deadline behaviour (section 3.2) is the same idea.
-3. *Results both as a message and as stored rows.* Every facility above delivers the answer to the collector and also records it. That is the "decisions offered and what was done" part of the visit record.
+3. *Results both as a message and as stored rows.* Every facility above delivers the answer to the collector and also records it. That is the "decisions offered and what was done" part of the session record.
 4. *What not to take:* the centring and raster parts, which are out of scope, and the message-broker stacks.
 
 ### 7.2 Joining many small datasets
@@ -832,7 +832,7 @@ Statements here are verified from the owners' sources unless marked *excerpt onl
 
 **Facility practice.** Diamond re-merges the whole group after every member and shows the result in its web interface, with groups defined before collection [M2]. SLS re-merges at set member counts and keeps every selection attempt [M7].
 
-**What RAPD 2 lacks.** Automatic re-merge on arrival; groups defined in advance and across visits; scaling the members together; per-member verdicts; rejection by ΔCC½; a completeness-against-target figure.
+**What RAPD 2 lacks.** Automatic re-merge on arrival; groups defined in advance and across sessions; scaling the members together; per-member verdicts; rejection by ΔCC½; a completeness-against-target figure.
 
 **Worth taking.** Store each member's unmerged intensities in a form the combining tool accepts; treat each update as a full re-merge job; keep every attempt; write each member's standing back onto the membership (section 3.3).
 
@@ -949,7 +949,7 @@ Statements here are verified from the owners' sources unless marked *excerpt onl
 
 | Requirement | Status in the note on 2026-11-27 | In the revised note |
 |---|---|---|
-| Dataset groups, spanning visits, with a running summary | Absent. The contract was Job, Result and Event | Group and membership records, the three ways a group forms, and a summary job created when a member arrives (5.9) |
+| Dataset groups, spanning sessions, with a running summary | Absent. The contract was Job, Result and Event | Group and membership records, the three ways a group forms, and a summary job created when a member arrives (5.9) |
 | Samples and projects | Absent. Sessions, runs, results and projects only | Copies in the Authenticator's shapes, filled through an adapter, with the crystal within a sample held by RAPD 3 (5.9) |
 | Machine-readable decisions and their outcome | Absent. Results carried display blocks for people; nothing was defined for the collection software | A decision record, one standard tool per site, a deadline with a defined answer, a reason on a negative answer, and an outcome reported back (5.8) |
 | Response times that can be relied on | Priority was mentioned (its 6.1). Reserved capacity, deadlines and a defined late answer were not | Routing by kind of job, so that snapshot machines take no integrations; deadlines in the hub (5.8, 6.1, 6.4) |
@@ -957,7 +957,7 @@ Statements here are verified from the owners' sources unless marked *excerpt onl
 | Provenance as a requirement | Workers reported program versions; the note did not say a result records them, the exact commands, or its inputs' checksums | Recorded by the shared runner for every program a tool runs; a result without it is refused (5.1, 5.2) |
 | A tool-neutral result per question | Display blocks were generic, but nothing made two reduction tools comparable | A common result shape for each question, and one piece of judgement code (5.1, 5.8) |
 | Several pip packages | Left as an open question about repositories (its 9.1, question 3) | A package table, each installable alone (5.0) |
-| Search across visits; side-by-side comparison; bundles; image display | Not mentioned | Covered (5.3, 5.6) |
+| Search across sessions; side-by-side comparison; bundles; image display | Not mentioned | Covered (5.3, 5.6) |
 | Staff view across users | "Show the pool" only (its 5.6) | Covered (5.6) |
 | GPU as a worker capability | Not mentioned; needed for mxi | Covered (5.4) |
 | One outcome vocabulary across pipelines | "Status values" were in the contract (its 5.1) but not defined; section 6.2 here shows why they must be | Defined (5.1) |
@@ -1226,5 +1226,7 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 11. **RAPD 3 waits to be told.** It processes data when it receives a signal that they are ready. The signal can come from software that belongs with RAPD 3, such as a sender at a beamline or the command line, but that software is not part of RAPD 3's core. The maintainer's reason: building the watching of beamlines into the core is part of why RAPD 2 became unwieldy. Inference: in RAPD 2 the beamline's monitors live inside the main code (`src/sites/monitors/`), and the control process both takes their events and decides what runs (`src/control/controller.py:431-739`).
 12. **Processing during collection is out for now, not for good.** Decision 2 stands for the present. Whether RAPD 3 later processes a run while it is being collected, or reads the detector's live stream, depends on how the processing programs develop. Nothing in the design should rule it out.
 13. **SAD may never be a requirement.** Experimental phasing is no longer listed as later work. It is not planned; if it is wanted, it is a pipeline like any other.
-14. **Projects span visits.** A project is not tied to a session. Its samples, datasets and results come from as many visits as it takes.
+14. **Projects span sessions.** A project is not tied to a session. Its samples, datasets and results come from as many sessions as it takes.
 15. **Wrappers and pipelines.** Each crystallography program RAPD 3 uses has one wrapper, and pipelines use programs only through wrappers. This is the split RAPD 2 names (a plugin "wraps a single external program"; a pipeline "coordinates a series of actions": RAPD 2's `CLAUDE.md`) but does not keep, since some pipelines run their programs themselves (`src/pipelines/mxi/pipeline.py:262`).
+16. **Outside systems display RAPD 3's results.** RAPD 3 has its own web page, and it also sends outside consumers, such as NE-CAT's remote system, what they need to display its information themselves: progress, results with their statistics, plots and files.
+17. **A shared, permanent record that others read.** A private database inside the hub is fine, but on its own it gives too little permanence and too little interoperability. RAPD 3 also keeps a shared database that other systems can read but not write. Ids are kept the same across systems. Every record carries a version number for its shape, so systems can use several shapes of the same data and move from one to the next at their own pace. MongoDB can be used. This sits with section 5.1: the core still needs no MongoDB, because the shared database is written by a separate package.

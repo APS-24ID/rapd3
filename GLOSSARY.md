@@ -66,6 +66,24 @@ _Avoid_: Message, notification, update
 Any person or system that receives RAPD 3's events and results, including systems outside RAPD 3 that display them.
 _Avoid_: Subscriber, client, listener
 
+### The record
+
+**Shared record**:
+RAPD 3's permanent record of sessions, datasets, results, projects and samples, which other systems may read but only RAPD 3 writes.
+_Avoid_: Shared database, public database, export, mirror
+
+**Working store**:
+The hub's private store of work in progress, which no other system reads.
+_Avoid_: Database (unqualified), cache
+
+**Record version**:
+The number on each shared record that names the shape it is written in. Systems read the versions they know.
+_Avoid_: Schema version, revision
+
+**Record id**:
+The id RAPD 3 gives a record, kept unchanged in every system that refers to it.
+_Avoid_: Key, uuid, result id (for any record)
+
 ### Data
 
 **Snapshot**:
