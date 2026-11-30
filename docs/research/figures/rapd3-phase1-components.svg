@@ -8,6 +8,8 @@
 <marker id="a-mongo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#639922" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
 <marker id="a-file" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#888780" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
 </defs>
+<path d="M10 104 H676 V475 H478 V382 H10 Z" fill="#FDF6E9" stroke="#E5C98F" stroke-width="1" stroke-linejoin="round"/>
+<text x="18" y="114" dominant-baseline="central" font-size="12" font-weight="500" fill="#854F0B">RAPD 3</text>
 <rect x="40" y="30" width="135" height="50" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
 <text x="107.5" y="47" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">NE-CAT Redis</text>
 <text x="107.5" y="65" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">beamline streams</text>
@@ -78,6 +80,7 @@
 <line x1="250" y1="518" x2="274" y2="518" stroke="#BA7517" stroke-width="2" stroke-dasharray="6 4"/><text x="280" y="518" dominant-baseline="central" font-size="12" fill="#444441">OIDC sign-in</text>
 <line x1="380" y1="518" x2="404" y2="518" stroke="#639922" stroke-width="2"/><text x="410" y="518" dominant-baseline="central" font-size="12" fill="#444441">MongoDB</text>
 <line x1="480" y1="518" x2="504" y2="518" stroke="#888780" stroke-width="2" stroke-dasharray="3 3"/><text x="510" y="518" dominant-baseline="central" font-size="12" fill="#444441">File access</text>
+<rect x="440" y="538" width="14" height="14" rx="3" fill="#FDF6E9" stroke="#E5C98F" stroke-width="0.75"/><text x="462" y="545" dominant-baseline="central" font-size="12" fill="#444441">Inside RAPD 3</text>
 <rect x="40" y="538" width="14" height="14" rx="3" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/><text x="62" y="545" dominant-baseline="central" font-size="12" fill="#444441">RAPD 3 core</text>
 <rect x="170" y="538" width="14" height="14" rx="3" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/><text x="192" y="545" dominant-baseline="central" font-size="12" fill="#444441">rapd3-necat</text>
 <rect x="300" y="538" width="14" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/><text x="322" y="545" dominant-baseline="central" font-size="12" fill="#444441">Outside RAPD 3</text>
