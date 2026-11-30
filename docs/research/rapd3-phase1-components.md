@@ -67,9 +67,15 @@ flowchart TB
   redisOut --> collection
   redisOut --> remote
   shared -- "MongoDB read" --> remote
+
+  linkStyle 0,2,3,4,5,6,13,14,15,18,19 stroke:#D85A30,stroke-width:2px
+  linkStyle 1,7,8,11,16 stroke:#378ADD,stroke-width:2px
+  linkStyle 9 stroke:#BA7517,stroke-width:2px,stroke-dasharray:6 4
+  linkStyle 12,20 stroke:#639922,stroke-width:2px
+  linkStyle 10,17 stroke:#888780,stroke-width:2px,stroke-dasharray:3 3
 ```
 
-This is NE-CAT's pool. On a single machine the RAPD 3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD 3.
+This is NE-CAT's pool. On a single machine the RAPD 3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Lines are coloured by connection type: coral for a Redis stream, blue for HTTP (including Server-Sent Events), dashed amber for OIDC sign-in, green for MongoDB, and dashed grey for file access. Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD 3.
 
 ## 2. Connections
 
