@@ -64,7 +64,7 @@ flowchart TB
   shared -- "MongoDB read" --> remote
 ```
 
-Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD 3.
+This is NE-CAT's pool. On a single machine the RAPD 3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD 3.
 
 ## 2. Connections
 

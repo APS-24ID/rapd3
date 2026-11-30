@@ -9,9 +9,21 @@ RAPD 3's own processes pass messages to each other through Redis (or Valkey, whi
 - each worker's claim, heartbeat, progress events, result summary and cancellation;
 - the hub's event stream.
 
+## Why
+
+The maintainer's reasons: NE-CAT already runs Redis, and RAPD 3 should have one way of passing messages everywhere, not one for workers and another for site systems. Running on a single laptop must not need Redis.
+
+## The decision
+
 Anything that must not be lost travels on a Redis stream read through a consumer group. An entry stays pending until the reader acknowledges it, so a message cannot simply disappear the way a popped list entry does. Liveness uses keys that expire.
 
 The hub's working store stays the record of every job's condition. Redis delivers messages; it does not hold the truth about a job. The hub stays the only program that writes the working store and the shared record.
+
+## One machine without Redis
+
+On a single machine, such as a laptop, no Redis is needed. The core defines the message operations once (add to a stream, read through a group, acknowledge, list pending, claim stale entries, expiring keys) and has two back ends: Redis, and a local one that keeps the same streams in a SQLite file beside the hub's store, which only processes on that machine open. `rapd3` uses the local one unless a Redis address is set. A second machine joining the pool needs Redis. Every process uses the same streams and the same rules on either back end, so a pipeline, the worker and the hub cannot tell which is in use, and tests run against both.
+
+## People
 
 People do not talk to Redis. The web page, the command line's person-facing commands and AI agents still reach the hub over HTTP and sign in, because Redis cannot check a person's sign-in or limit what they see to their groups. The web page's live view stays Server-Sent Events. The hub serves them by following its own event stream.
 
@@ -49,14 +61,16 @@ Redis traffic between hosts uses TLS. A worker therefore holds Redis credentials
 
 ## Considered options
 
-- **HTTP between workers and the hub, no Redis in the core (ADR 0002).** Superseded by the maintainer's decision. Points in its favour: one message system for all of RAPD 3's processes; NE-CAT already runs Redis and its staff operate it; RAPD 2's beamline feeds are already Redis streams, so the sender passes messages from one Redis to another in the same form; and workers are handed jobs at once instead of polling. The maintainer's own reason is still to be written here.
+- **HTTP between workers and the hub, no Redis in the core (ADR 0002).** Superseded, for the reasons above. It also had the HTTP claim for workers and Redis only at NE-CAT's edges, which is two ways of passing messages. Further points in favour of Redis: RAPD 2's beamline feeds are already Redis streams, so the sender passes messages from one Redis to another in the same form, and workers are handed jobs at once instead of polling.
 - **Redis lists as in RAPD 2.** Rejected. A popped entry leaves no trace that it was taken, which is how 4 to 7% of RAPD 2's integrations could start and never finish with nothing recording it. Streams with consumer groups, plus the hub's job record, close that gap.
 - **Redis pub/sub for events.** Rejected inside RAPD 3. A listener misses whatever is sent while it is away. A site can still publish on pub/sub channels through its own publisher where old listeners need it.
+- **Redis on every installation, a laptop included.** Rejected: a single machine must work after `pip install` alone. Hence the local back end.
 - **Redis as the job record itself (RQ, Celery).** Rejected. The job record stays in the hub's store next to the results it produces, where people search and are shown it.
 
 ## Consequences
 
-- Every installation needs a Redis-compatible server next to the hub, including a personal one on a laptop. `pip install rapd3` alone no longer gives a working system, which changes ease-of-use target 1 (R 5.1). `rapd3` can start a local `redis-server` or `valkey-server` if one is on the PATH, but it does not bundle one.
+- A single machine still works after `pip install rapd3` and one command, with no Redis (ease-of-use target 1, R 5.1, holds). A pool of more than one machine needs a Redis or Valkey server beside the hub.
+- The core carries a message layer with two back ends, and both must pass the same tests, including the kill tests below. The local back end is a small amount of code on SQLite, which the hub already uses.
 - The core depends on the `redis` Python client (MIT).
 - A worker reaches Redis, and reaches the hub over HTTP only to upload files. A machine behind a firewall needs both, or a TLS-terminating proxy.
 - The hub needs no long-polling claim endpoint and workers need no polling: a blocked `XREADGROUP` hands a job to an idle worker as soon as the hub adds it.

@@ -28,7 +28,8 @@ The maintainer decided that Redis carries the messages between RAPD 3's own proc
 - Signals from senders, record changes from a site's adapter, jobs, claims, heartbeats, progress, result summaries, cancels and the hub's events travel on Redis streams read through consumer groups, with expiring keys for heartbeats.
 - The hub's store stays the record of every job, and the hub stays its only writer. Redis delivers; it is not the job record.
 - People, the command line and agents still reach the hub over HTTP with sign-in, and the web page's live view stays Server-Sent Events. Result files are still uploaded over HTTP.
-- Every installation, a personal one included, needs a Redis or Valkey server. Ease-of-use target 1 (R 5.1) changes accordingly.
+- On a single machine, such as a laptop, no Redis is needed. The core defines the message operations once (add to a stream, read through a group, acknowledge, list pending, claim stale entries, expiring keys) and has two back ends: Redis, and a local one that keeps the same streams in a SQLite file beside the hub's store, which only processes on that machine open. `rapd3` uses the local one unless a Redis address is set. A second machine joining the pool needs Redis. Ease-of-use target 1 (R 5.1) therefore still holds.
+- The maintainer's reasons: NE-CAT already runs Redis; one messaging system everywhere; a single laptop must not need Redis.
 
 ## What changed on 2026-11-29
 
@@ -91,7 +92,7 @@ Section 5.12 lists each requirement and where the design covers it.
 | **Web page** | Shows the record and takes requests, using only the hub's interface. It is built in CI and shipped inside the wheel. |
 | **Agent / MCP** | The existing agent layer, re-pointed at the hub's interface. |
 
-**What installs how (recommendation).** `pip install rapd3` gives the contract, hub, worker, command line and web page, with no MongoDB, conda, CCTBX, SBGrid or Node. It needs a Redis or Valkey server beside the hub (ADR 0003). Its dependencies are all on PyPI as wheels (verified 2026-11-28, section 5.0). `pip install rapd3-pipelines mxi` adds tools and one reduction program, which is enough to reduce an NXmx dataset on a machine that has only Python. Every other crystallography program is found on the machine, never bundled.
+**What installs how (recommendation).** `pip install rapd3` gives the contract, hub, worker, command line and web page, with no MongoDB, conda, CCTBX, SBGrid or Node. A pool of more than one machine also needs a Redis or Valkey server beside the hub; a single machine does not (ADR 0003). Its dependencies are all on PyPI as wheels (verified 2026-11-28, section 5.0). `pip install rapd3-pipelines mxi` adds tools and one reduction program, which is enough to reduce an NXmx dataset on a machine that has only Python. Every other crystallography program is found on the machine, never bundled.
 
 **The compute pool (recommendation).** A table of jobs inside the hub, with jobs handed to workers and their reports returned through Redis streams (ADR 0003). A machine joins by starting the worker with the addresses of the hub and its Redis and the worker's own Redis user, and leaves by stopping it. Each worker states which kinds of job it takes, so machines kept for snapshots are never given integrations. One job runs on one machine. This is the same shape as the GitLab runners the team already operates (`docs/ci_runners.md:12-41`). It needs no Slurm and no cluster manager.
 
@@ -410,13 +411,13 @@ Inference: in RAPD 2 three things are shared by every part and owned by none: Mo
                                      states its kinds)
 ```
 
-**Requirement (R 5.1, as changed on 2026-11-30).** `pip install rapd3` on a machine with Python and a Redis or Valkey server gives a working system started by one command. The core requires no MongoDB, conda, CCTBX, SBGrid or Node. RAPD 3 may be several pip packages, each installable on its own.
+**Requirement (R 5.1).** `pip install rapd3` on a machine with only Python gives a working system started by one command. The core requires no MongoDB, Redis, conda, CCTBX, SBGrid or Node. Since 2026-11-30 a pool of more than one machine needs a Redis or Valkey server (ADR 0003). RAPD 3 may be several pip packages, each installable on its own.
 
 **The packages.** Names are placeholders and match R 5.1.
 
 | Package | Contains | Installed on | Depends on |
 |---|---|---|---|
-| `rapd3` (core) | Contract, hub, worker, the shared tool runner, the command line, the NXmx header reader, and the built web page | Every machine | FastAPI, Pydantic, SQLAlchemy, uvicorn, httpx, h5py, hdf5plugin, the `redis` client (MIT). SQLite comes with Python; a Redis or Valkey server runs beside the hub |
+| `rapd3` (core) | Contract, hub, worker, the shared tool runner, the command line, the NXmx header reader, and the built web page | Every machine | FastAPI, Pydantic, SQLAlchemy, uvicorn, httpx, h5py, hdf5plugin, the `redis` client (MIT). SQLite comes with Python. A Redis or Valkey server runs beside the hub only for a pool of more than one machine |
 | `rapd3-pipelines` | The wrappers and the first-release pipelines (section 5.2) | Machines that run jobs | `rapd3`. Optionally `mxi` from PyPI. No crystallography program is a pip dependency |
 | `rapd3-structure` | The structure-solution tools (section 5.10) | Machines that take those jobs | `rapd3` |
 | `rapd3-necat` | The NE-CAT sender that tells the hub when data are ready, the adapter that copies samples and projects from the Authenticator, and the publisher that sends decisions to the collection software | The hub's host at NE-CAT | `rapd3` (which brings the Redis client), and whatever reading the Authenticator needs (section 9.1) |
@@ -750,7 +751,7 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 
 | Pain point | RAPD 2 | RAPD 3 as proposed |
 |---|---|---|
-| 1. Daemons and agreements | Redis, MongoDB, control with four threads, launchers, overwatch wrappers, Slurm daemons, backend | Hub with its database file and a Redis server, one worker per machine, and a sender outside the core. A worker is configured with two addresses, its own Redis user and the kinds it takes. |
+| 1. Daemons and agreements | Redis, MongoDB, control with four threads, launchers, overwatch wrappers, Slurm daemons, backend | Hub with its database file (and a Redis server once there is more than one machine), one worker per machine, and a sender outside the core. A worker is configured with two addresses, its own Redis user and the kinds it takes. |
 | 2. Cluster coupling | Launcher submits; pipeline submits again | A tool is a subprocess on one machine. No cluster code in science code. |
 | 3. Install on every node | Conda environment, SBGrid, RAPD checkout, site file, secrets | `pip install`, and the programs already on the machine. No site file and no database credentials; a Redis user limited to the worker's own keys. |
 | 4. Seeing and recovering | Ten hops, no job record | One row per job with outcome, worker, attempts, times and last heartbeat. A lost job is marked lost. |
@@ -760,7 +761,7 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 
 | Requirement | Source | Where | State |
 |---|---|---|---|
-| Core installs with pip and needs a Redis or Valkey server; no MongoDB, conda, CCTBX, SBGrid or Node | R 5.1, target 1, as changed on 2026-11-30 | 5.0, 5.3, 6.5 | Covered. Dependencies verified as wheels on 2026-11-28; the `redis` client not re-checked |
+| Core installs with pip; no MongoDB, Redis, conda, CCTBX, SBGrid or Node on one machine; Redis for a pool | R 5.1, target 1; ADR 0003 | 5.0, 5.3, 6.5 | Covered. Dependencies verified as wheels on 2026-11-28; the `redis` client not re-checked |
 | Several pip packages, each installable alone | R 5.1 | 5.0 | Covered |
 | SQLite as the default store | R 5.1; R 8.2 | 5.3 | Covered |
 | Headers read without CCTBX or dxtbx | R 5.3.2 | 5.2 | Covered for NXmx. Other formats later |
