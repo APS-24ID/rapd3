@@ -1,6 +1,6 @@
 # RAPD 3: plan for the first phase
 
-*Plan, 2026-11-28, with the maintainer's answers of the same date worked in (section 8), and revised on 2026-11-29 for the maintainer's reading of the requirements: RAPD 3 waits to be told what to process, and processing code is split into wrappers and pipelines (section 2). It follows the goals the maintainer set on that date. The requirements are in `rapd3-what-it-does.md` (cited below as R) and the design is in `rapd3-rebuild.md` (cited as D). Where this plan departs from either, section 2 says so.*
+*Plan, 2026-11-28, with the maintainer's answers of the same date worked in (section 8), and revised on 2026-11-29 for the maintainer's reading of the requirements: RAPD 3 waits to be told what to process, and processing code is split into wrappers and pipelines (section 2). Revised again on 2026-11-30: Redis carries the messages between RAPD 3's own processes (ADR 0003, section 8.1 decision 6). It follows the goals the maintainer set on that date. The requirements are in `rapd3-what-it-does.md` (cited below as R) and the design is in `rapd3-rebuild.md` (cited as D). Where this plan departs from either, section 2 says so.*
 
 Statements about RAPD 2 and other projects carry a source. Everything about what to build, in what order and how long it takes is my recommendation or inference, and the maintainer decides.
 
@@ -39,8 +39,9 @@ The first four rows are points where the phase 1 goals depart from the earlier d
 | RAPD 3 watches the beamline, through a watcher in the site package (R 1; D 5.5). | RAPD 3 waits to be told that data are ready to process. What tells it is a separate program, not part of RAPD 3's core: the command line, or a sender at the beamline that lives in the site package (decided 2026-11-29). |
 | The hub's database is private to it; outside systems get events only (D 5.0, D 5.3). | The hub keeps a private store and also writes a shared, permanent record that other systems read but cannot change, with a version on every record and ids shared across systems (decided 2026-11-29; section 3.4). |
 | A tool is one folder of Python that both runs its programs and answers its question (D 5.2). | Two layers. A *wrapper* knows one crystallography program; a *pipeline* answers a question by using wrappers (decided 2026-11-29; section 3.5). |
+| Workers reach the hub over HTTP and the core needs no Redis (D 5.3, D 6.4; ADR 0002). | Redis carries every message between RAPD 3's own processes: signals, jobs, claims, heartbeats, progress, results and events. People still reach the hub over HTTP. The core needs a Redis or Valkey server (decided 2026-11-30; ADR 0003). |
 
-Unchanged and relied on here: no Slurm; one job per machine; built alongside RAPD 2; `pip install`, with no MongoDB, Redis, conda, CCTBX or Node needed by the core; work starts when the file is complete; NXmx input; the hub and worker arrangement of D 5.
+Unchanged and relied on here: no Slurm; one job per machine; built alongside RAPD 2; `pip install`, with no MongoDB, conda, CCTBX or Node needed by the core (Redis now is: ADR 0003); work starts when the file is complete; NXmx input; the hub and worker arrangement of D 5.
 
 ---
 
@@ -56,7 +57,7 @@ Five parts, one for each goal. The terms are the design note's: the **hub** is t
 
 **Create and edit.** Through the hub's HTTP interface, and so through the web page, the command line and agents alike. Every change is recorded with who or what made it and when, so a record's history can be read.
 
-**The feed.** The hub offers one operation per record type: "here is this record from source X with X's id; create it or bring it up to date". Any system can call it. For NE-CAT, a small adapter in the site package reads the remote system and calls that operation. Phase 1 uses reading on a timer, because it needs no change to the Authenticator. Two ways to read exist and the choice is open (section 8.2): the Authenticator's own HTTP interface (it has controllers for samples and projects, `src/samples/samples.controller.ts`, `src/projects/projects.controller.ts`), or the `remote` database that RAPD 2 already reads users from (`CLAUDE.md`, "Remote access").
+**The feed.** The hub offers one operation per record type: "here is this record from source X with X's id; create it or bring it up to date". People and agents call it over HTTP; a site's adapter sends it as a message on the Redis `records` stream (ADR 0003). For NE-CAT, a small adapter in the site package reads the remote system and sends that message. Phase 1 uses reading on a timer, because it needs no change to the Authenticator. Two ways to read exist and the choice is open (section 8.2): the Authenticator's own HTTP interface (it has controllers for samples and projects, `src/samples/samples.controller.ts`, `src/projects/projects.controller.ts`), or the `remote` database that RAPD 2 already reads users from (`CLAUDE.md`, "Remote access").
 
 **When the feed and a local edit disagree (decided).** Each record remembers its source. A record that came from a feed is brought up to date by the feed in the fields the feed sends, and RAPD 3 may edit the remaining fields; a record made in RAPD 3 is edited freely and never touched by a feed. This keeps one answer to "which system is right about this field".
 
@@ -68,12 +69,12 @@ Five parts, one for each goal. The terms are the design note's: the **hub** is t
 
 This is the hub-and-worker pool of D 6.4, built as designed, with specialisation made explicit.
 
-- **Joining.** On the new machine: `pip install`, then one command giving the hub's address, a token, and what the machine is for. No central file is edited.
+- **Joining.** On the new machine: `pip install`, then one command giving the hub's address, the worker's Redis user and password, and what the machine is for. No central file is edited.
 - **What a machine says about itself.** Three things. The *kinds* of job it takes (in phase 1: `reduce` for mxi, `fit-ligand` for DIMPLE). What it *has*, found by the worker at start: programs with versions, cores, memory, a GPU. And free *labels* chosen by whoever set it up, for example `fast-scratch` or `gpu-l40s`.
 - **What a job asks for.** A kind, a pipeline, and optionally labels. A site setting can attach labels to a pipeline, for example "the mxi pipeline runs only on machines labelled `gpu`". That is how a machine is reserved for the work it is best at without the pipeline knowing anything about machines.
-- **Claiming.** A worker asks the hub for work and the request waits until there is some, so a new job starts within a fraction of a second of being queued. One job per machine at a time.
-- **When things go wrong.** A worker sends a heartbeat. If it stops, the hub marks the job *lost* and queues it once more or fails it with the reason shown. Every job is always in exactly one stated condition (queued, running, succeeded, negative, failed, lost, cancelled: D 5.1). RAPD 2 has no such record, and 4 to 7% of its integrations were started and never finished (R 6.3).
-- **Storage.** In phase 1 every worker reads the image files in place. To keep the second goal open, a dataset's whereabouts is recorded as a named storage location plus a path, not a bare path, and a worker states which storage locations it can read. In phase 1 there is one location. Results, meaning the summary and the small output files, return to the hub over HTTP, so a worker never needs to write to the hub's disk.
+- **Claiming.** The hub puts each job that may run on a Redis stream for its kind (and labels). An idle worker waits on the streams for its kinds and takes one entry, so a new job starts within a fraction of a second of being queued. One job per machine at a time. The hub records the claim in its store; the stream entry stays pending until the worker has sent the job's last message (ADR 0003).
+- **When things go wrong.** A worker renews a heartbeat key in Redis every few seconds. If it lapses, the hub marks the job *lost* and queues it once more or fails it with the reason shown. Every job is always in exactly one stated condition (queued, running, succeeded, negative, failed, lost, cancelled: D 5.1). RAPD 2 has no such record, and 4 to 7% of its integrations were started and never finished (R 6.3).
+- **Storage.** In phase 1 every worker reads the image files in place. To keep the second goal open, a dataset's whereabouts is recorded as a named storage location plus a path, not a bare path, and a worker states which storage locations it can read. In phase 1 there is one location. The result summary returns as a Redis message; the small output files are uploaded to the hub over HTTP, so a worker never needs to write to the hub's disk.
 
 ### 3.3 The first chain: mxi, then DIMPLE (goal 3)
 
@@ -109,7 +110,7 @@ Inference: on these figures mxi alone uses most or all of the 60 seconds for a 3
 
 ### 3.4 Broadcast (goal 4)
 
-**What is sent.** An *event* for each thing that happens to a job: queued; taken by a machine; each step started and finished, with what that step found (after indexing, the cell; after scaling, the statistics); the final result; or the failure and its reason. Events are kept in order in the hub's store, so a consumer that connects late or reconnects can ask for everything after the last one it saw.
+**What is sent.** An *event* for each thing that happens to a job: queued; taken by a machine; each step started and finished, with what that step found (after indexing, the cell; after scaling, the statistics); the final result; or the failure and its reason. Events are kept in order in the hub's store and also written to a Redis stream, so a consumer that connects late or reconnects can ask for everything after the last one it saw.
 
 **Who receives it, and how.**
 
@@ -119,11 +120,11 @@ Inference: on these figures mxi alone uses most or all of the 60 seconds for a 3
 | The command line and scripts | The same connection: `rapd3 watch` prints events as they arrive |
 | AI agents | Through the agent package, which reads the same feed |
 | Systems that display results, such as NE-CAT's remote system | Events for what is happening, and the shared record for what is done, which holds enough to show a result without RAPD 3's page (decided 2026-11-29) |
-| Other NE-CAT systems, such as the collection software | A *publisher* in the site package, which forwards events to whatever those systems listen on. Which systems, and what they listen on, is open (section 8.2) |
+| RAPD 3's own processes, and other NE-CAT systems such as the collection software | The Redis `events` stream, read through a consumer group with a read-only user. At NE-CAT a *publisher* in the site package reads it and reshapes events for whatever those systems listen on. Which systems, and what they listen on, is open (section 8.2) |
 
 **The shared record (decided 2026-11-29).** Besides its private store, the hub writes each session, dataset, result and its records of projects and samples to a permanent database that other systems may read and only RAPD 3 writes. At NE-CAT that is MongoDB. Every record carries its kind and a version number for its shape, so a consumer can read the shapes it knows and move to a new one when it is ready. Ids are RAPD 3's MongoDB-style object ids, the same in every system that keeps them. The full description is in D 5.3. In phase 1 this covers what phase 1 produces: sessions, datasets, mxi and DIMPLE results, projects and samples.
 
-A pipeline reports progress through the shared runner with one call, so no pipeline knows who is listening. This replaces RAPD 2's arrangement, in which each compute node pushes results to Redis itself (D 3.3).
+A pipeline reports progress through the shared runner with one call, so no pipeline knows who is listening. The worker sends those events to the hub through Redis, and the hub records them before passing them on. This replaces RAPD 2's arrangement, in which each compute node pushes its result onto a Redis list that nothing tracks (D 3.3).
 
 ### 3.5 Wrappers and pipelines built from RAPD 2's code (goal 5)
 
@@ -181,7 +182,7 @@ Each milestone ends in something that can be shown. Weeks are person-weeks and a
 
 **M0. Measure (1 to 2 weeks, alongside M1).** On one candidate machine of each kind, with NE-CAT's own NXmx data at three sizes and one dense case: the time of each mxi step with and without the GPU; the time of DIMPLE with its defaults and with reduced settings; whether `mxi merge` output goes straight into DIMPLE. Separately, how long DIMPLE and mxi take in RAPD 2 today, from the production record. *Done when* there is a table of where the 60 seconds goes for each size of dataset, showing how near the aim is and which of the means in section 3.3 are worth building. The machines to measure on are not yet chosen (section 8), so M0 starts on whatever machine is to hand and is repeated when the pool's machines are known.
 
-**M1. One machine, one dataset, live (12 to 15 weeks).** The records for a dataset, a job, a result and an event. The shared runner. The `mxi` wrapper and the `mxi-reduce` pipeline. The hub with its store and queue. A worker on the same machine. The command line. The event feed. A page that lists datasets and shows a reduction as it progresses. *Done when*, on a machine with only Python, `pip install`, one command to start and one command naming an NXmx file show the steps arriving live and then the result with its statistics and its record of what was run.
+**M1. One machine, one dataset, live (12 to 15 weeks).** The records for a dataset, a job, a result and an event. The shared runner. The `mxi` wrapper and the `mxi-reduce` pipeline. The hub with its store and queue. A worker on the same machine. The command line. The event feed. A page that lists datasets and shows a reduction as it progresses. *Done when*, on a machine with only Python and a Redis or Valkey server, `pip install`, one command to start and one command naming an NXmx file show the steps arriving live and then the result with its statistics and its record of what was run.
 
 **M2. People and samples (5 to 8 weeks).** Users, groups, sessions, projects, samples and project files, with create and edit on the page and the command line, history, and access by group. The feed operation and the NE-CAT adapter. A dataset linked to its sample and project. Sign-in through Auth0. *Done when* a project made by hand in RAPD 3 and a project fed from NE-CAT each appear with their samples, a reference model can be attached to either, and a person outside the group cannot see them.
 
@@ -203,7 +204,7 @@ M2 and M4 depend on M1 and not on each other, so a second person could take one 
 |---|---:|
 | Measurement (M0) | 1–2 |
 | Records and their interface: dataset, job, result, event | 2–3 |
-| Hub: store, queue, leases, events, HTTP interface | 5–7 |
+| Hub: store, queue, leases, events, Redis messaging, HTTP interface | 5–7 |
 | Worker and shared runner, with the failure tests | 4–5 |
 | Command line, one-command start, NXmx header reading | 2–3 |
 | `mxi` wrapper and `mxi-reduce` pipeline | 2–3 |
@@ -224,7 +225,7 @@ That is about 9 to 13 person-months. The milestone figures in section 5 are the 
 
 Outlines only. Each needs its own plan when it is next.
 
-**Second goal: data moved to on-site storage outside the local network, for several integration pipelines.** After the standard result, a dataset is copied to the other storage, and workers that can read that storage run further integration pipelines on it: the XDS-based reduction, xia2, DIALS and autoPROC, each built from its RAPD 2 pipeline in the way of section 3.5. Their results return to the hub like any other. What phase 1 does to make this possible is in section 3.2: storage locations with names, workers that say which they can read, results returned over HTTP. What is not yet known is what the storage is, how data gets there, and whether machines there can reach the hub (section 8.2). For context, two NE-CAT prototypes write the detector's stream into MinIO object storage and turn it back into HDF5 (the `eiger-stream2-minio` and `eiger-minio-hdf5` repositories, read on 2026-11-28); I have not assumed they are the route.
+**Second goal: data moved to on-site storage outside the local network, for several integration pipelines.** After the standard result, a dataset is copied to the other storage, and workers that can read that storage run further integration pipelines on it: the XDS-based reduction, xia2, DIALS and autoPROC, each built from its RAPD 2 pipeline in the way of section 3.5. Their results return to the hub like any other. What phase 1 does to make this possible is in section 3.2: storage locations with names, workers that say which they can read, result summaries returned through Redis and files over HTTP. What is not yet known is what the storage is, how data gets there, and whether machines there can reach the hub and its Redis (section 8.2). For context, two NE-CAT prototypes write the detector's stream into MinIO object storage and turn it back into HDF5 (the `eiger-stream2-minio` and `eiger-minio-hdf5` repositories, read on 2026-11-28); I have not assumed they are the route.
 
 **Then: choosing the best dataset or datasets.** With several reductions of each run, and several runs of each sample, one rule in the hub ranks them from the common summary (D 5.2) and marks what is carried forward. A person can overrule it. This is where dataset groups and joining many small datasets belong.
 
@@ -245,7 +246,7 @@ Outlines only. Each needs its own plan when it is next.
 
 5. **Outside display and the shared record (2026-11-29).** Outside systems such as remote display RAPD 3's results. The hub keeps a private store and writes a shared, permanent record, read-only to others, with a version number on every record and ids shared across systems. At NE-CAT, a new MongoDB database, not RAPD 2's, with RAPD 2's results copied in unchanged (section 3.4; `docs/adr/0001-shared-record-beside-a-private-working-store.md`).
 
-6. **No Redis in the core (2026-11-29).** Workers and the hub talk over HTTP. At NE-CAT Redis is the sender's input and, where remote or the collection software want it, an output for events, both in the site package (`docs/adr/0002-no-redis-in-the-core.md`).
+6. **Redis for messages between RAPD 3's processes (2026-11-30; replaces "no Redis in the core" of 2026-11-29).** Signals, jobs, claims, heartbeats, progress, results and events travel on Redis streams with consumer groups; the hub's store stays the record of every job. People reach the hub over HTTP. Every installation needs a Redis or Valkey server (`docs/adr/0003-redis-for-messages-between-rapd3-processes.md`).
 
 ### 8.2 Still open
 
@@ -253,9 +254,9 @@ Each has a recommendation. M1 can start without any of them; the milestone that 
 
 1. **Machines for the measurements.** Undetermined for now. M0 starts on whatever machine is to hand. *Needed to finish M0, and before M4.*
 2. **How the NE-CAT adapter reads the remote system.** Through the Authenticator's HTTP interface, or from the `remote` database directly. Recommendation: the HTTP interface, so RAPD 3 depends on no database of another system. I have not checked that it offers everything needed. *Needed for M2.*
-3. **Who must receive the broadcast in phase 1, and how they listen.** The web page, command line and agents are covered, and remote is one of the outside systems that display results (section 8.1). Which other NE-CAT systems, and whether each reads the shared record, the hub's event stream, or a Redis stream written by the site package's publisher (section 8.1). *Needed for M4.*
+3. **Who must receive the broadcast in phase 1, and how they listen.** The web page, command line and agents are covered, and remote is one of the outside systems that display results (section 8.1). Which other NE-CAT systems, and whether each reads the shared record, RAPD 3's Redis `events` stream directly, or what the site package's publisher writes for it, such as RAPD 2's pub/sub channels (section 8.1). *Needed for M4.*
 4. **Where snapshots fall.** They are RAPD 2's most used function and no phase names them. Recommendation: straight after phase 1, before the second goal, because RAPD 2 cannot be retired without them. *Needed before phase 2 is planned.*
-5. **What the storage in the second goal is.** What it is, how data reaches it, and whether machines beside it can call the hub. *Needed only to confirm that section 3.2 leaves the door open.*
+5. **What the storage in the second goal is.** What it is, how data reaches it, and whether machines beside it can reach the hub and its Redis. *Needed only to confirm that section 3.2 leaves the door open.*
 6. **Records in phase 1.** I have proposed users, groups, sessions, projects, samples and project files, and left out dewars, pucks and shipping (section 3.1). *Needed for M2.*
 7. **Where the tests that need real data run,** now that the code will be on GitHub and NE-CAT's runners are attached to GitLab (section 3.5). *Needed during M1.*
 

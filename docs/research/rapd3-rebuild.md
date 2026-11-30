@@ -21,6 +21,15 @@ Limits on the evidence:
 
 Section 9 lists what could not be verified.
 
+## What changed on 2026-11-30
+
+The maintainer decided that Redis carries the messages between RAPD 3's own processes (ADR 0003, which supersedes ADR 0002; R 11.2 decision 19). Sections 1, 5.0, 5.3, 5.4, 5.11, 5.12 and 6.4 were edited to match:
+
+- Signals from senders, record changes from a site's adapter, jobs, claims, heartbeats, progress, result summaries, cancels and the hub's events travel on Redis streams read through consumer groups, with expiring keys for heartbeats.
+- The hub's store stays the record of every job, and the hub stays its only writer. Redis delivers; it is not the job record.
+- People, the command line and agents still reach the hub over HTTP with sign-in, and the web page's live view stays Server-Sent Events. Result files are still uploaded over HTTP.
+- Every installation, a personal one included, needs a Redis or Valkey server. Ease-of-use target 1 (R 5.1) changes accordingly.
+
 ## What changed on 2026-11-29
 
 The maintainer read the requirements and decided five things (R 11.1, decisions 11 to 15). This note was edited to match:
@@ -32,7 +41,7 @@ The maintainer read the requirements and decided five things (R 11.1, decisions 
 - *Projects span sessions* (section 5.9).
 - *A shared record beside the hub's private store,* read-only to other systems, with a version on every record and ids that cross systems; MongoDB at NE-CAT (section 5.3). Outside systems such as remote display RAPD 3's results themselves (R 11.1 decision 16).
 - *"Session" replaces "visit"* throughout, as in the glossary.
-- *No Redis in the core* (ADR 0002). Redis stays only at NE-CAT's edges: the sender's input, and optionally an output for events (section 5.3).
+- *No Redis in the core* (ADR 0002). Redis stays only at NE-CAT's edges: the sender's input, and optionally an output for events (section 5.3). *Reversed on 2026-11-30 (ADR 0003); see above.*
 - The repository question is settled: one public repository, `APS-24ID/rapd3`, with `rapd3-necat` in a private one (section 9.1).
 
 ## What changed in this revision (2026-11-28)
@@ -82,9 +91,9 @@ Section 5.12 lists each requirement and where the design covers it.
 | **Web page** | Shows the record and takes requests, using only the hub's interface. It is built in CI and shipped inside the wheel. |
 | **Agent / MCP** | The existing agent layer, re-pointed at the hub's interface. |
 
-**What installs how (recommendation).** `pip install rapd3` gives the contract, hub, worker, command line and web page, with no MongoDB, Redis, conda, CCTBX, SBGrid or Node. Its dependencies are all on PyPI as wheels (verified 2026-11-28, section 5.0). `pip install rapd3-pipelines mxi` adds tools and one reduction program, which is enough to reduce an NXmx dataset on a machine that has only Python. Every other crystallography program is found on the machine, never bundled.
+**What installs how (recommendation).** `pip install rapd3` gives the contract, hub, worker, command line and web page, with no MongoDB, conda, CCTBX, SBGrid or Node. It needs a Redis or Valkey server beside the hub (ADR 0003). Its dependencies are all on PyPI as wheels (verified 2026-11-28, section 5.0). `pip install rapd3-pipelines mxi` adds tools and one reduction program, which is enough to reduce an NXmx dataset on a machine that has only Python. Every other crystallography program is found on the machine, never bundled.
 
-**The compute pool (recommendation).** A table of jobs inside the hub, reached by workers over HTTP. A machine joins by starting the worker with the hub's address and a token, and leaves by stopping it. Each worker states which kinds of job it takes, so machines kept for snapshots are never given integrations. One job runs on one machine. This is the same shape as the GitLab runners the team already operates (`docs/ci_runners.md:12-41`). It needs no Slurm, no Redis and no cluster manager.
+**The compute pool (recommendation).** A table of jobs inside the hub, with jobs handed to workers and their reports returned through Redis streams (ADR 0003). A machine joins by starting the worker with the addresses of the hub and its Redis and the worker's own Redis user, and leaves by stopping it. Each worker states which kinds of job it takes, so machines kept for snapshots are never given integrations. One job runs on one machine. This is the same shape as the GitLab runners the team already operates (`docs/ci_runners.md:12-41`). It needs no Slurm and no cluster manager.
 
 **How much of RAPD 2 to reuse (recommendation).** Less than the first version proposed.
 
@@ -394,23 +403,23 @@ Inference: in RAPD 2 three things are shared by every part and owned by none: Mo
  collection software ◀── decisions ─────── │ samples and projects (copies) · events │ ◀── COMMAND LINE
                          outcome ────────▶ │ access rules · SQLite, private         │
                                            └───────▲────────────────┬───────────────┘
-                                   claim, heartbeat, result         │
+                     jobs, claim, heartbeat, events: Redis streams   │
                                                    │                ▼
                                                 WORKER ──runs──▶ PIPELINE ──▶ WRAPPERS ──▶ mxi, XDS, Phaser …
                                     (one per machine;        (answers a question)  (one per program)
                                      states its kinds)
 ```
 
-**Requirement (R 5.1).** `pip install rapd3` on a machine with only Python gives a working system started by one command. The core requires no MongoDB, Redis, conda, CCTBX, SBGrid or Node. RAPD 3 may be several pip packages, each installable on its own.
+**Requirement (R 5.1, as changed on 2026-11-30).** `pip install rapd3` on a machine with Python and a Redis or Valkey server gives a working system started by one command. The core requires no MongoDB, conda, CCTBX, SBGrid or Node. RAPD 3 may be several pip packages, each installable on its own.
 
 **The packages.** Names are placeholders and match R 5.1.
 
 | Package | Contains | Installed on | Depends on |
 |---|---|---|---|
-| `rapd3` (core) | Contract, hub, worker, the shared tool runner, the command line, the NXmx header reader, and the built web page | Every machine | FastAPI, Pydantic, SQLAlchemy, uvicorn, httpx, h5py, hdf5plugin. SQLite comes with Python |
+| `rapd3` (core) | Contract, hub, worker, the shared tool runner, the command line, the NXmx header reader, and the built web page | Every machine | FastAPI, Pydantic, SQLAlchemy, uvicorn, httpx, h5py, hdf5plugin, the `redis` client (MIT). SQLite comes with Python; a Redis or Valkey server runs beside the hub |
 | `rapd3-pipelines` | The wrappers and the first-release pipelines (section 5.2) | Machines that run jobs | `rapd3`. Optionally `mxi` from PyPI. No crystallography program is a pip dependency |
 | `rapd3-structure` | The structure-solution tools (section 5.10) | Machines that take those jobs | `rapd3` |
-| `rapd3-necat` | The NE-CAT sender that tells the hub when data are ready, the adapter that copies samples and projects from the Authenticator, and the publisher that sends decisions to the collection software | The hub's host at NE-CAT | `rapd3`, a Redis client, and whatever reading the Authenticator needs (section 9.1) |
+| `rapd3-necat` | The NE-CAT sender that tells the hub when data are ready, the adapter that copies samples and projects from the Authenticator, and the publisher that sends decisions to the collection software | The hub's host at NE-CAT | `rapd3` (which brings the Redis client), and whatever reading the Authenticator needs (section 9.1) |
 | `rapd3-mongo` | The writer of the shared record to MongoDB (section 5.3) | The hub's host where a site keeps a shared record | `rapd3`, the MongoDB Python driver |
 | `rapd3-agent` | The MCP server and the JSON command line for AI agents | Where an agent connects | `rapd3`, the MCP library RAPD 2's server already uses |
 | `rapd3-legacy` | The importer and plain viewer for RAPD 2's old results (section 5.3) | The hub's host at NE-CAT | `rapd3` |
@@ -545,7 +554,7 @@ This replaces the life-cycle methods that RAPD 2 copies into every pipeline (`ch
 ### 5.3 Hub
 
 - **Responsibility.** Be the one place that knows the state of every job and holds the record.
-- **Interface.** HTTP with JSON, described by OpenAPI. For the web page, agents and the command line: read and search the record; create, cancel and re-run jobs; manage groups; mark results; download bundles; subscribe to live events. For workers: register, claim a job, send a heartbeat, append events, upload the result. For site packages: report a completed snapshot or run; write a sample or project copy; read decisions and report their outcome.
+- **Interface.** HTTP with JSON, described by OpenAPI. For the web page, agents and the command line: read and search the record; create, cancel and re-run jobs; manage groups; mark results; download bundles; subscribe to live events. For workers: upload result files. For site packages: read decisions and report their outcome. *Since 2026-11-30 (ADR 0003)* everything else a worker or site package sends or receives travels on Redis streams: workers take jobs and send claims, progress, results and failures that way, with heartbeat keys; senders signal completed snapshots and runs, and adapters send sample and project copies.
 - **Inside (private).** The database, the job queue, the event feed, the planner that decides what runs (section 5.5), the judgement and decision code (section 5.8), sign-in and the access policy.
 
 **The service.** One Python process on FastAPI (0.165.0, MIT), which generates the OpenAPI description from the contract's models and has built-in Server-Sent Events (<https://fastapi.tiangolo.com/features/>; <https://fastapi.tiangolo.com/tutorial/server-sent-events/>). It serves the built web page as static files, so the whole server side is one process and one database file. It validates Auth0 tokens itself through standard OIDC discovery (<https://auth0.com/docs/get-started/applications/configure-applications-with-oidc-discovery>), in line with `docs/adr/0006-sign-in-through-auth0-access-stays-in-rapd.md`. On a personal system with no sign-in service it runs with a single local user.
@@ -563,13 +572,13 @@ Reused from RAPD 2: the agent's ops layer is the right shape, with dependencies 
 Recommendation: SQLite is the store everywhere, NE-CAT included, with the database file on the hub host's local disk. The first version of this note recommended PostgreSQL for a beamline and SQLite as a "personal mode". The requirement reverses the default, and on the evidence the reversed default is also enough for NE-CAT:
 
 - Verified on 2026-11-28 (<https://www.sqlite.org/whentouse.html>): SQLite's own guidance describes this arrangement, an application-specific server that is the only program using the database file, and says of it that requests are serialised by the server so concurrency is not an issue. The same page gives "fewer than 100K hits/day" as a conservative figure for sites that work fine on SQLite, and advises a client/server database when many computers would access the same database directly over a network.
-- Inference: NE-CAT produces about 80,000 results a year (R 6.2), which is a few hundred jobs on a busy day, each with some tens of writes for heartbeats, events and the result. That is well inside the figure above. No machine but the hub's opens the file, because workers use HTTP.
+- Inference: NE-CAT produces about 80,000 results a year (R 6.2), which is a few hundred jobs on a busy day, each with some tens of writes for heartbeats, events and the result. That is well inside the figure above. No machine but the hub's opens the file, because workers send everything through Redis or HTTP to the hub.
 
 The schema is written against SQLAlchemy 2 (<https://pypi.org/project/SQLAlchemy/>), whose generic JSON column type works on both SQLite and PostgreSQL (<https://docs.sqlalchemy.org/en/21/core/type_basics.html>), and avoids anything only SQLite has. PostgreSQL then remains an option that can be added when a site needs it. I recommend not building or testing it until one does: carrying two back ends from the start was the main cost the first version identified, and no requirement now asks for the second.
 
 **What is in the store.** Relational columns for everything that is searched or joined: sessions, datasets, jobs, results, decisions, groups, memberships, samples, projects, crystals, workers, events. The searchable part of each result's summary (cell, space group, resolution, completeness, sample and project) is kept in columns too, which is what makes "search across all their sessions by sample name, date, group, space group, resolution" (R 3.4) an ordinary query. The full summary, display blocks and provenance are JSON. Files stay on disk and are referenced by path and checksum.
 
-**Signalling.** An `events` table is the source of truth. Browsers read it over Server-Sent Events and resume from the last id they saw: the browser reconnects by itself and sends `Last-Event-ID` (<https://html.spec.whatwg.org/multipage/server-sent-events.html>). Without HTTP/2 a browser allows six connections per domain (<https://developer.mozilla.org/en-US/docs/Web/API/EventSource>), so the page uses one stream per tab. Workers need no push channel, because their claim request simply waits for up to half a minute (long polling). Redis is not in the core (decided 2026-11-29; `docs/adr/0002-no-redis-in-the-core.md`). At NE-CAT it remains at the edges, in the site package: the sender reads the beamline's streams from it, and a publisher can write RAPD 3's events to a Redis stream for remote and the collection software if they want them there. The alternatives considered in the first version (Redis pub/sub, PostgreSQL `LISTEN/NOTIFY`, WebSockets) are not needed: the first is a server to run, the second does not exist on SQLite, and the third adds reconnection and replay to build for a one-way feed.
+**Signalling.** An `events` table is the source of truth. Browsers read it over Server-Sent Events and resume from the last id they saw: the browser reconnects by itself and sends `Last-Event-ID` (<https://html.spec.whatwg.org/multipage/server-sent-events.html>). Without HTTP/2 a browser allows six connections per domain (<https://developer.mozilla.org/en-US/docs/Web/API/EventSource>), so the page uses one stream per tab. *Revised 2026-11-30 (ADR 0003).* Between RAPD 3's own processes, messages go through Redis: the hub writes each event to the `events` stream as well as to its table, workers take jobs from a stream per kind with a blocking `XREADGROUP`, and their reports come back on `worker-events`. Streams with consumer groups are used, not pub/sub, so a reader that is away catches up from its last acknowledged entry. At NE-CAT a publisher in the site package reads `events` and writes what remote and the collection software listen on. Browsers do not reach Redis; the hub serves them Server-Sent Events from its table. *Before 2026-11-30* Redis was not in the core (ADR 0002) and workers' claim requests waited on HTTP (long polling).
 
 **The shared record (decided 2026-11-29, R 11.1 decisions 16 and 17; the details are recommendation).** The hub's own store stays private and holds the working state. Beside it, RAPD 3 writes a *shared record*: a permanent database that other systems may read and only RAPD 3 writes. The maintainer asked for this because a private store alone gives too little permanence and too little interoperability.
 
@@ -594,12 +603,12 @@ Recommendation, unchanged: A during the transition, because it is free and RAPD 
 
 ### 5.4 Worker
 
-**Requirements.** A worker finds the crystallography programs on its machine and reports what it can run; missing programs never stop RAPD 3 starting (R 5.1, target 2). Adding a computer is pip install plus one command with an address and a token, with no edit to a central file (target 3). A machine states which kinds of job it takes and what it has: programs, cores, GPU (R 11, decision 5). One job per machine (settled).
+**Requirements.** A worker finds the crystallography programs on its machine and reports what it can run; missing programs never stop RAPD 3 starting (R 5.1, target 2). Adding a computer is pip install plus one command with the hub's addresses and the machine's credentials, with no edit to a central file (target 3). A machine states which kinds of job it takes and what it has: programs, cores, GPU (R 11, decision 5). One job per machine (settled).
 
-- **Interface.** Outbound HTTP to the hub only. Its whole configuration is on its own machine: the hub's address, a token, the kinds of job it takes, optionally a shell snippet that sets up the programs on this machine, and optionally a path prefix if it mounts the storage differently.
-- **Joining.** `pip install rapd3 rapd3-pipelines`, then `rapd3 worker --hub URL --token TOKEN --takes characterise`. With no `--takes` a worker takes every kind it has tools and programs for, which is right for a laptop.
+- **Interface.** *Revised 2026-11-30 (ADR 0003).* Outbound connections only: to the hub's Redis for jobs, reports, heartbeats and cancels, and to the hub over HTTP to upload result files. Its whole configuration is on its own machine: the addresses of the hub and its Redis, the worker's Redis user and password, the kinds of job it takes, optionally a shell snippet that sets up the programs on this machine, and optionally a path prefix if it mounts the storage differently.
+- **Joining.** `pip install rapd3 rapd3-pipelines`, then `rapd3 worker --hub URL --redis URL --takes characterise`, with the Redis user and password from the environment or a file. With no `--takes` a worker takes every kind it has tools and programs for, which is right for a laptop.
 - **At start.** It finds its tools, runs each tool's program probes, counts its cores, looks for a GPU, and registers all of that with the hub together with each tool's description. A tool whose programs are missing is reported as unavailable with the name of what is missing.
-- **Running.** It claims one job at a time, runs the tool through the shared runner in its own process group, forwards progress events, sends a heartbeat every few seconds, and uploads the result. On a cancel flag in the heartbeat reply it terminates the process group. RAPD 2 already has code and a test for stopping a process tree (`src/testing/test_stop_descendants.py`).
+- **Running.** It takes one job at a time from its kinds' streams, runs the tool through the shared runner in its own process group, sends progress events on `worker-events`, renews its heartbeat key every few seconds, uploads the result files and sends the result summary, then acknowledges the job entry. On a message on its control stream it terminates the process group. RAPD 2 already has code and a test for stopping a process tree (`src/testing/test_stop_descendants.py`).
 - **Kinds.** The kinds are the six questions of section 5.1. A machine chosen for snapshots is started with `--takes characterise` and is never offered an integration. A machine chosen for mxi is started with `--takes reduce,assess,combine`. Which machine takes structure-solution jobs is the same kind of choice.
 
 Section 6 has the pool's design and the alternatives.
@@ -610,7 +619,7 @@ Section 6 has the pool's design and the alternatives.
 
 The first version put "which pipelines run on what" in the watcher, now the sender. Follow-on jobs are triggered by results, not by the beamline, so the revision splits the two.
 
-**The hub waits for a signal (decided 2026-11-29, R 11.1 decision 11).** It does not watch a beamline, a stream or a directory. One operation on its HTTP interface says that data are ready, and anything allowed to call it can: the command line, a script, or a *sender*. A sender is a separate program that belongs with RAPD 3 but is not part of its core; it is site-specific and lives in a site package. Keeping it out of the core is the point: in RAPD 2 the beamline monitors live inside the main code (`src/sites/monitors/`) and the control process both takes their events and decides what runs (`src/control/controller.py:431-739`), which is part of why it became unwieldy (the maintainer's judgement). The signal says: this snapshot (or pair) is complete, or this run is complete, with the master file's path, the header values if it has them, the session, the sample id, and the group name and crystal label if the collection software gave them. The sender decides nothing.
+**The hub waits for a signal (decided 2026-11-29, R 11.1 decision 11).** It does not watch a beamline, a stream or a directory. One message says that data are ready. A *sender* puts it on the `signals` Redis stream; the command line or a script sends it through the hub's HTTP interface, which puts it on the same stream (revised 2026-11-30, ADR 0003). A sender is a separate program that belongs with RAPD 3 but is not part of its core; it is site-specific and lives in a site package. Keeping it out of the core is the point: in RAPD 2 the beamline monitors live inside the main code (`src/sites/monitors/`) and the control process both takes their events and decides what runs (`src/control/controller.py:431-739`), which is part of why it became unwieldy (the maintainer's judgement). The signal says: this snapshot (or pair) is complete, or this run is complete, with the master file's path, the header values if it has them, the session, the sample id, and the group name and crystal label if the collection software gave them. The sender decides nothing.
 
 *Later, perhaps: data in progress.* Processing during collection is out for now, not for good (R 11.1 decision 12). The signal operation carries a state, and the first release only sends "complete"; a sender could later send "started" and "growing" for a pipeline that can use them, without a change to the core.
 
@@ -741,9 +750,9 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 
 | Pain point | RAPD 2 | RAPD 3 as proposed |
 |---|---|---|
-| 1. Daemons and agreements | Redis, MongoDB, control with four threads, launchers, overwatch wrappers, Slurm daemons, backend | Hub with its database file, one worker per machine, and a sender outside the core. A worker is configured with an address, a token and the kinds it takes. |
+| 1. Daemons and agreements | Redis, MongoDB, control with four threads, launchers, overwatch wrappers, Slurm daemons, backend | Hub with its database file and a Redis server, one worker per machine, and a sender outside the core. A worker is configured with two addresses, its own Redis user and the kinds it takes. |
 | 2. Cluster coupling | Launcher submits; pipeline submits again | A tool is a subprocess on one machine. No cluster code in science code. |
-| 3. Install on every node | Conda environment, SBGrid, RAPD checkout, site file, secrets | `pip install`, and the programs already on the machine. No site file, no database or queue credentials. |
+| 3. Install on every node | Conda environment, SBGrid, RAPD checkout, site file, secrets | `pip install`, and the programs already on the machine. No site file and no database credentials; a Redis user limited to the worker's own keys. |
 | 4. Seeing and recovering | Ten hops, no job record | One row per job with outcome, worker, attempts, times and last heartbeat. A lost job is marked lost. |
 | 5. Adding things | 33 files for a pipeline; six files of code for a beamline; a site-file edit and restart for a machine that adds no capacity | One pipeline folder, plus a wrapper if the program is new; one beamline data file and a sender; one command on the new machine |
 
@@ -751,7 +760,7 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 
 | Requirement | Source | Where | State |
 |---|---|---|---|
-| Core installs with pip; no MongoDB, Redis, conda, CCTBX, SBGrid or Node | R 5.1, target 1 | 5.0, 5.3, 6.5 | Covered. Dependencies verified as wheels on 2026-11-28 |
+| Core installs with pip and needs a Redis or Valkey server; no MongoDB, conda, CCTBX, SBGrid or Node | R 5.1, target 1, as changed on 2026-11-30 | 5.0, 5.3, 6.5 | Covered. Dependencies verified as wheels on 2026-11-28; the `redis` client not re-checked |
 | Several pip packages, each installable alone | R 5.1 | 5.0 | Covered |
 | SQLite as the default store | R 5.1; R 8.2 | 5.3 | Covered |
 | Headers read without CCTBX or dxtbx | R 5.3.2 | 5.2 | Covered for NXmx. Other formats later |
@@ -791,7 +800,7 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 - The pool is mixed: some machines are chosen for snapshots and some for mxi. A machine joining states which kinds of job it takes and what it has (programs, cores, GPU). Jobs go only to machines that take that kind. Snapshot machines are not given integrations.
 - The machines share storage with the beamlines, so image files are read in place.
 - The site's standard job for a dataset runs first; a group's extra integrations run after it.
-- Adding a machine is pip install plus one command with an address and a token, with no edit to a central file.
+- Adding a machine is pip install plus one command with the hub's addresses and the machine's credentials, with no edit to a central file.
 - Each timing target is measured on the actual pool before it is promised to the collection software.
 
 **What follows for the pool (inference).** Jobs are subprocesses lasting from under half a minute to, with a time limit, some tens of minutes. RAPD 2 produces about 80,000 results a year (R 6.2), and RAPD 3 adds group summaries, extra integrations and structure-solution jobs to that. The pool must provide: routing by kind and by what a machine has; an order within a kind; a job that waits for another; cancellation of a running job; a record of which worker has which job; and recovery when a worker disappears. It must work on one laptop with nothing else installed. Deadlines for the collection software are the hub's business (section 5.8), not the queue's: the queue does not make a job finish sooner.
@@ -854,18 +863,18 @@ For TypeScript, pg-boss retries a job that has been active longer than `expireIn
 
 ### 6.4 Recommendation
 
-*Revised 2026-11-28 for SQLite as the default store, routing by kind, and the standard job ahead of a group's extras.*
+*Revised 2026-11-28 for SQLite as the default store, routing by kind, and the standard job ahead of a group's extras. Revised 2026-11-30: workers reach the hub through Redis streams, not HTTP (ADR 0003). The jobs table, the qualifying rules, priorities, leases and the sweep are unchanged; what changes is how a job reaches a worker and how its reports come back.*
 
-**Recommendation: own the jobs table, inside the hub, and have workers reach it over HTTP.**
+**Recommendation: own the jobs table, inside the hub, and hand jobs to workers through Redis.**
 
-*How it works.* The hub keeps a `jobs` table. Each row has an outcome, the kind of job, the tool, a priority, an optional job it must wait for, the worker holding it, an attempt count and a lease expiry. A worker's claim request is one transaction that picks the best queued job for that worker and marks it claimed. A job qualifies when all of these hold:
+*How it works.* The hub keeps a `jobs` table. Each row has an outcome, the kind of job, the tool, a priority, an optional job it must wait for, the worker holding it, an attempt count and a lease expiry. The hub puts a job on the Redis stream for its kind and labels once it qualifies to run, and an idle worker takes one entry; the hub then marks the row claimed when the worker's claim message arrives. Choosing the stream does what the claim transaction did before: kinds and labels by stream name, priority by an urgent stream read first, waiting by not adding the job until what it waits for has finished. A job qualifies when all of these hold:
 
 - its kind is one the worker takes;
 - the worker has the tool and every program the tool needs;
 - it needs a GPU only if the worker has one;
 - the job it waits for, if any, has finished, whatever its outcome.
 
-Among qualifying jobs the order is priority, then age. Heartbeats extend the lease. A periodic sweep in the hub marks a job whose lease has expired as `lost` and, according to that tool's policy, queues it once more or fails it with the reason shown.
+Among qualifying jobs the order is priority, then age. Heartbeats (an expiring Redis key per worker) extend the lease. A periodic sweep in the hub marks a job whose lease has expired and whose stream entry is still pending as `lost` and, according to that tool's policy, queues it once more or fails it with the reason shown.
 
 On SQLite the claim is an ordinary transaction, and it is safe because the hub is the only program that opens the database file. If PostgreSQL is added later, the same claim uses `FOR UPDATE SKIP LOCKED`, which the PostgreSQL manual describes for exactly this purpose (section 6.2, A).
 
@@ -873,15 +882,15 @@ On SQLite the claim is an ordinary transaction, and it is safe because the hub i
 
 *Why not a library (inference).* All three PostgreSQL libraries of section 6.2 run a Python function inside their own worker and need the task code and database credentials on every machine. None works without PostgreSQL, which the first ease-of-use target now excludes from the default install. RAPD's jobs are subprocesses whose state must be visible to users in the same place as their results, whose cancellation means killing a process tree, and whose routing depends on kind and on installed programs. The requirements research reached the same conclusion from the other side: no pip-only library offers "a worker on another machine joins with an address and a token" without bringing a separate service (R 5.3.8). Meanwhile the job record is RAPD's central object, the one RAPD 2 never had (section 3.4), and at a few hundred jobs on a busy day the queue logic is a few hundred lines.
 
-*Why HTTP and not direct database access (inference).* A worker then holds no database credentials and needs no site file (pain point 3). Machines behind firewalls or at another institution can join. And it is the only arrangement in which SQLite is a legitimate store for a pool of machines.
+*Why messages and not direct database access (inference).* A worker then holds no database credentials and needs no site file (pain point 3), only a Redis user limited by ACL to its own keys. And it is the only arrangement in which SQLite is a legitimate store for a pool of machines. *Before 2026-11-30* this paragraph argued for HTTP; with Redis, a machine behind a firewall or at another institution must reach Redis as well as the hub, over TLS.
 
-*The team already runs this pattern.* GitLab Runner requests jobs from the server with `POST /api/v4/jobs/request` using a token obtained at registration (<https://docs.gitlab.com/runner/>), and NE-CAT has such runners on Linux and macOS (`docs/ci_runners.md:12-41`).
+*The pattern the HTTP design followed (before 2026-11-30).* GitLab Runner requests jobs from the server with `POST /api/v4/jobs/request` using a token obtained at registration (<https://docs.gitlab.com/runner/>), and NE-CAT has such runners on Linux and macOS (`docs/ci_runners.md:12-41`).
 
-*What it costs.* The lease logic must be right, so it needs tests that kill workers on purpose: kill the worker process, kill the machine's network, restart the hub mid-job, cancel mid-job. This is the part of RAPD 3 that deserves the most careful testing.
+*What it costs.* The lease logic must be right, so it needs tests that kill workers on purpose: kill the worker process, kill the machine's network, restart the hub mid-job, restart Redis mid-job, cancel mid-job. This is the part of RAPD 3 that deserves the most careful testing.
 
-*Joining and leaving.* Join: `pip install`, then run the worker with the hub's address, a token and the kinds it takes (section 5.4), ideally as a systemd service so that the operating system stops the job's processes with it. Leave gracefully: a drain command lets the current job finish and takes no more. Leave abruptly: the lease expires and the job is handled as above. The pool view on the web page shows every machine, the kinds it takes, what it has and what it is running.
+*Joining and leaving.* Join: `pip install`, then run the worker with the addresses of the hub and its Redis, its Redis user and the kinds it takes (section 5.4), ideally as a systemd service so that the operating system stops the job's processes with it. Leave gracefully: a drain command lets the current job finish and takes no more. Leave abruptly: the lease expires and the job is handled as above. The pool view on the web page shows every machine, the kinds it takes, what it has and what it is running.
 
-*The hub is one process on one host.* If it stops, no new jobs start and no decisions go out until it is back, as with `rapd.control` today. What changes is that nothing is lost: jobs, leases and owed decisions are rows in the database, so a restarted hub carries on, and running workers keep their jobs and report when it returns. For that to work the sweep must wait one lease period after a restart before it marks any job lost.
+*The hub is one process on one host.* If it stops, no new jobs start and no decisions go out until it is back, as with `rapd.control` today. What changes is that nothing is lost: jobs, leases and owed decisions are rows in the database, so a restarted hub carries on, and running workers keep their jobs while their reports wait in Redis until the hub reads them again. For that to work the sweep must wait one lease period after a restart before it marks any job lost.
 
 *Fallbacks.* If NE-CAT later needs fair-share between groups, reservations or accounting, HTCondor is the batch system to put behind the same worker interface. The first version also named Chancy as the library to evaluate if the maintainer would rather not own queue code. It needs PostgreSQL everywhere and credentials on workers, so it no longer fits the default install.
 

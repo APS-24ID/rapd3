@@ -1,5 +1,7 @@
 # No Redis in the core; Redis only at the edges of a site that uses it
 
+*Superseded on 2026-11-30 by ADR 0003: Redis carries the messages between RAPD 3's own processes.*
+
 RAPD 2 uses Redis for its job queues, for returning results, for live updates to the web page and for process heartbeats. RAPD 3 does none of these through Redis. Workers claim jobs from the hub over HTTP and hold a lease on each, upload results over HTTP and send heartbeats the same way. Live updates come from the hub's ordered record of events. RAPD 3's core therefore needs no Redis server and installs with `pip` alone, and a compute machine needs no Redis credentials.
 
 Redis stays where a site's other systems already use it, in code outside the core. At NE-CAT the sender reads the beamline's image and run streams from Redis and signals the hub. If remote or the collection software want RAPD 3's events on Redis, a publisher in the NE-CAT site package writes them to a Redis stream, where each consumer keeps its own position and can catch up after a disconnect.

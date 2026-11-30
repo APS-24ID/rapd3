@@ -376,9 +376,9 @@ One boundary was settled on 2026-11-27 (section 11, decision 3). The PDB and con
 
 **Decided.**
 
-1. `pip install rapd3` on a machine with only Python gives a working system (record, web page, job queue, worker) started by one command. The core requires no MongoDB, Redis, conda, CCTBX, SBGrid or Node.
+1. `pip install rapd3` on a machine with Python and a Redis or Valkey server gives a working system (record, web page, job queue, worker) started by one command. The core requires no MongoDB, conda, CCTBX, SBGrid or Node. *Changed 2026-11-30 (decision 19): the core needs a Redis-compatible server; it previously required none.*
 2. A worker finds the crystallography programs on its machine and reports which pipelines it can run. Missing programs make pipelines unavailable with a clear message; they never stop RAPD 3 starting.
-3. Adding a computer: pip install plus one command with an address and a token, under five minutes, no edit to a central file.
+3. Adding a computer: pip install plus one command with the hub's addresses and the machine's credentials, under five minutes, no edit to a central file. (Since 2026-11-30 the credentials are a Redis user, not an HTTP token: decision 19.)
 4. Adding a pipeline: one folder of Python, no web-page code, no database change.
 
 RAPD 3 may be several pip packages, each installable on its own.
@@ -398,9 +398,9 @@ RAPD 3 may be several pip packages, each installable on its own.
 
 | Package | Contains | May depend on | Must not depend on |
 |---|---|---|---|
-| `rapd3` (core) | The record, the job queue, the web server with the built page inside, the worker, the pipeline runner, the command-line entry point | Pure-Python or wheel-only libraries; SQLite from the standard library | conda, CCTBX, dxtbx, MongoDB, Redis, Node |
+| `rapd3` (core) | The record, the job queue, the web server with the built page inside, the worker, the pipeline runner, the command-line entry point | Pure-Python or wheel-only libraries, including the `redis` client; SQLite from the standard library; a Redis or Valkey server (decision 19) | conda, CCTBX, dxtbx, MongoDB, Node |
 | `rapd3-pipelines` | The pipeline folders: thin, each declaring the programs it needs | The core. Optionally `mxi` from PyPI. Small readers such as h5py | Anything not on PyPI as a wheel |
-| `rapd3-necat` (a site package) | The NE-CAT sender that reads the beamline's Redis streams and tells the core when data are ready (decision 11), the decision channel back to the collection software, the adapter that copies sample and project records from the Authenticator | The core, a Redis client | — |
+| `rapd3-necat` (a site package) | The NE-CAT sender that reads the beamline's Redis streams and tells the core when data are ready (decision 11), the decision channel back to the collection software, the adapter that copies sample and project records from the Authenticator | The core | — |
 | `rapd3-structure` (before cut-over) | The structure-solution pipelines: the model test and the difference map | The core | — |
 | Later add-ons | Serial, fragment campaigns | The core | — |
 
@@ -1230,4 +1230,8 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 15. **Wrappers and pipelines.** Each crystallography program RAPD 3 uses has one wrapper, and pipelines use programs only through wrappers. This is the split RAPD 2 names (a plugin "wraps a single external program"; a pipeline "coordinates a series of actions": RAPD 2's `CLAUDE.md`) but does not keep, since some pipelines run their programs themselves (`src/pipelines/mxi/pipeline.py:262`).
 16. **Outside systems display RAPD 3's results.** RAPD 3 has its own web page, and it also sends outside consumers, such as NE-CAT's remote system, what they need to display its information themselves: progress, results with their statistics, plots and files.
 17. **A shared, permanent record that others read.** A private database inside the hub is fine, but on its own it gives too little permanence and too little interoperability. RAPD 3 also keeps a shared database that other systems can read but not write. Ids are kept the same across systems. Every record carries a version number for its shape, so systems can use several shapes of the same data and move from one to the next at their own pace. MongoDB can be used. This sits with section 5.1: the core still needs no MongoDB, because the shared database is written by a separate package.
-18. **No Redis in the core.** RAPD 2 uses Redis to pass jobs, results, updates and heartbeats between its parts. RAPD 3 does not: workers talk to the hub over HTTP, and live updates come from the hub's record of events. Redis stays where a site's other systems already use it, in a site package: at NE-CAT the sender reads the beamline's streams from Redis, and RAPD 3's events can be written to a Redis stream for remote and the collection software if they want them there (`docs/adr/0002-no-redis-in-the-core.md`).
+18. **No Redis in the core.** RAPD 2 uses Redis to pass jobs, results, updates and heartbeats between its parts. RAPD 3 does not: workers talk to the hub over HTTP, and live updates come from the hub's record of events. Redis stays where a site's other systems already use it, in a site package: at NE-CAT the sender reads the beamline's streams from Redis, and RAPD 3's events can be written to a Redis stream for remote and the collection software if they want them there (`docs/adr/0002-no-redis-in-the-core.md`). *Superseded on 2026-11-30 by decision 19.*
+
+### 11.2 Decision of 2026-11-30
+
+19. **Redis carries the messages between RAPD 3's own processes.** Signals from senders, record changes from a site's adapter, jobs, claims, heartbeats, progress, result summaries, cancels and the hub's events travel on Redis streams read through consumer groups. The hub's store stays the record of every job, and the hub its only writer. People, the command line and agents still reach the hub over HTTP with sign-in. Every installation needs a Redis or Valkey server, which changes ease-of-use target 1 (section 5.1). This replaces decision 18 (`docs/adr/0003-redis-for-messages-between-rapd3-processes.md`).

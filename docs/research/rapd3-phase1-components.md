@@ -1,6 +1,6 @@
 # RAPD 3 phase 1: components and how they connect
 
-*Written 2026-11-30 from `rapd3-phase1-plan.md` (cited as P), `rapd3-rebuild.md` (cited as D) and ADR 0002, with RAPD 2's current behaviour read from its repository. It adds no decisions. Where it finds a gap in the plan, section 4 says so.*
+*Written 2026-11-30 from `rapd3-phase1-plan.md` (cited as P), `rapd3-rebuild.md` (cited as D) and ADR 0003 (revised the same day for Redis messaging, which replaced ADR 0002), with RAPD 2's current behaviour read from its repository. It adds no decisions. Where it finds a gap in the plan, section 4 says so.*
 
 Code paths cited as `src/...` refer to the RAPD 2 repository.
 
@@ -21,6 +21,7 @@ flowchart TB
   sender["NE-CAT sender<br/>signals data ready"]:::site
   adapter["NE-CAT adapter<br/>feeds records"]:::site
   cli["rapd3 process / watch<br/>command line"]:::core
+  bus[("RAPD 3 Redis<br/>signals, records, jobs,<br/>worker events, events")]:::core
 
   subgraph hub["Hub: HTTP API, private SQLite store"]
     records["Records<br/>people, samples"]
@@ -38,44 +39,49 @@ flowchart TB
   storage["Image files<br/>one named storage location"]:::outside
   web["Web page, agents"]:::core
   shared["Shared record<br/>rapd3-mongo → MongoDB"]:::core
-  publisher["NE-CAT publisher<br/>SSE in, Redis out"]:::site
+  publisher["NE-CAT publisher<br/>reshapes events"]:::site
   redisOut["NE-CAT Redis<br/>results"]:::outside
   remote["remote<br/>shows results"]:::outside
   collection["Collection software"]:::outside
 
-  redisIn -- "Redis XREADGROUP,<br/>own consumer group" --> sender
+  redisIn -- "XREADGROUP,<br/>own consumer group" --> sender
   authn -- "HTTP + API key,<br/>polled" --> adapter
-  sender -- "HTTP POST: data ready" --> hub
-  adapter -- "HTTP: create or update" --> hub
+  sender -- "XADD signals" --> bus
+  adapter -- "XADD records" --> bus
+  bus -- "XREADGROUP signals, records,<br/>worker-events" --> hub
+  hub -- "XADD jobs, events;<br/>reads heartbeat keys" --> bus
+  bus <-- "XREADGROUP jobs:kind;<br/>XADD worker-events;<br/>heartbeat key" --> pool
+  pool -- "HTTP: result files" --> hub
   cli -- "HTTP; SSE for watch" --> hub
   auth0 -- "OIDC sign-in" --> hub
-  hub <-- "HTTP long-poll claim,<br/>heartbeat, result upload" --> pool
   storage -- "read in place" --> pool
   hub -- "SSE" --> web
   hub -- "MongoDB write" --> shared
-  hub -- "SSE, resumes by event id" --> publisher
-  publisher -- "Redis stream" --> redisOut
+  bus -- "XREADGROUP events,<br/>read-only user" --> publisher
+  publisher -- "Redis stream,<br/>pub/sub where needed" --> redisOut
   redisOut --> collection
   redisOut --> remote
   shared -- "MongoDB read" --> remote
 ```
 
-Purple is the public core (`APS-24ID/rapd3`), green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD 3.
+Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD 3.
 
 ## 2. Connections
 
 | From → to | Method | Source |
 |---|---|---|
 | Beamline Redis → sender | Redis streams read under the sender's own consumer group, so RAPD 2's monitors keep their messages | D 5.5, D 8.2; `src/sites/necat.yaml` stream settings |
-| Sender, command line → hub | One HTTP operation: "this dataset is complete" | P 3.3; D 5.5 |
+| Sender → RAPD 3 Redis → hub | An entry on the `signals` stream: "this dataset is complete". The hub reads it through its consumer group | P 3.3; ADR 0003 |
+| Command line → hub | `rapd3 process` and `rapd3 watch` are a person's commands, so they go over HTTP with sign-in; the hub turns `process` into the same signal | P 3.3; ADR 0003 |
 | Authenticator → adapter | The Authenticator's service HTTP interface, which is guarded by an API key (`x-api-key`), read on a timer. Reading its database directly is the alternative; the choice is open (P 8.2, item 2) | P 3.1 |
-| Adapter → hub | HTTP "create or bring up to date" per record type | P 3.1 |
+| Adapter → RAPD 3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
 | Auth0 → hub | OpenID Connect sign-in for people. This is the only OAuth in the picture; service-to-service calls use tokens or API keys | P 3.1 |
-| Hub ↔ workers | HTTP: a claim that waits up to half a minute (long polling), heartbeats, result upload. Workers hold a token, not database or Redis credentials | P 3.2; ADR 0002 |
+| Hub ↔ workers | Through Redis. The hub adds a job to the stream for its kind; an idle worker takes one entry with a blocking `XREADGROUP`. Claims, progress, the result summary and failures go back on `worker-events`; a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
+| Workers → hub (files) | HTTP upload of the small output files; Redis carries only messages | ADR 0003 |
 | Image files → workers | Read in place from a named storage location | P 3.2 |
-| Hub → web page, `rapd3 watch`, agents | Server-Sent Events from the ordered event log; a client resumes with the last event id it saw | P 3.4; D 5.3 |
+| Hub → web page, `rapd3 watch`, agents | Server-Sent Events, which the hub serves from its ordered event log; a client resumes with the last event id it saw. People never connect to Redis | P 3.4; ADR 0003 |
 | Hub → shared record | MongoDB writes through `rapd3-mongo`; others read only | P 3.4; ADR 0001 |
-| Hub → publisher → NE-CAT systems | The publisher follows the hub's events over SSE and writes them to a Redis stream | P 3.4; ADR 0002 |
+| Hub → publisher → NE-CAT systems | The hub writes every event to the `events` stream. The publisher reads it with its own consumer group and read-only user, and writes what NE-CAT's systems listen on | P 3.4; ADR 0003 |
 
 ## 3. How results reach NE-CAT's other systems
 
@@ -91,9 +97,9 @@ Separately, the controller publishes every result on RAPD's own Redis channel `R
 
 | RAPD 2 | RAPD 3 |
 |---|---|
-| Redis pub/sub from inside `rapd.control` | The NE-CAT publisher, a separate long-running program in `rapd3-necat` that follows the hub's event stream and writes a Redis stream (ADR 0002) |
+| Redis pub/sub from inside `rapd.control` | The NE-CAT publisher, a separate long-running program in `rapd3-necat` that reads RAPD 3's `events` stream and writes what NE-CAT's systems listen on (ADR 0003). Systems that can read a stream may instead follow `events` directly |
 | Writes to remote's MongoDB | The shared record, which remote reads (ADR 0001) |
-| `RAPD:RESULT:GENERIC` for the web page | Server-Sent Events from the hub |
+| `RAPD:RESULT:GENERIC` for the web page | Server-Sent Events from the hub, which follows its own event log |
 | Archive copy into the user's process directory | Not in the plan (section 4) |
 
 A stream rather than pub/sub lets each consumer keep its own position and catch up after a disconnect; pub/sub drops what is sent while a listener is away.
