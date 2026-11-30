@@ -8,6 +8,10 @@ Code paths cited as `src/...` refer to the RAPD 2 repository.
 
 ## 1. Components
 
+![Phase 1 components at NE-CAT, with each connection coloured by type](figures/rapd3-phase1-components.png)
+
+The same picture as a diagram that renders on GitHub follows. The figure is drawn by `figures/make_components_figure.py`; edit that and regenerate the PNG when the diagram changes.
+
 ```mermaid
 flowchart TB
   classDef core fill:#EEEDFE,stroke:#534AB7,color:#3C3489
