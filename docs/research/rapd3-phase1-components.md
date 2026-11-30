@@ -40,6 +40,8 @@ flowchart TB
   web["Web page, agents"]:::core
   shared["Shared record<br/>rapd3-mongo → MongoDB"]:::core
   publisher["NE-CAT publisher<br/>reshapes events"]:::site
+  copier["NE-CAT copier<br/>results to users' directories"]:::site
+  userdirs["Users' process directories"]:::outside
   redisOut["NE-CAT Redis<br/>results"]:::outside
   remote["remote<br/>shows results"]:::outside
   collection["Collection software"]:::outside
@@ -59,6 +61,9 @@ flowchart TB
   hub -- "MongoDB write" --> shared
   bus -- "XREADGROUP events,<br/>read-only user" --> publisher
   publisher -- "Redis stream,<br/>pub/sub where needed" --> redisOut
+  bus -- "XREADGROUP events" --> copier
+  hub -- "HTTP: result files" --> copier
+  copier -- "file copy + SHA1SUMS" --> userdirs
   redisOut --> collection
   redisOut --> remote
   shared -- "MongoDB read" --> remote
@@ -100,14 +105,14 @@ Separately, the controller publishes every result on RAPD's own Redis channel `R
 | Redis pub/sub from inside `rapd.control` | The NE-CAT publisher, a separate long-running program in `rapd3-necat` that reads RAPD 3's `events` stream and writes what NE-CAT's systems listen on (ADR 0003). Systems that can read a stream may instead follow `events` directly |
 | Writes to remote's MongoDB | The shared record, which remote reads (ADR 0001) |
 | `RAPD:RESULT:GENERIC` for the web page | Server-Sent Events from the hub, which follows its own event log |
-| Archive copy into the user's process directory | Not in the plan (section 4) |
+| Archive copy into the user's process directory | The NE-CAT copier in `rapd3-necat`, which follows the `events` stream and copies each finished result's files with checksums (decided 2026-11-30; P 3.4, built in M4) |
 
 A stream rather than pub/sub lets each consumer keep its own position and catch up after a disconnect; pub/sub drops what is sent while a listener is away.
 
 ## 4. Gaps this exposes in the plan
 
-1. **Today's listeners use pub/sub.** Whatever consumes `image_stats_*` and `run_stats_*` subscribes to channels. Either the publisher also publishes on those channels in their current shape, or those consumers move to the stream. Which systems they are is open item P 8.2, item 3.
-2. **The archive copy has no home.** No phase 1 component copies results into users' process directories. If users rely on finding them there, something in `rapd3-necat` must do it, most naturally a second consumer of the event stream. It needs write access to users' file space, which no other RAPD 3 component has.
+1. **Today's listeners use pub/sub.** Whatever consumes `image_stats_*` and `run_stats_*` subscribes to channels. The plan now has the publisher write those channels in their current shape where their listeners still need them (P, M4). Which systems they are is still open item P 8.2, item 3.
+2. **The archive copy had no home.** *Resolved 2026-11-30:* a copier in `rapd3-necat`, a second consumer of the event stream, does it, and is the only component with write access to users' file space (P 3.4).
 
 ## 5. How new and more complex workflows fit
 

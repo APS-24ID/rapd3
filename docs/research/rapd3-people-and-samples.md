@@ -217,7 +217,7 @@ The signal may carry a session id, a sample id and a crystal label. The hub uses
 
 ### 4.4 In the shared record
 
-Groups, sessions, projects, project files, samples and crystals are written to the shared record at version 1, with copied names (`group_name`, `project_name`) marked as copies. Users and memberships are not: remote and the Authenticator already hold people, and the shared record does not need personal details to be useful.
+Groups, sessions, projects, project files, samples and crystals are written to the shared record at version 1, with copied names (`group_name`, `project_name`) marked as copies. *Decided 2026-11-30:* users and memberships are written too, so that the shared record is the one copy that is backed up and the hub's store can be rebuilt from it (phase 1 plan, section 8.1). A user record holds only what sign-in and access need: id, email as the sign-in match, name, staff flag and status. Outside readers' database role leaves out the users and memberships collections unless a site grants them. *Before 2026-11-30* this section left users and memberships out, because remote and the Authenticator already hold people.
 
 ### 4.5 Work, within M2
 
@@ -230,7 +230,7 @@ Groups, sessions, projects, project files, samples and crystals are written to t
 | 5. Signal placement | A run from 24-ID-E lands on the right session, sample and project |
 | 6. Shared record writer for these kinds | remote can show a project and its samples from the shared record |
 
-This fits within the 4 to 6 person-weeks the phase 1 plan gives this work.
+Steps 1 to 4 fit within the 4 to 6 person-weeks the phase 1 plan gives M2. *Revised 2026-11-30:* steps 5 and 6 need the sender and the shared-record writer, which the plan builds in M4, so they are done and checked there.
 
 ---
 

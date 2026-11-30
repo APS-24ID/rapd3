@@ -8,7 +8,7 @@ RAPD 3 is a planned rebuild of RAPD, the software that processes macromolecular 
 
 - Records of users, groups, sessions, projects and samples. These are owned by RAPD 3, can be fed from a facility's own systems, and can be created and edited in RAPD 3.
 - A simple way to run jobs on a mix of computers, each set aside for particular kinds of work.
-- Reduction with [mxi](https://github.com/APS-24ID/mxi), followed by DIMPLE, aiming for under 60 seconds for the whole chain.
+- Reduction with [mxi](https://github.com/APS-24ID/mxi), aiming for a result within 30 seconds of the data being ready, followed by a full DIMPLE run as fast as possible.
 - Results broadcast to whatever is listening, while processing runs and when it finishes.
 - Processing tools rebuilt from RAPD 2's wrapping of crystallography programs, made robust and fast.
 

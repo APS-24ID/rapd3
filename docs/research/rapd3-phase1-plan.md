@@ -1,6 +1,6 @@
 # RAPD 3: plan for the first phase
 
-*Plan, 2026-11-28, with the maintainer's answers of the same date worked in (section 8), and revised on 2026-11-29 for the maintainer's reading of the requirements: RAPD 3 waits to be told what to process, and processing code is split into wrappers and pipelines (section 2). Revised again on 2026-11-30: Redis carries the messages between RAPD 3's own processes (ADR 0003, section 8.1 decision 6). It follows the goals the maintainer set on that date. The requirements are in `rapd3-what-it-does.md` (cited below as R) and the design is in `rapd3-rebuild.md` (cited as D). Where this plan departs from either, section 2 says so.*
+*Plan, 2026-11-28, with the maintainer's answers of the same date worked in (section 8), and revised on 2026-11-29 for the maintainer's reading of the requirements: RAPD 3 waits to be told what to process, and processing code is split into wrappers and pipelines (section 2). Revised again on 2026-11-30: Redis carries the messages between RAPD 3's own processes (ADR 0003, section 8.1 decision 6), and a review of this plan was worked in with the maintainer's answers (section 8.1, decisions 7 to 11). It follows the goals the maintainer set on that date. The requirements are in `rapd3-what-it-does.md` (cited below as R) and the design is in `rapd3-rebuild.md` (cited as D). Where this plan departs from either, section 2 says so.*
 
 Statements about RAPD 2 and other projects carry a source. Everything about what to build, in what order and how long it takes is my recommendation or inference, and the maintainer decides.
 
@@ -14,7 +14,7 @@ Statements about RAPD 2 and other projects carry a source. Everything about what
 
 1. A system for managing users, groups, projects, samples and related records. NE-CAT's remote system can feed it; RAPD 3 can create and edit on its own.
 2. A simple way to launch jobs on dissimilar hardware, made so that particular machines can be given particular kinds of processing.
-3. The first processing goal: integration by mxi followed by DIMPLE, in under 60 seconds for the whole chain, and 30 seconds if possible. The maintainer has confirmed this is an aim to work toward, not a condition for the phase being finished.
+3. The first processing goal: integration by mxi followed by DIMPLE. *As set on 2026-11-30:* the mxi result within 30 seconds of the dataset being announced, then a full DIMPLE run as fast as possible (section 3.3). The maintainer has confirmed these are aims to work toward, not conditions for the phase being finished. (The goal was first given as under 60 seconds for the whole chain, 30 if possible.)
 4. Results broadcast to consumers while processing runs and when it finishes.
 5. RAPD 2's existing wrapping of crystallography software is the starting point for the new versions, with the emphasis on robustness and speed.
 
@@ -22,7 +22,7 @@ Statements about RAPD 2 and other projects carry a source. Everything about what
 
 **What phase 1 is not.** It does not replace RAPD 2 at NE-CAT. Snapshots with indexing and strategy, which are about 54,000 of RAPD 2's 75,000 results a year (R 6.2), are not among the phase 1 goals, so RAPD 2 keeps running throughout. Section 8.2 asks where snapshots fall.
 
-**Size (my inference, section 6).** About 37 to 54 person-weeks, which is about 9 to 13 person-months for one developer working on nothing else. The first thing that can be shown, a single machine that reduces a dataset and reports progress live, is about three months in.
+**Size (my inference, section 6).** About 47 to 69 person-weeks, which is about 11 to 16 person-months for one developer working on nothing else. The figure rose on 2026-11-30, after a review, by adding the work of deploying and running at NE-CAT, moving files between jobs, copying results to users' directories, and a larger first measurement, and by raising rows that were lighter than the design note's. The first thing that can be shown, a single machine that reduces a dataset and reports progress live, is about four to six months in.
 
 ---
 
@@ -75,14 +75,20 @@ This is the hub-and-worker pool of D 6.4, built as designed, with specialisation
 - **Claiming.** The hub puts each job that may run on a Redis stream for its kind (and labels). An idle worker waits on the streams for its kinds and takes one entry, so a new job starts within a fraction of a second of being queued. One job per machine at a time. The hub records the claim in its store; the stream entry stays pending until the worker has sent the job's last message (ADR 0003).
 - **When things go wrong.** A worker renews a heartbeat key in Redis every few seconds. If it lapses, the hub marks the job *lost* and queues it once more or fails it with the reason shown. Every job is always in exactly one stated condition (queued, running, succeeded, negative, failed, lost, cancelled: D 5.1). RAPD 2 has no such record, and 4 to 7% of its integrations were started and never finished (R 6.3).
 - **Storage.** In phase 1 every worker reads the image files in place. To keep the second goal open, a dataset's whereabouts is recorded as a named storage location plus a path, not a bare path, and a worker states which storage locations it can read. In phase 1 there is one location. The result summary returns as a Redis message; the small output files are uploaded to the hub over HTTP, so a worker never needs to write to the hub's disk.
+- **Files between jobs (added 2026-11-30).** A job's outputs are of two sizes. Small ones (the merged reflection file, logs, the summary's plots) are uploaded to the hub. Large ones (integrated reflections, unmerged data) stay in the job's work directory, which is on a named storage location and recorded with path and checksum. A worker fetches a job's inputs from the hub over HTTP before it starts: for DIMPLE, the merged file from the mxi job and the model from the project's files. So a `fit-ligand` machine needs no access to a `reduce` machine's disk.
 
 ### 3.3 The first chain: mxi, then DIMPLE (goal 3)
 
 **What happens.** Something tells the hub that an NXmx dataset is complete and should be processed: `rapd3 process <master file>` on the command line, or at NE-CAT a small sender in the site package that hears it from the beamline. The hub does not watch the beamline or the disk itself; it waits for that signal (decided 2026-11-29). The hub queues an mxi job. When that succeeds, and the dataset's project has a reference model and its structure-solution switch is on (the Authenticator's `structureSolutionToggle`), the hub queues a DIMPLE job with the merged data and the model. Nobody asks for either. Both can also be started by hand with chosen settings, which covers re-integration on request at no extra cost.
 
-**What the target means (decided).** "Under 60 seconds, 30 if possible" is the time from the dataset being announced complete to the DIMPLE result being available: the whole chain. It is an aim. Every run reports its time against it, and the work of section 3.5 is directed at it, but phase 1 is not held open until it is met.
+**What the targets mean (decided 2026-11-30).** Two targets, measured from the dataset being announced complete:
 
-**Where the 60 seconds would go, on the figures available.**
+1. **The mxi result within 30 seconds.** This is the answer the collection software and the people at the beamline wait for.
+2. **A full DIMPLE run, as fast as possible.** DIMPLE runs with its normal refinement, not a cut-down first pass. It has no fixed number; M0 gives the starting time, and the work of section 3.5 is to bring it down.
+
+Both are aims. Every run reports its times against them, but phase 1 is not held open until they are met. This replaces the earlier "under 60 seconds for the whole chain, 30 if possible".
+
+**Where the time goes, on the figures available.**
 
 | Stage | What is known | Source |
 |---|---|---|
@@ -91,22 +97,24 @@ This is the hub-and-worker pool of D 6.4, built as designed, with specialisation
 | mxi integration step alone, 3,600 frames | 27 s on a two-socket server with a GPU | The same |
 | mxi on a dense dataset | 183 to 292 s | The same |
 | Merging to the file DIMPLE reads | Not measured | — |
-| DIMPLE | Not measured. RAPD 2 records no run time for it | — |
+| DIMPLE | About 3 minutes, 3 to 10 with molecular replacement. Diamond's median from end of collection to a DIMPLE map is 352 s | R 5.3.6 |
+| DIMPLE and mxi in RAPD 2 | RAPD 2 records each run's time (`record_run_time`, `src/pipelines/dimple/pipeline.py:337`, `:372`; `src/pipelines/mxi/pipeline.py:644`), but only for results since that change was deployed (commit `5d9a9a58`, 2026-10-31) | RAPD 2 |
 
-Inference: on these figures mxi alone uses most or all of the 60 seconds for a 3,600-frame dataset, before DIMPLE starts. The 60-second chain is therefore not shown to be reachable, and 30 seconds needs mxi itself to finish in roughly 15 to 20 seconds. Neither is ruled out, because nothing has been measured on the machines NE-CAT will use or on smaller datasets. This is why measurement is the first piece of work (section 5, M0).
+Inference: on these figures mxi's integration step alone takes about 27 seconds on a server with a GPU, so 30 seconds for the mxi result needs that machine, everything else out of the timed path, and a dataset no larger than 3,600 frames; it is not ruled out. DIMPLE at about 3 minutes is then most of the time to a map, which is why it is a separate target. M0 measures both on NE-CAT's data and machines.
 
 **What can be done to reach it.** These are the means available; M0 shows which are needed.
 
 - Give mxi the machine it is fastest on. Its GPU path covers spot finding and profile fitting (R 5.3.7).
-- Take everything that nobody is waiting for out of the timed path. RAPD 2's mxi pipeline writes an HTML report, converts files and builds an archive before it finishes (`src/pipelines/mxi/pipeline.py:447`, `:469`, `:829`). In RAPD 3 the result is sent first and those follow.
-- Run DIMPLE with only what the question needs. RAPD 2 calls it with its defaults, which are 10 cycles of rigid-body refinement, 4 of jelly-body and 8 of restrained refinement, a search for unmodelled density, and molecular replacement when the first R factor is above 0.4 (`src/plugins/ccp4_common.py:1174-1214`). Each is a setting that can be reduced for a first quick answer, with a fuller run following when a machine is free.
+- Take everything that nobody is waiting for out of the timed path. RAPD 2's mxi pipeline writes an HTML report and builds an archive before it finishes (`src/pipelines/mxi/pipeline.py:447`, `:829`). In RAPD 3 the result is sent first and those follow.
+- Run the full DIMPLE fast rather than run less of it. RAPD 2 calls it with its defaults, which are 10 cycles of rigid-body refinement, 4 of jelly-body and 8 of restrained refinement, a search for unmodelled density, and molecular replacement when the first R factor is above 0.4 (`src/plugins/ccp4_common.py:1174-1214`). Those stay (decided 2026-11-30); the means are a fast machine, all its cores, and skipping molecular replacement only where DIMPLE itself decides it is not needed.
 - Prepare DIMPLE's inputs while mxi runs: fetch and check the model, and have the free-R flags ready.
 - Work on fast local disk and copy results out afterwards.
 - Keep the DIMPLE job on a machine that is already free, so it never waits behind another integration.
+- Start DIMPLE the moment mxi's merged file exists; the planner does not wait for anything else.
 
 **What DIMPLE needs.** CCP4 on the worker: RAPD 2's pipeline checks for `dimple`, `pointless`, `refmac5`, `phaser`, `molrep`, `rwcontents`, `cad`, `unique` and `freerflag` (`src/pipelines/dimple/pipeline.py:381`). So a machine that takes DIMPLE jobs is one where the site has installed CCP4. A machine that only takes mxi jobs needs only Python and mxi.
 
-**One gap to close.** DIMPLE reads merged data. RAPD 2's mxi pipeline stops at scaled, unmerged intensities and its merging step is switched off (`src/pipelines/mxi/README.md`). mxi has a `merge` subcommand (R 5.3.7). Whether its output is accepted by DIMPLE as it stands, or needs a CCP4 step in between, is not verified and is checked in M0.
+**One gap to close.** DIMPLE reads merged data. RAPD 2's mxi pipeline stops at scaled, unmerged intensities and its merging step is switched off (`src/pipelines/mxi/README.md`). RAPD 2's disabled route was `dials.merge` (its call is commented out at `src/pipelines/mxi/pipeline.py:453`), so nothing carries over. mxi has a `merge` subcommand (R 5.3.7). Whether its output is accepted by DIMPLE as it stands, or needs a CCP4 step in between, is not verified and is settled first in M0.
 
 ### 3.4 Broadcast (goal 4)
 
@@ -116,13 +124,15 @@ Inference: on these figures mxi alone uses most or all of the 60 seconds for a 3
 
 | Consumer | How it receives events |
 |---|---|
-| The web page | A standing HTTP connection from the browser (Server-Sent Events: D 5.3), filtered to what that person may see |
+| The web page | A standing HTTP connection from the browser (Server-Sent Events: D 5.3). Each event is checked against the person's groups before it is sent |
 | The command line and scripts | The same connection: `rapd3 watch` prints events as they arrive |
 | AI agents | Through the agent package, which reads the same feed |
 | Systems that display results, such as NE-CAT's remote system | Events for what is happening, and the shared record for what is done, which holds enough to show a result without RAPD 3's page (decided 2026-11-29) |
 | RAPD 3's own processes, and other NE-CAT systems such as the collection software | The Redis `events` stream, read through a consumer group with a read-only user. At NE-CAT a *publisher* in the site package reads it and reshapes events for whatever those systems listen on. Which systems, and what they listen on, is open (section 8.2) |
 
 **The shared record (decided 2026-11-29).** Besides its private store, the hub writes each session, dataset, result and its records of projects and samples to a permanent database that other systems may read and only RAPD 3 writes. At NE-CAT that is MongoDB. Every record carries its kind and a version number for its shape, so a consumer can read the shapes it knows and move to a new one when it is ready. Ids are RAPD 3's MongoDB-style object ids, the same in every system that keeps them. The full description is in D 5.3. In phase 1 this covers what phase 1 produces: sessions, datasets, mxi and DIMPLE results, projects and samples.
+
+**Results in users' directories (decided 2026-11-30).** RAPD 2 copies each result's archive files into the user's process directory and adds their checksums to `SHA1SUMS` there (`src/sites/site_adapters/necat_remote.py`). RAPD 3 keeps this at NE-CAT through a *copier* in `rapd3-necat`: a small program that reads the `events` stream and copies each finished result's files, with checksums. It is the only RAPD 3 process with write access to users' file space. It is built in M4.
 
 A pipeline reports progress through the shared runner with one call, so no pipeline knows who is listening. The worker sends those events to the hub through Redis, and the hub records them before passing them on. This replaces RAPD 2's arrangement, in which each compute node pushes its result onto a Redis list that nothing tracks (D 3.3).
 
@@ -150,12 +160,13 @@ A wrapper's tests use output recorded from real runs, so most of them need neith
 
 **What "robust" means here, as things to build and test.**
 
+- What the runner records about a command never includes a secret: settings marked secret are replaced before the command, its environment or its output are stored. RAPD 2 has leaked database passwords into pipeline logs this way.
 - Every outside program runs under a time limit, with its exit status, output and duration recorded. A time-out is a stated failure, not a job that never ends.
 - A failure names the step and the reason in fixed words (for example "indexing: too few spots"), so failures can be counted and a consumer can act on them.
 - Results are read from what the program writes for machines, not from its printed tables. RAPD 2's mxi pipeline reads RMSDs and the resolution limit out of log text (`src/pipelines/mxi/pipeline.py:540-552`, `:616`), which breaks when the wording changes. mxi keeps the same figures in its output file (R 5.3.7).
 - Inputs are checked before a machine is committed: the file is complete and readable, the model exists and is a model.
 - A set of reference datasets with known answers runs in continuous integration for every change. RAPD 2 does this on NE-CAT's own runners through its GitLab project (`docs/ci_runners.md`). RAPD 3 will be on GitHub (section 8), so the tests that need real data and real programs need a machine at NE-CAT registered with GitHub to run them, or an arrangement that mirrors the code to GitLab for those tests. Tests that need neither run on GitHub's own machines.
-- The failure tests of D 6.4 are run on purpose: stop the worker, cut its network, restart the hub mid-job, cancel mid-job.
+- The failure tests of D 6.4 are run on purpose: stop the worker, cut its network, restart the hub mid-job, restart Redis mid-job, cancel mid-job.
 
 **What "fast" means here.** The time of every step is recorded with every result, so the slow step is always known. Only the timed path runs before the result is sent. Thread counts and the GPU setting come from what the worker found on its machine, not from a site file.
 
@@ -180,44 +191,54 @@ Each of these is in the requirements for the first release or for cut-over and i
 
 Each milestone ends in something that can be shown. Weeks are person-weeks and are my inference (section 6).
 
-**M0. Measure (1 to 2 weeks, alongside M1).** On one candidate machine of each kind, with NE-CAT's own NXmx data at three sizes and one dense case: the time of each mxi step with and without the GPU; the time of DIMPLE with its defaults and with reduced settings; whether `mxi merge` output goes straight into DIMPLE. Separately, how long DIMPLE and mxi take in RAPD 2 today, from the production record. *Done when* there is a table of where the 60 seconds goes for each size of dataset, showing how near the aim is and which of the means in section 3.3 are worth building. The machines to measure on are not yet chosen (section 8), so M0 starts on whatever machine is to hand and is repeated when the pool's machines are known.
+**M0. Prove the chain and the inputs (2 to 3 weeks, before or at the start of M1; reordered 2026-11-30).** Four things, none of which needs the hub:
 
-**M1. One machine, one dataset, live (12 to 15 weeks).** The records for a dataset, a job, a result and an event. The shared runner. The `mxi` wrapper and the `mxi-reduce` pipeline. The hub with its store and queue. The message layer with its local back end, so no Redis is needed. A worker on the same machine. The command line. The event feed. A page that lists datasets and shows a reduction as it progresses. *Done when*, on a machine with only Python, `pip install`, one command to start and one command naming an NXmx file show the steps arriving live and then the result with its statistics and its record of what was run.
+- **(a) The chain by script.** A plain script runs mxi, then `mxi merge`, then a full DIMPLE on NE-CAT's own NXmx data at three sizes and one dense case, on candidate machines, with and without the GPU. It settles whether `mxi merge` output goes straight into DIMPLE, and gives the time of each step against the 30-second mxi target and the DIMPLE starting time. RAPD 2's recorded times since 2026-10-31 are the comparison.
+- **(b) The completion signal.** NE-CAT states what marks an NXmx dataset as complete at each beamline, and when each beamline writes NXmx (D 9.1, questions 8 and 9).
+- **(c) A read-only sender prototype.** It follows the beamline's Redis streams under its own consumer group and logs the signals it would send, with RAPD 2 undisturbed. This confirms that a second consumer group sees every entry (D 8.2).
+- **(d) The machines.** At least one GPU machine for mxi and one CCP4 machine for DIMPLE are chosen, so that M3's speed work is done on them.
 
-**M2. People and samples (5 to 8 weeks).** Users, groups, sessions, projects, samples and project files, with create and edit on the page and the command line, history, and access by group. The feed operation and the NE-CAT adapter. A dataset linked to its sample and project. Sign-in through Auth0. *Done when* a project made by hand in RAPD 3 and a project fed from NE-CAT each appear with their samples, a reference model can be attached to either, and a person outside the group cannot see them.
+*Done when* there is a table of where the time goes for each size of dataset on the chosen machines, the merge question has an answer, the completion signal is written down, and the prototype has logged a week of signals that match what was collected.
 
-**M3. The chain (4 to 5 weeks).** The `dimple` wrapper and the `dimple-refine` pipeline. The rule that starts it. The page for its result. The timed path measured end to end. *Done when* announcing a dataset whose project has a model produces an mxi result and then a DIMPLE result with nobody asking, and the time for the chain is reported against the target for each run.
+**M1. One machine, one dataset, live (16 to 21 weeks).** The records for a dataset, a job, a result and an event. The shared runner. The `mxi` wrapper and the `mxi-reduce` pipeline. The hub with its store and queue. The message layer with its local back end, so no Redis is needed. A worker on the same machine. The command line. The event feed. Where a job's large and small outputs go (section 3.2). A page that lists datasets and shows a reduction as it progresses. Running the hub as a service: installation, schema migrations for its store, logs. *Done when*, on a machine with only Python, `pip install rapd3 rapd3-pipelines mxi`, one command to start and one command naming an NXmx file show the steps arriving live and then the result with its statistics and its record of what was run.
 
-**M4. The pool and the shared record (11 to 18 weeks).** Several machines, which brings the Redis back end of the message layer, its access rules per process and TLS. Kinds, labels and what a machine has. Lost jobs and the failure tests. The page that shows every machine and what it is doing. The NE-CAT sender: a separate program in `rapd3-necat` that tells the hub when a dataset is complete. The publisher for NE-CAT's other systems. The shared record in MongoDB, with the published shapes of its records. *Done when* a machine labelled for mxi takes only mxi jobs, stopping a worker mid-job produces a lost job that is run again elsewhere, an outside program receives the events for a run, and an outside program with read-only access can show a finished result from the shared record alone.
+**M2. People and samples (5 to 9 weeks).** Users, groups, sessions, projects, samples and project files, with create and edit on the page and the command line, history, and access by group. The feed operation and the NE-CAT adapter, steps 1 to 4 of `rapd3-people-and-samples.md` section 4.5. A dataset linked to its sample and project. Sign-in through Auth0, behind TLS. *Before it starts:* the Auth0 work it builds on is merged in RAPD 2 (section 9), and it is settled how the adapter reads users, groups, sessions and memberships (section 8.2, item 2), because a person can sign in only once their user record has been fed. *Done when* a project made by hand in RAPD 3 and a project fed from NE-CAT each appear with their samples, a reference model can be attached to either, a person fed from NE-CAT can sign in, and a person outside the group cannot see them.
 
-**M5. On real data beside RAPD 2 (4 to 6 weeks).** RAPD 3 processes NE-CAT's datasets as they are collected, on its own machines, visible to staff only, with RAPD 2 untouched (D 8.2). A report compares each mxi result with RAPD 2's result for the same data, and gives the distribution of chain times. Faults found are fixed. *Done when* every dataset collected during one week of beamtime has an RAPD 3 result, with DIMPLE where the project has a model, and the times are known at the median and at the slowest tenth.
+**M3. The chain (4 to 6 weeks).** The `dimple` wrapper and the `dimple-refine` pipeline. The rule that starts it. A DIMPLE worker fetching its inputs from the hub (section 3.2). The page for its result. The timed path measured end to end on the machines chosen in M0. *Done when* `rapd3 process` naming an NXmx file and a sample in a project that has a model produces an mxi result and then a DIMPLE result with nobody asking, and both times are reported against their targets for each run.
 
-M2 and M4 depend on M1 and not on each other, so a second person could take one of them. M3 needs M2, because DIMPLE's model comes from the project; until then the model can be named on the command line.
+**M4. The pool, NE-CAT's systems and the shared record (13 to 21 weeks).** Several machines, which brings the Redis back end of the message layer, a Redis user for each process with access rules, and TLS. Kinds, labels and what a machine has. Lost jobs and the failure tests. The page that shows every machine and what it is doing. The NE-CAT sender, grown from M0's prototype, including NE-CAT's rule for finding a session from a directory. The publisher for NE-CAT's other systems, including RAPD 2's pub/sub channels where their listeners still need them. The copier to users' directories. The shared record in MongoDB, with the published shapes of its records, users, groups and memberships included. Steps 5 and 6 of `rapd3-people-and-samples.md` section 4.5. Running all of it at NE-CAT: credentials for every process, supervision, monitoring, Redis persistence, and backups of the shared record with a tested restore. *Done when* a machine labelled for mxi takes only mxi jobs; stopping a worker mid-job produces a lost job that is run again elsewhere; a run from the beamline lands on the right session, sample and project; an outside program receives the events for a run; a finished result's files appear in the user's directory with checksums; an outside program with read-only access can show a finished result from the shared record alone; and the hub's store, deleted, is rebuilt from the shared record.
+
+**M5. On real data beside RAPD 2 (7 to 9 weeks).** RAPD 3 processes NE-CAT's datasets as they are collected, on its own machines, visible to staff only, with RAPD 2 untouched (D 8.2). A report compares each mxi result with RAPD 2's result for the same data, and gives the distribution of both times. Faults found are fixed. A runbook for NE-CAT's staff. *Before it starts:* M2, M3 and M4 are done, and the beamlines write NXmx that both RAPD 2 and RAPD 3 can read. *Done when* every dataset collected during one week of beamtime has a job in a final condition, with counts by outcome; at least 20 of those datasets belong to projects with a model and have a DIMPLE result; and both times are known at the median and at the slowest tenth.
+
+M2 and M4 depend on M1 and not on each other, so a second person could take one of them. M3 needs M2, because DIMPLE's model comes from the project; until then the model can be named on the command line. M5 needs everything before it.
 
 ---
 
 ## 6. Effort
 
-**This is my inference.** It uses the same basis as D 8.3: the size of the RAPD 2 code each part starts from, and that note's figures for the platform parts, reduced to what phase 1 needs.
+**This is my inference.** It uses the same basis as D 8.3: the size of the RAPD 2 code each part starts from, and that note's figures for the platform parts, reduced to what phase 1 needs. *Revised 2026-11-30* after a review found that the milestone figures were the table re-sliced without a mapping, and that several rows were lighter than D 8.3's. The table now shows where each row's weeks fall.
 
-| Work | Person-weeks |
-|---|---:|
-| Measurement (M0) | 1–2 |
-| Records and their interface: dataset, job, result, event | 2–3 |
-| Hub: store, queue, leases, events, message layer (local and Redis back ends), HTTP interface | 5–7 |
-| Worker and shared runner, with the failure tests | 4–5 |
-| Command line, one-command start, NXmx header reading | 2–3 |
-| `mxi` wrapper and `mxi-reduce` pipeline | 2–3 |
-| `dimple` wrapper and `dimple-refine` pipeline, and the rule that starts it | 2–3 |
-| People and samples: records, create and edit, history, access, sign-in, feed and adapter | 4–6 |
-| Broadcast: feed, publisher | 1–2 |
-| Shared record: MongoDB writer, versioned shapes, published schemas, retry queue | 3–4 |
-| Web page for phase 1 | 5–7 |
-| NE-CAT sender | 2–3 |
-| Running beside RAPD 2, comparison, speed work, fixes | 4–6 |
-| **Total** | **37–54** |
+| Work | M0 | M1 | M2 | M3 | M4 | M5 | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Proving the chain, completion signal, sender prototype, choice of machines | 2–3 | | | | | | 2–3 |
+| Records and their interface: dataset, job, result, event | | 2–3 | | | | | 2–3 |
+| Hub: store, queue, events, HTTP interface, local message back end; then leases at pool scale and the Redis back end | | 3–4 | | | 2–3 | | 5–7 |
+| Worker and shared runner; then the failure tests | | 3 | | | 1–2 | | 4–5 |
+| Command line, one-command start, NXmx header reading | | 2–3 | | | | | 2–3 |
+| `mxi` wrapper and `mxi-reduce` pipeline | | 2–3 | | | | | 2–3 |
+| Files between jobs: where outputs go, fetching inputs | | 1 | | 0–1 | | | 1–2 |
+| `dimple` wrapper and `dimple-refine` pipeline, the rule that starts it, its result page | | | | 3–4 | | | 3–4 |
+| People and samples: records, create and edit, history, access, sign-in, feed and adapter | | | 4–6 | | | | 4–6 |
+| Publisher, including RAPD 2's pub/sub channels | | | | | 1–2 | | 1–2 |
+| Copier to users' directories | | | | | 1–2 | | 1–2 |
+| Shared record: MongoDB writer, versioned shapes, published schemas, retry queue, users and memberships | | | | | 3–5 | | 3–5 |
+| Web page for phase 1 | | 2–3 | 1–2 | 1 | 1 | | 5–7 |
+| NE-CAT sender, from the prototype | | | | | 3–4 | | 3–4 |
+| Deploying and running at NE-CAT: services, migrations, logs, TLS, credentials, supervision, monitoring, backups, runbook | | 1 | 0–1 | | 1–2 | 1 | 3–5 |
+| Running beside RAPD 2, comparison, speed work, fixes | | | | | | 6–8 | 6–8 |
+| **Total** | **2–3** | **16–21** | **5–9** | **4–6** | **13–21** | **7–9** | **47–69** |
 
-That is about 9 to 13 person-months. The milestone figures in section 5 are the same weeks divided by milestone, and add up to the same range; M1 is the largest because the hub, the worker, the runner and the first wrapper and pipeline all have to exist before anything can be shown. The rows most likely to be wrong are the web page, which is the least defined, and the last row, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
+That is about 11 to 16 person-months. Against the version of 2026-11-28 (37 to 54 weeks), the new rows are deploying and running (3 to 5), files between jobs (1 to 2) and the copier (1 to 2); M0 grew by a week; and the DIMPLE row, the sender and running beside RAPD 2 were raised to D 8.3's figures. The rows most likely to be wrong are the web page, which is the least defined, and running beside RAPD 2, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
 
 ---
 
@@ -239,7 +260,7 @@ Outlines only. Each needs its own plan when it is next.
 
 ### 8.1 Decided
 
-1. **What "under 60 seconds" covers.** The whole chain, from a completed dataset being announced to the DIMPLE result. It is an aim to work toward, not a condition for finishing the phase.
+1. **The speed targets (revised 2026-11-30).** The mxi result within 30 seconds of a completed dataset being announced, then a full DIMPLE run as fast as possible, with DIMPLE's normal refinement. Both are aims, not conditions for finishing the phase (section 3.3). This replaces "under 60 seconds for the whole chain".
 2. **Sign-in.** RAPD 3 stores no passwords in phase 1: Auth0 at NE-CAT, one local user on a personal system. It is built so another site can use a different way of signing in (section 3.1).
 3. **When the feed and a local edit disagree.** The feed keeps the fields it sends up to date; RAPD 3 edits the rest; records made in RAPD 3 are never touched by a feed.
 4. **Where the code lives.** One public repository on GitHub, `APS-24ID/rapd3` (created 2026-11-28), holding the code, the UI and the documentation, published as several pip packages (D 5.0). The NE-CAT site package (`rapd3-necat`) lives in a private repository of its own, because it holds NE-CAT's configuration and other sites never install it. Tools from outside are found through Python entry points, so they can live in any repository. The three planning documents move into `docs/research/` in `APS-24ID/rapd3`.
@@ -248,26 +269,39 @@ Outlines only. Each needs its own plan when it is next.
 
 6. **Redis for messages between RAPD 3's processes (2026-11-30; replaces "no Redis in the core" of 2026-11-29).** Signals, jobs, claims, heartbeats, progress, results and events travel on Redis streams with consumer groups; the hub's store stays the record of every job. People reach the hub over HTTP. Reasons: NE-CAT already runs Redis; one messaging system everywhere; a single laptop must not need Redis, so one machine uses a local back end on SQLite with the same message operations, and a pool of machines uses Redis (`docs/adr/0003-redis-for-messages-between-rapd3-processes.md`).
 
+7. **Deploying and running at NE-CAT is planned work (2026-11-30).** About 3 to 5 person-weeks, spread across M1 to M5 so that each milestone ends with what it built running at NE-CAT (sections 5 and 6).
+
+8. **Users, groups and memberships are in the shared record (2026-11-30).** The shared record is then the one thing to back up, and the hub's store can be rebuilt from it. Outside readers do not see users and memberships unless a site grants it (ADR 0001 as amended; `rapd3-people-and-samples.md` section 4.4).
+
+9. **Results are copied into users' directories at NE-CAT (2026-11-30).** By a copier in `rapd3-necat` that follows the event stream, built in M4 (section 3.4).
+
+10. **M0 proves the chain before the hub is built (2026-11-30).** A scripted chain, the completion signal, a read-only sender prototype, and the choice of a GPU and a CCP4 machine (section 5).
+
+11. **Files between jobs (2026-11-30).** Small outputs are uploaded to the hub and large ones stay in the job's work directory on a named storage location; a worker fetches its inputs from the hub (section 3.2). This closes a gap the review found; it is my recommendation, worked in as part of folding the review.
+
 ### 8.2 Still open
 
 Each has a recommendation. M1 can start without any of them; the milestone that needs each answer is named.
 
-1. **Machines for the measurements.** Undetermined for now. M0 starts on whatever machine is to hand. *Needed to finish M0, and before M4.*
-2. **How the NE-CAT adapter reads the remote system.** Through the Authenticator's HTTP interface, or from the `remote` database directly. Recommendation: the HTTP interface, so RAPD 3 depends on no database of another system. I have not checked that it offers everything needed. *Needed for M2.*
+1. **Machines for mxi and DIMPLE.** At least one GPU machine and one CCP4 machine. *Needed to finish M0, and before M3.*
+2. **How the NE-CAT adapter reads the remote system,** for users, groups, sessions and memberships as well as projects and samples. Through the Authenticator's HTTP interface, or from the `remote` database directly. Recommendation: the HTTP interface, so RAPD 3 depends on no database of another system. I have checked only that it has controllers for samples and projects; RAPD 2 reads users from the `remote` database, and whether either way can ask for "changed since" is unchecked. *Needed before M2 starts.*
 3. **Who must receive the broadcast in phase 1, and how they listen.** The web page, command line and agents are covered, and remote is one of the outside systems that display results (section 8.1). Which other NE-CAT systems, and whether each reads the shared record, RAPD 3's Redis `events` stream directly, or what the site package's publisher writes for it, such as RAPD 2's pub/sub channels (section 8.1). *Needed for M4.*
 4. **Where snapshots fall.** They are RAPD 2's most used function and no phase names them. Recommendation: straight after phase 1, before the second goal, because RAPD 2 cannot be retired without them. *Needed before phase 2 is planned.*
 5. **What the storage in the second goal is.** What it is, how data reaches it, and whether machines beside it can reach the hub and its Redis. *Needed only to confirm that section 3.2 leaves the door open.*
 6. **Records in phase 1.** I have proposed users, groups, sessions, projects, samples and project files, and left out dewars, pucks and shipping (section 3.1). *Needed for M2.*
 7. **Where the tests that need real data run,** now that the code will be on GitHub and NE-CAT's runners are attached to GitLab (section 3.5). *Needed during M1.*
+8. **When each beamline writes NXmx, and what marks a dataset complete** (D 9.1, questions 8 and 9). Both systems must read the same files for M5's comparison. *Asked in M0; needed for M4 and before M5.*
 
 ---
 
 ## 9. Risks
 
-- **The 60-second chain may not be reachable on real hardware.** mxi's own figures leave little or nothing for DIMPLE. The maintainer has set it as an aim, so this is a risk to how fast the answer is and not to finishing the phase. M0 shows early how far off it is.
+- **The 30-second mxi result may not be reachable on real hardware.** mxi's integration step alone is about 27 seconds on a server with a GPU. The maintainer has set it as an aim, so this is a risk to how fast the answer is and not to finishing the phase. M0 shows early how far off it is, on the machines chosen for it.
+- **The sign-in work is not merged.** ADR 0006 and the sign-in code that D 5.3 moves into the hub (`src/agent/ops/sign_in.py`) are on RAPD 2's branches `328-auth0` and `330-agent-auth0`, not on `main`. M2 waits for them or carries them itself.
+- **NXmx at the beamlines.** M0 needs NE-CAT's own NXmx data and M5 needs both systems reading the same files. When each beamline changes over is not RAPD 3's to decide (section 8.2, item 8).
 - **No NE-CAT project holds a model today.** In a copy of the Authenticator's records from 2026-11-11, none of 721 projects has a PDB code, sequence or cell (`rapd3-people-and-samples.md`, section 2.8). The DIMPLE chain needs one, so in phase 1 the model is a project file attached in RAPD 3 or is named with the job, and M5's DIMPLE results depend on staff or users attaching models.
 - **mxi is new.** Its repository dates from 2 October 2026 and RAPD 2 has 19 production results from it (R 5.3.7). Phase 1 has no second integration pipeline to fall back on, because that is the second goal. Running beside RAPD 2 (M5) is the protection: RAPD 2's own result for the same data is the check on every mxi result.
 - **Two systems holding the same people and samples.** Giving RAPD 3 its own records means they can disagree with NE-CAT's. The rule decided in section 8.1 and the recorded history are what contain this.
-- **DIMPLE's inputs.** The step from mxi's output to what DIMPLE reads is unverified (section 3.3).
-- **Work that belongs to others.** The beamlines' move to NXmx, and whatever the collection software and the Authenticator must do to announce datasets and receive events.
+- **DIMPLE's inputs.** The step from mxi's output to what DIMPLE reads is unverified (section 3.3). M0 settles it first.
+- **Work that belongs to others.** Whatever the collection software and the Authenticator must do to announce datasets and receive events.
 - **Phase 1 does not let RAPD 2 be switched off.** Both systems run until snapshots and the rest of section 4 exist.

@@ -23,6 +23,7 @@ At NE-CAT the shared record is a new MongoDB database, not RAPD 2's. RAPD 2's re
 
 - Each shared record has one writer. A reader that needs something changed asks RAPD 3 through its interface and never edits a record.
 - The shared record is the copy that is backed up and kept for good. The working store can drop finished work once it has been written out.
+- _Amended 2026-11-30:_ users, groups and memberships are written to the shared record too, so that it is the only thing to back up and the working store can be rebuilt from it. Outside readers' role leaves out the users and memberships collections unless a site grants them.
 - Writes to the shared record are queued in the working store and retried. An outage of the shared database delays the record but does not stop processing.
 - Changing a record's shape now has a cost: a new version, its published definition, and a period of writing both versions. That cost is the price of readers not breaking.
 - Copying RAPD 2's results into the new database is one more step before RAPD 2 is retired. Until it is done, RAPD 2's old results are read from RAPD 2's own database.
