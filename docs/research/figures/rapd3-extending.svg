@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="1223" viewBox="0 0 680 1223" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif">
+<title>Extending RAPD3: where things plug in, xia2.multiplex, and later workflows</title>
+<rect width="680" height="1223" fill="#FFFFFF"/>
+<defs>
+<marker id="a-job" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="a-add" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="a-prop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#BA7517" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<text x="20" y="26" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">1. Where RAPD3 is extended</text>
+<text x="20" y="52" dominant-baseline="central" font-size="12" fill="#5F5E5A">Fixed: a change needs a core release</text>
+<text x="260" y="52" dominant-baseline="central" font-size="12" fill="#5F5E5A">Added as a folder or package, no core release</text>
+<rect x="20" y="64" width="220" height="252" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+<text x="34" y="86" dominant-baseline="central" font-size="14" fill="#3C3489" font-weight="500">Core package</text>
+<text x="34" y="112" dominant-baseline="central" font-size="12" fill="#534AB7">Contract: six questions,</text>
+<text x="34" y="134" dominant-baseline="central" font-size="12" fill="#534AB7">  one summary shape each:</text>
+<text x="34" y="156" dominant-baseline="central" font-size="12" fill="#534AB7">  characterise, reduce, assess,</text>
+<text x="34" y="178" dominant-baseline="central" font-size="12" fill="#534AB7">  combine, solve, fit-ligand</text>
+<text x="34" y="200" dominant-baseline="central" font-size="12" fill="#534AB7">A record version on every kind</text>
+<text x="34" y="222" dominant-baseline="central" font-size="12" fill="#534AB7">Hub: store, planner, queue</text>
+<text x="34" y="244" dominant-baseline="central" font-size="12" fill="#534AB7">Worker and the shared runner</text>
+<text x="34" y="266" dominant-baseline="central" font-size="12" fill="#534AB7">Web page: one view per question,</text>
+<text x="34" y="288" dominant-baseline="central" font-size="12" fill="#534AB7">  plus generic display blocks</text>
+<line x1="240" y1="86" x2="260" y2="86" stroke="#B4B2A9" stroke-width="1"/>
+<rect x="260" y="64" width="400" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="272" y="77.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500">Wrapper</text>
+<text x="272" y="95.0" dominant-baseline="central" font-size="12" fill="#0F6E56">one per program; the only code that starts a program</text>
+<line x1="240" y1="138" x2="260" y2="138" stroke="#B4B2A9" stroke-width="1"/>
+<rect x="260" y="116" width="400" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="272" y="129.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500">Pipeline</text>
+<text x="272" y="147.0" dominant-baseline="central" font-size="12" fill="#0F6E56">answers one of the six questions; found by entry point</text>
+<line x1="240" y1="190" x2="260" y2="190" stroke="#B4B2A9" stroke-width="1"/>
+<rect x="260" y="168" width="400" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="272" y="181.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500">Planner rule</text>
+<text x="272" y="199.0" dominant-baseline="central" font-size="12" fill="#0F6E56">when a job succeeds and a condition holds, add a job</text>
+<line x1="240" y1="242" x2="260" y2="242" stroke="#B4B2A9" stroke-width="1"/>
+<rect x="260" y="220" width="400" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="272" y="233.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500">Programs on a worker</text>
+<text x="272" y="251.0" dominant-baseline="central" font-size="12" fill="#0F6E56">the worker reports what it found; jobs go where it can run</text>
+<line x1="240" y1="294" x2="260" y2="294" stroke="#B4B2A9" stroke-width="1"/>
+<rect x="260" y="272" width="400" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="272" y="285.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500">Site package</text>
+<text x="272" y="303.0" dominant-baseline="central" font-size="12" fill="#0F6E56">sender, records feed, publisher, copier (rapd3-necat)</text>
+<text x="20" y="350" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">2. Worked example: xia2.multiplex on a dataset group</text>
+<text x="20" y="372" dominant-baseline="central" font-size="12" fill="#5F5E5A">Arrows are planner rules. Nothing in the core changes: combine's summary already holds clusters.</text>
+<rect x="20" y="430" width="120" height="50" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+<text x="80.0" y="446.0" dominant-baseline="central" font-size="14" fill="#444441" font-weight="500" text-anchor="middle">Run complete</text>
+<text x="80.0" y="464.0" dominant-baseline="central" font-size="12" fill="#5F5E5A" text-anchor="middle">in a named group</text>
+<rect x="165" y="390" width="150" height="50" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+<text x="240.0" y="406.0" dominant-baseline="central" font-size="14" fill="#3C3489" font-weight="500" text-anchor="middle">reduce: mxi</text>
+<text x="240.0" y="424.0" dominant-baseline="central" font-size="12" fill="#534AB7" text-anchor="middle">standard, on GPU</text>
+<rect x="165" y="470" width="150" height="50" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="240.0" y="486.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500" text-anchor="middle">reduce: xia2</text>
+<text x="240.0" y="504.0" dominant-baseline="central" font-size="12" fill="#0F6E56" text-anchor="middle">DIALS on the worker</text>
+<rect x="345" y="390" width="160" height="50" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+<text x="425.0" y="406.0" dominant-baseline="central" font-size="14" fill="#3C3489" font-weight="500" text-anchor="middle">combine-mxi</text>
+<text x="425.0" y="424.0" dominant-baseline="central" font-size="12" fill="#534AB7" text-anchor="middle">running summary</text>
+<rect x="345" y="470" width="160" height="50" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="425.0" y="486.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500" text-anchor="middle">combine-multiplex</text>
+<text x="425.0" y="504.0" dominant-baseline="central" font-size="12" fill="#0F6E56" text-anchor="middle">xia2.multiplex</text>
+<rect x="530" y="390" width="130" height="50" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+<text x="595.0" y="406.0" dominant-baseline="central" font-size="14" fill="#3C3489" font-weight="500" text-anchor="middle">Broadcast</text>
+<text x="595.0" y="424.0" dominant-baseline="central" font-size="12" fill="#534AB7" text-anchor="middle">events, web page</text>
+<rect x="530" y="470" width="130" height="50" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+<text x="595.0" y="486.0" dominant-baseline="central" font-size="14" fill="#444441" font-weight="500" text-anchor="middle">Pick a cluster</text>
+<text x="595.0" y="504.0" dominant-baseline="central" font-size="12" fill="#5F5E5A" text-anchor="middle">person or rule</text>
+<rect x="530" y="552" width="130" height="50" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+<text x="595.0" y="568.0" dominant-baseline="central" font-size="14" fill="#3C3489" font-weight="500" text-anchor="middle">solve, fit-ligand</text>
+<text x="595.0" y="586.0" dominant-baseline="central" font-size="12" fill="#534AB7" text-anchor="middle">on that merge</text>
+<path d="M140 445 H152 V415 H163" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#a-job)"/>
+<path d="M140 465 H152 V495 H163" fill="none" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#a-add)"/>
+<path d="M315 415 H343" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#a-job)"/>
+<path d="M315 495 H343" fill="none" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#a-add)"/>
+<path d="M505 415 H528" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#a-job)"/>
+<path d="M505 495 H528" fill="none" stroke="#0F6E56" stroke-width="1.5" marker-end="url(#a-add)"/>
+<path d="M595 520 V550" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#a-job)"/>
+<path d="M240 440 V455 H425 V468" fill="none" stroke="#BA7517" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a-prop)"/>
+<text x="432" y="455" dominant-baseline="central" font-size="11" fill="#854F0B">or mxi's output, converted (P3)</text>
+<path d="M425 520 V550" fill="none" stroke="#888780" stroke-width="1" stroke-dasharray="2 3"/>
+<rect x="20" y="552" width="485" height="100" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+<text x="32" y="570" dominant-baseline="central" font-size="13" fill="#444441" font-weight="500">What xia2.multiplex does with the members</text>
+<text x="32" y="590" dominant-baseline="central" font-size="12" fill="#5F5E5A">Filters unit cells against the median; cosym settles symmetry and the</text>
+<text x="32" y="606" dominant-baseline="central" font-size="12" fill="#5F5E5A">indexing ambiguity; optional ΔCC½ rejection of datasets or image groups;</text>
+<text x="32" y="622" dominant-baseline="central" font-size="12" fill="#5F5E5A">clusters by cell and by intensity, gated on completeness and multiplicity;</text>
+<text x="32" y="638" dominant-baseline="central" font-size="12" fill="#5F5E5A">writes a merged MTZ per cluster, an HTML report and a JSON file.</text>
+<text x="20" y="672" dominant-baseline="central" font-size="12" fill="#2C2C2A">Added: wrappers for xia2 (DIALS) and xia2.multiplex; the reduce-xia2 and combine-multiplex</text>
+<text x="20" y="690" dominant-baseline="central" font-size="12" fill="#2C2C2A">pipelines; two planner rules. The dendrogram and per-cluster table travel as display blocks.</text>
+<text x="20" y="724" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">3. Later workflows: what each one adds</text>
+<text x="320" y="746" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">New</text>
+<text x="320" y="761" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">wrapper</text>
+<text x="392" y="746" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">New</text>
+<text x="392" y="761" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">pipeline</text>
+<text x="464" y="746" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">Planner</text>
+<text x="464" y="761" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">rule</text>
+<text x="540" y="746" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">Programs</text>
+<text x="540" y="761" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">on a worker</text>
+<text x="618" y="746" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">Core</text>
+<text x="618" y="761" dominant-baseline="central" font-size="12" fill="#2C2C2A" font-weight="500" text-anchor="middle">release</text>
+<rect x="16" y="772" width="648" height="28" fill="#F7F6F2"/>
+<text x="24" y="786" dominant-baseline="central" font-size="12" fill="#2C2C2A">xia2.multiplex group merge</text>
+<circle cx="320" cy="786" r="5.5" fill="#0F6E56"/>
+<circle cx="392" cy="786" r="5.5" fill="#0F6E56"/>
+<circle cx="464" cy="786" r="5" fill="#FFFFFF" stroke="#BA7517" stroke-width="1.5"/>
+<path d="M464 781 A5 5 0 0 0 464 791 Z" fill="#BA7517"/>
+<circle cx="540" cy="786" r="5.5" fill="#0F6E56"/>
+<line x1="613" y1="786" x2="623" y2="786" stroke="#B4B2A9" stroke-width="1.5"/>
+<text x="24" y="814" dominant-baseline="central" font-size="12" fill="#2C2C2A">Extra reductions: xia2, autoPROC, fast_dp</text>
+<circle cx="320" cy="814" r="5.5" fill="#0F6E56"/>
+<circle cx="392" cy="814" r="5.5" fill="#0F6E56"/>
+<circle cx="464" cy="814" r="5.5" fill="#0F6E56"/>
+<circle cx="540" cy="814" r="5.5" fill="#0F6E56"/>
+<line x1="613" y1="814" x2="623" y2="814" stroke="#B4B2A9" stroke-width="1.5"/>
+<rect x="16" y="828" width="648" height="28" fill="#F7F6F2"/>
+<text x="24" y="842" dominant-baseline="central" font-size="12" fill="#2C2C2A">Best-dataset selection</text>
+<line x1="315" y1="842" x2="325" y2="842" stroke="#B4B2A9" stroke-width="1.5"/>
+<circle cx="392" cy="842" r="5.5" fill="#0F6E56"/>
+<circle cx="464" cy="842" r="5.5" fill="#0F6E56"/>
+<line x1="535" y1="842" x2="545" y2="842" stroke="#B4B2A9" stroke-width="1.5"/>
+<line x1="613" y1="842" x2="623" y2="842" stroke="#B4B2A9" stroke-width="1.5"/>
+<text x="24" y="870" dominant-baseline="central" font-size="12" fill="#2C2C2A">Molecular replacement (Phaser)</text>
+<circle cx="320" cy="870" r="5.5" fill="#0F6E56"/>
+<circle cx="392" cy="870" r="5.5" fill="#0F6E56"/>
+<circle cx="464" cy="870" r="5" fill="#FFFFFF" stroke="#BA7517" stroke-width="1.5"/>
+<path d="M464 865 A5 5 0 0 0 464 875 Z" fill="#BA7517"/>
+<circle cx="540" cy="870" r="5.5" fill="#0F6E56"/>
+<line x1="613" y1="870" x2="623" y2="870" stroke="#B4B2A9" stroke-width="1.5"/>
+<rect x="16" y="884" width="648" height="28" fill="#F7F6F2"/>
+<text x="24" y="898" dominant-baseline="central" font-size="12" fill="#2C2C2A">Fragment screen, each dataset</text>
+<line x1="315" y1="898" x2="325" y2="898" stroke="#B4B2A9" stroke-width="1.5"/>
+<line x1="387" y1="898" x2="397" y2="898" stroke="#B4B2A9" stroke-width="1.5"/>
+<circle cx="464" cy="898" r="5.5" fill="#0F6E56"/>
+<line x1="535" y1="898" x2="545" y2="898" stroke="#B4B2A9" stroke-width="1.5"/>
+<line x1="613" y1="898" x2="623" y2="898" stroke="#B4B2A9" stroke-width="1.5"/>
+<text x="24" y="926" dominant-baseline="central" font-size="12" fill="#2C2C2A">Fragment campaign ranking</text>
+<circle cx="320" cy="926" r="5.5" fill="#0F6E56"/>
+<circle cx="392" cy="926" r="5.5" fill="#0F6E56"/>
+<circle cx="464" cy="926" r="5" fill="#FFFFFF" stroke="#BA7517" stroke-width="1.5"/>
+<path d="M464 921 A5 5 0 0 0 464 931 Z" fill="#BA7517"/>
+<circle cx="540" cy="926" r="5.5" fill="#0F6E56"/>
+<circle cx="618" cy="926" r="5.5" fill="#D85A30"/>
+<rect x="16" y="940" width="648" height="28" fill="#F7F6F2"/>
+<text x="24" y="954" dominant-baseline="central" font-size="12" fill="#2C2C2A">Experimental phasing, if ever</text>
+<circle cx="320" cy="954" r="5.5" fill="#0F6E56"/>
+<circle cx="392" cy="954" r="5.5" fill="#0F6E56"/>
+<circle cx="464" cy="954" r="5.5" fill="#0F6E56"/>
+<circle cx="540" cy="954" r="5.5" fill="#0F6E56"/>
+<circle cx="618" cy="954" r="5.5" fill="#D85A30"/>
+<text x="24" y="982" dominant-baseline="central" font-size="12" fill="#2C2C2A">Processing during collection</text>
+<line x1="315" y1="982" x2="325" y2="982" stroke="#B4B2A9" stroke-width="1.5"/>
+<circle cx="392" cy="982" r="5.5" fill="#0F6E56"/>
+<circle cx="464" cy="982" r="5.5" fill="#0F6E56"/>
+<line x1="535" y1="982" x2="545" y2="982" stroke="#B4B2A9" stroke-width="1.5"/>
+<circle cx="618" cy="982" r="5.5" fill="#D85A30"/>
+<circle cx="26" cy="1020" r="5.5" fill="#0F6E56"/>
+<text x="37" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">needed</text>
+<circle cx="104" cy="1020" r="5" fill="#FFFFFF" stroke="#BA7517" stroke-width="1.5"/><path d="M104 1015 A5 5 0 0 0 104 1025 Z" fill="#BA7517"/>
+<text x="115" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">needed, where the design is thin (P1, P2)</text>
+<line x1="366" y1="1020" x2="376" y2="1020" stroke="#B4B2A9" stroke-width="1.5"/>
+<text x="384" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">not needed</text>
+<circle cx="474" cy="1020" r="5.5" fill="#D85A30"/>
+<text x="485" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">a new question: core release</text>
+<text x="20" y="1054" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">4. Proposed decisions that make extending cheaper</text>
+<rect x="20" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
+<text x="32" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P1  Planner rules as Python plugins</text>
+<text x="32" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">found like pipelines; can wait for a group, retry</text>
+<rect x="345" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
+<text x="357" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P2  Coalesce group jobs</text>
+<text x="357" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">one queued combine per group and pipeline</text>
+<rect x="20" y="1132" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
+<text x="32" y="1149.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P3  One unmerged hand-over format</text>
+<text x="32" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">with converters, so multiplex takes mxi members</text>
+<rect x="345" y="1132" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
+<text x="357" y="1149.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P4  Questions as contract versions</text>
+<text x="357" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">a new question = a contract version + a view</text>
+<rect x="20" y="1198" width="14" height="14" rx="3" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
+<text x="42" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Core and phase 1</text>
+<rect x="170" y="1198" width="14" height="14" rx="3" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
+<text x="192" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Added, no core release</text>
+<rect x="350" y="1198" width="14" height="14" rx="3" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75"/>
+<text x="372" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Proposed decision</text>
+<rect x="500" y="1198" width="14" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+<text x="522" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Input, person, note</text>
+</svg>

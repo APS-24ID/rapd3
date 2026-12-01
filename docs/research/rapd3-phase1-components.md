@@ -145,3 +145,26 @@ Where the design is thin:
 2. **The six questions are a deliberate narrow point.** Consumers read only the common summary, which is what keeps the web page free of per-pipeline code. A result that fits none of the six, such as a substructure search or a ranking of a fragment campaign, needs a contract change and a core release.
 3. **One job per machine** bounds fan-out. A screening campaign's many DIMPLE runs go only as fast as there are machines taking `fit-ligand`.
 4. **Display.** A new pipeline gets a page from generic display blocks. Anything richer is web-page work.
+
+### 5.1 Extending RAPD3, with xia2.multiplex as the worked example
+
+![Where RAPD3 is extended, xia2.multiplex on a dataset group, what later workflows add, and four proposed decisions](figures/rapd3-extending.png)
+
+The figure is drawn by `figures/make_extending_figure.py`.
+
+**xia2.multiplex needs no core change.** The `combine` question's summary already holds the members used, each one's standing, merged statistics and clusters (D 5.1), which is what xia2.multiplex reports. What is added:
+
+- two wrappers, for xia2 with DIALS and for xia2.multiplex;
+- two pipelines: `reduce-xia2`, which answers `reduce`, and `combine-multiplex`, which answers `combine`;
+- two planner rules: a run in a group also gets a `reduce-xia2` job, and each member's success starts a `combine-multiplex` job.
+
+xia2.multiplex reads DIALS integrated files, or XDS `INTEGRATE.HKL` after conversion, and needs no reference model (R 7.2). It filters unit cells against the median, settles symmetry and the indexing ambiguity with cosym, can reject datasets or image groups by ΔCC½, clusters by cell and by intensity with completeness and multiplicity gates, and writes a merged MTZ per cluster with an HTML report and a JSON file (R 7.2). The dendrogram and the per-cluster table travel as display blocks; choosing a cluster is a person's call or a rule's, and the chosen merge goes on to `solve` or `fit-ligand`. `combine-mxi` stays the fast answer that updates as members arrive. At Diamond, xia2 then xia2.multiplex took a median of 222.5 s from the end of a collection (R 5.3.6), so with one job per machine the multiplex jobs for a busy group would queue behind each other.
+
+**The later workflows.** Section 3 of the figure marks what each one needs. Five fit without a core release. Three need a new question, and so a contract change: ranking a fragment campaign, experimental phasing if it is ever wanted (R 11.1, decision 13), and processing during collection, which needs a new kind of signal as well (R 11.1, decision 12). Marking processing during collection as a core change is my inference.
+
+**Proposed decisions (not yet taken).** Each answers one of the thin points above.
+
+- **P1. Planner rules as small Python plugins, found like pipelines.** Rules kept as data cannot wait for a group's members, retry with other settings, or act on a whole campaign. Plugins can. This is the half-filled mark on multiplex, molecular replacement and campaign ranking.
+- **P2. Coalesce group jobs.** At most one queued `combine` job per group and pipeline; a member arriving while one waits joins it instead of adding another. Without this, a slow combine pipeline such as xia2.multiplex runs once for every member.
+- **P3. One hand-over format for unmerged intensities, with converters.** Members are handed to `combine` in one format, and a converter turns mxi's output into what xia2.multiplex reads (R 5.3.7, consequence 3). Multiplex could then run on the standard reductions without a second `reduce-xia2` job for every run. Whether the merge is as good from mxi's integration as from DIALS's is untested.
+- **P4. Questions as versioned entries in the contract.** A new question then costs a contract version, its summary definition and its own view. Until it has a view, its results show through the generic display blocks, and the hub treats its summary as opaque data checked against the published definition.
