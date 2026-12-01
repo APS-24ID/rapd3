@@ -163,8 +163,8 @@
 <text x="32" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P1  Planner rules as Python plugins</text>
 <text x="32" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">decided, ADR 0004; can wait for a group, retry</text>
 <rect x="345" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
-<text x="357" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P2  Coalesce group jobs</text>
-<text x="357" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">one queued combine per group and pipeline</text>
+<text x="357" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P2  Limit group combines by free machines</text>
+<text x="357" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">one waits and takes new arrivals; several can run</text>
 <rect x="20" y="1132" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
 <text x="32" y="1149.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P3  One unmerged hand-over format</text>
 <text x="32" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">with converters, so multiplex takes mxi members</text>

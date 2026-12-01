@@ -153,7 +153,7 @@ text(485, ly, 'a new question: core release')
 # 4. Proposed decisions
 heading(1054, '4. Decisions that make extending cheaper: P1 decided, P2 to P4 proposed')
 props = [('P1  Planner rules as Python plugins', 'decided, ADR 0004; can wait for a group, retry'),
-         ('P2  Coalesce group jobs', 'one queued combine per group and pipeline'),
+         ('P2  Limit group combines by free machines', 'one waits and takes new arrivals; several can run'),
          ('P3  One unmerged hand-over format', 'with converters, so multiplex takes mxi members'),
          ('P4  Questions as contract versions', 'a new question = a contract version + a view')]
 for i, (t, s) in enumerate(props):
