@@ -26,7 +26,7 @@ Statements about RAPD 2 and other projects carry a source. Everything about what
 
 **What phase 1 is not.** It does not replace RAPD 2 at NE-CAT. Snapshots with indexing and strategy, which are about 54,000 of RAPD 2's 75,000 results a year (R 6.2), are not among the phase 1 goals, so RAPD 2 keeps running throughout. Section 8.2 asks where snapshots fall.
 
-**Size (my inference, section 6).** About 47 to 69 person-weeks, which is about 11 to 16 person-months for one developer working on nothing else. The figure rose on 2026-11-30, after a review, by adding the work of deploying and running at NE-CAT, moving files between jobs, copying results to users' directories, and a larger first measurement, and by raising rows that were lighter than the design note's. The first thing that can be shown, a single machine that reduces a dataset and reports progress live, is about four to six months in.
+**Size (my inference, section 6).** About 48 to 70 person-weeks, which is about 11 to 16 person-months for one developer working on nothing else. The figure rose on 2026-11-30, after a review, by adding the work of deploying and running at NE-CAT, moving files between jobs, copying results to users' directories, and a larger first measurement, and by raising rows that were lighter than the design note's. The first thing that can be shown, a single machine that reduces a dataset and reports progress live, is about four to six months in.
 
 ---
 
@@ -195,14 +195,15 @@ Each of these is in the requirements for the first release or for cut-over and i
 
 Each milestone ends in something that can be shown. Weeks are person-weeks and are my inference (section 6).
 
-**M0. Prove the chain and the inputs (2 to 3 weeks, before or at the start of M1; reordered 2026-11-30).** Four things, none of which needs the hub:
+**M0. Prove the chain and the inputs (3 to 4 weeks, before or at the start of M1; reordered 2026-11-30, item (e) added 2026-12-01).** Five things, none of which needs the hub:
 
 - **(a) The chain by script.** A plain script runs mxi, then `mxi merge`, then a full DIMPLE on NE-CAT's own NXmx data at three sizes and one dense case, on candidate machines, with and without the GPU. It settles whether `mxi merge` output goes straight into DIMPLE, and gives the time of each step against the 30-second mxi target and the DIMPLE starting time. RAPD 2's recorded times since 2026-10-31 are the comparison.
 - **(b) The completion signal.** NE-CAT states what marks an NXmx dataset as complete at each beamline, and when each beamline writes NXmx (D 9.1, questions 8 and 9).
 - **(c) A read-only sender prototype.** It follows the beamline's Redis streams under its own consumer group and logs the signals it would send, with RAPD 2 undisturbed. This confirms that a second consumer group sees every entry (D 8.2).
 - **(d) The machines.** At least one GPU machine for mxi and one CCP4 machine for DIMPLE are chosen, so that M3's speed work is done on them.
+- **(e) xia2.multiplex from mxi's reductions.** For two or three multi-crystal groups, each member is reduced once with mxi and once with xia2 using DIALS, and xia2.multiplex is run on each set. It first settles whether mxi's unmerged output can be converted to something xia2.multiplex reads, and with what. Then it compares the two merges: which members are kept, the clusters, CC½, completeness, multiplicity and resolution, and, for a group whose project has a model, DIMPLE's R-free and map. It also gives the time of each route. NE-CAT's own groups are used if they exist in NXmx; otherwise a published multi-crystal dataset in NXmx. This decides proposal P3 of `rapd3-phase1-components.md` section 5.1: if the mxi route merges as well, a group needs no second reduction of every run. It is the one item of M0 not on phase 1's path, so it may finish after M1 starts.
 
-*Done when* there is a table of where the time goes for each size of dataset on the chosen machines, the merge question has an answer, the completion signal is written down, and the prototype has logged a week of signals that match what was collected.
+*Done when* there is a table of where the time goes for each size of dataset on the chosen machines, the merge question has an answer, the completion signal is written down, the prototype has logged a week of signals that match what was collected, and the two xia2.multiplex routes are compared in a table.
 
 **M1. One machine, one dataset, live (16 to 21 weeks).** The records for a dataset, a job, a result and an event. The shared runner. The `mxi` wrapper and the `mxi-reduce` pipeline. The hub with its store and queue. The message layer with its local back end, so no Redis is needed. A worker on the same machine. The command line. The event feed. Where a job's large and small outputs go (section 3.2). A page that lists datasets and shows a reduction as it progresses. Running the hub as a service: installation, schema migrations for its store, logs. *Done when*, on a machine with only Python, `pip install rapd3 rapd3-pipelines mxi`, one command to start and one command naming an NXmx file show the steps arriving live and then the result with its statistics and its record of what was run.
 
@@ -225,6 +226,7 @@ M2 and M4 depend on M1 and not on each other, so a second person could take one 
 | Work | M0 | M1 | M2 | M3 | M4 | M5 | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Proving the chain, completion signal, sender prototype, choice of machines | 2–3 | | | | | | 2–3 |
+| xia2.multiplex from mxi's reductions compared with DIALS's (decides P3) | 1 | | | | | | 1 |
 | Records and their interface: dataset, job, result, event | | 2–3 | | | | | 2–3 |
 | Hub: store, queue, events, HTTP interface, local message back end; then leases at pool scale and the Redis back end | | 3–4 | | | 2–3 | | 5–7 |
 | Worker and shared runner; then the failure tests | | 3 | | | 1–2 | | 4–5 |
@@ -240,9 +242,9 @@ M2 and M4 depend on M1 and not on each other, so a second person could take one 
 | NE-CAT sender, from the prototype | | | | | 3–4 | | 3–4 |
 | Deploying and running at NE-CAT: services, migrations, logs, TLS, credentials, supervision, monitoring, backups, runbook | | 1 | 0–1 | | 1–2 | 1 | 3–5 |
 | Running beside RAPD 2, comparison, speed work, fixes | | | | | | 6–8 | 6–8 |
-| **Total** | **2–3** | **16–21** | **5–9** | **4–6** | **13–21** | **7–9** | **47–69** |
+| **Total** | **3–4** | **16–21** | **5–9** | **4–6** | **13–21** | **7–9** | **48–70** |
 
-That is about 11 to 16 person-months. Against the version of 2026-11-28 (37 to 54 weeks), the new rows are deploying and running (3 to 5), files between jobs (1 to 2) and the copier (1 to 2); M0 grew by a week; and the DIMPLE row, the sender and running beside RAPD 2 were raised to D 8.3's figures. The rows most likely to be wrong are the web page, which is the least defined, and running beside RAPD 2, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
+That is about 11 to 16 person-months. Against the version of 2026-11-28 (37 to 54 weeks), the new rows are deploying and running (3 to 5), files between jobs (1 to 2) and the copier (1 to 2); M0 grew by a week; and the DIMPLE row, the sender and running beside RAPD 2 were raised to D 8.3's figures. On 2026-12-01 M0 gained a week for the xia2.multiplex comparison. The rows most likely to be wrong are the web page, which is the least defined, and running beside RAPD 2, which is where the unforeseen appears. Not counted: any change to the Authenticator or the collection software, and the beamlines' move to NXmx. As D 8.3 notes, the FastEP pipeline took from March to October 2026 beside other duties, so part-time work stretches these figures several times over.
 
 ---
 
