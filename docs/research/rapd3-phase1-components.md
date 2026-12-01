@@ -1,4 +1,4 @@
-# RAPD 3 phase 1: components and how they connect
+# RAPD3 phase 1: components and how they connect
 
 *Written 2026-11-30 from `rapd3-phase1-plan.md` (cited as P), `rapd3-rebuild.md` (cited as D) and ADR 0003 (revised the same day for Redis messaging, which replaced ADR 0002), with RAPD 2's current behaviour read from its repository. It adds no decisions. Where it finds a gap in the plan, section 4 says so.*
 
@@ -25,7 +25,7 @@ flowchart TB
   sender["NE-CAT sender<br/>signals data ready"]:::site
   adapter["NE-CAT adapter<br/>feeds records"]:::site
   cli["rapd3 process / watch<br/>command line"]:::core
-  bus[("RAPD 3 Redis<br/>signals, records, jobs,<br/>worker events, events")]:::core
+  bus[("RAPD3 Redis<br/>signals, records, jobs,<br/>worker events, events")]:::core
 
   subgraph hub["Hub: HTTP API, private SQLite store"]
     records["Records<br/>people, samples"]
@@ -79,17 +79,17 @@ flowchart TB
   linkStyle 10,17 stroke:#888780,stroke-width:2px,stroke-dasharray:3 3
 ```
 
-This is NE-CAT's pool. On a single machine the RAPD 3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Lines are coloured by connection type: coral for a Redis stream, blue for HTTP (including Server-Sent Events), dashed amber for OIDC sign-in, green for MongoDB, and dashed grey for file access. Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD 3.
+This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Lines are coloured by connection type: coral for a Redis stream, blue for HTTP (including Server-Sent Events), dashed amber for OIDC sign-in, green for MongoDB, and dashed grey for file access. Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD3.
 
 ## 2. Connections
 
 | From → to | Method | Source |
 |---|---|---|
 | Beamline Redis → sender | Redis streams read under the sender's own consumer group, so RAPD 2's monitors keep their messages | D 5.5, D 8.2; `src/sites/necat.yaml` stream settings |
-| Sender → RAPD 3 Redis → hub | An entry on the `signals` stream: "this dataset is complete". The hub reads it through its consumer group | P 3.3; ADR 0003 |
+| Sender → RAPD3 Redis → hub | An entry on the `signals` stream: "this dataset is complete". The hub reads it through its consumer group | P 3.3; ADR 0003 |
 | Command line → hub | `rapd3 process` and `rapd3 watch` are a person's commands, so they go over HTTP with sign-in; the hub turns `process` into the same signal | P 3.3; ADR 0003 |
 | Authenticator → adapter | The Authenticator's service HTTP interface, which is guarded by an API key (`x-api-key`), read on a timer. Reading its database directly is the alternative; the choice is open (P 8.2, item 2) | P 3.1 |
-| Adapter → RAPD 3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
+| Adapter → RAPD3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
 | Auth0 → hub | OpenID Connect sign-in for people. This is the only OAuth in the picture; service-to-service calls use tokens or API keys | P 3.1 |
 | Hub ↔ workers | Through Redis. The hub adds a job to the stream for its kind; an idle worker takes one entry with a blocking `XREADGROUP`. Claims, progress, the result summary and failures go back on `worker-events`; a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
 | Workers → hub (files) | HTTP upload of the small output files; Redis carries only messages | ADR 0003 |
@@ -108,11 +108,11 @@ This is NE-CAT's pool. On a single machine the RAPD 3 Redis node is replaced by 
 
 Separately, the controller publishes every result on RAPD's own Redis channel `RAPD:RESULT:GENERIC` for RAPD 2's web backend.
 
-**In RAPD 3.**
+**In RAPD3.**
 
-| RAPD 2 | RAPD 3 |
+| RAPD 2 | RAPD3 |
 |---|---|
-| Redis pub/sub from inside `rapd.control` | The NE-CAT publisher, a separate long-running program in `rapd3-necat` that reads RAPD 3's `events` stream and writes what NE-CAT's systems listen on (ADR 0003). Systems that can read a stream may instead follow `events` directly |
+| Redis pub/sub from inside `rapd.control` | The NE-CAT publisher, a separate long-running program in `rapd3-necat` that reads RAPD3's `events` stream and writes what NE-CAT's systems listen on (ADR 0003). Systems that can read a stream may instead follow `events` directly |
 | Writes to remote's MongoDB | The shared record, which remote reads (ADR 0001) |
 | `RAPD:RESULT:GENERIC` for the web page | Server-Sent Events from the hub, which follows its own event log |
 | Archive copy into the user's process directory | The NE-CAT copier in `rapd3-necat`, which follows the `events` stream and copies each finished result's files with checksums (decided 2026-11-30; P 3.4, built in M4) |

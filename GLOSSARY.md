@@ -1,6 +1,6 @@
-# RAPD 3
+# RAPD3
 
-RAPD 3 processes macromolecular crystallography data when it is told the data are ready, and tells people and other systems what it found. It is a rebuild of RAPD as a set of smaller packages.
+RAPD3 processes macromolecular crystallography data when it is told the data are ready, and tells people and other systems what it found. It is a rebuild of RAPD as a set of smaller packages.
 
 ## Language
 
@@ -25,7 +25,7 @@ _Avoid_: Default pipeline, main pipeline
 ### Running work
 
 **Hub**:
-The one service that holds RAPD 3's records and its queue of jobs, and decides what runs.
+The one service that holds RAPD3's records and its queue of jobs, and decides what runs.
 _Avoid_: Server, controller, control, backend
 
 **Worker**:
@@ -55,7 +55,7 @@ The message that tells the hub data are ready to process. The hub waits for it a
 _Avoid_: Announcement, trigger, watch
 
 **Sender**:
-A program outside RAPD 3's core that sends signals, such as the one at a beamline. The command line can send a signal too.
+A program outside RAPD3's core that sends signals, such as the one at a beamline. The command line can send a signal too.
 _Avoid_: Watcher, monitor
 
 **Event**:
@@ -63,17 +63,17 @@ A record that something happened to a job, kept in order, so that anyone listeni
 _Avoid_: Message, notification, update
 
 **Publisher**:
-A program in a site package that passes RAPD 3's events on to systems that listen somewhere other than the hub.
+A program in a site package that passes RAPD3's events on to systems that listen somewhere other than the hub.
 _Avoid_: Forwarder, bridge, relay
 
 **Consumer**:
-Any person or system that receives RAPD 3's events and results, including systems outside RAPD 3 that display them.
+Any person or system that receives RAPD3's events and results, including systems outside RAPD3 that display them.
 _Avoid_: Subscriber, client, listener
 
 ### The record
 
 **Shared record**:
-RAPD 3's permanent record of sessions, datasets, results, projects and samples, which other systems may read but only RAPD 3 writes.
+RAPD3's permanent record of sessions, datasets, results, projects and samples, which other systems may read but only RAPD3 writes.
 _Avoid_: Shared database, public database, export, mirror
 
 **Working store**:
@@ -85,7 +85,7 @@ The number on each shared record that names the shape it is written in. Systems 
 _Avoid_: Schema version, revision
 
 **Record id**:
-A record's id, kept unchanged in every system that refers to it. RAPD 3 makes it, or takes it from the feed the record came from.
+A record's id, kept unchanged in every system that refers to it. RAPD3 makes it, or takes it from the feed the record came from.
 _Avoid_: Key, uuid, result id (for any record)
 
 ### Data
@@ -99,7 +99,7 @@ One continuous sweep of images collected from one crystal.
 _Avoid_: Sweep, scan, collection
 
 **Dataset**:
-A snapshot or a run once it is complete, as RAPD 3 records it for processing.
+A snapshot or a run once it is complete, as RAPD3 records it for processing.
 _Avoid_: Data collection, image set
 
 **Dataset group**:
@@ -129,15 +129,15 @@ One crystal within a sample, when the collection software tells them apart.
 _Avoid_: Sample (for a single crystal)
 
 **Feed**:
-An outside system that supplies records of people, sessions, projects or samples to RAPD 3, and keeps up to date the fields it supplies.
+An outside system that supplies records of people, sessions, projects or samples to RAPD3, and keeps up to date the fields it supplies.
 _Avoid_: Sync, import, source of truth
 
 ### Places
 
 **Site**:
-A RAPD 3 installation's facility: its beamlines, its senders, its feeds and its pool.
+A RAPD3 installation's facility: its beamlines, its senders, its feeds and its pool.
 _Avoid_: Beamline (a site can have several), facility, deployment
 
 **Site package**:
-The separately installed code that connects RAPD 3 to one site's systems, such as its sender and its feeds.
+The separately installed code that connects RAPD3 to one site's systems, such as its sender and its feeds.
 _Avoid_: Site file, site adapter, plugin

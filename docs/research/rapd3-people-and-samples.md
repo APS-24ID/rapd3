@@ -1,6 +1,6 @@
-# RAPD 3: records of people and samples
+# RAPD3: records of people and samples
 
-What NE-CAT's three systems keep about groups, sessions, projects and samples today, and a plan for RAPD 3's own records of them. This expands section 3.1 and milestone M2 of the phase 1 plan (`rapd3-phase1-plan.md`).
+What NE-CAT's three systems keep about groups, sessions, projects and samples today, and a plan for RAPD3's own records of them. This expands section 3.1 and milestone M2 of the phase 1 plan (`rapd3-phase1-plan.md`).
 
 Written 2026-11-29. Read from the source code at these commits, all on `main`:
 
@@ -25,7 +25,7 @@ Paths below are relative to each repository. Section 2.8 adds what the records a
 7. **The data are thinner than the schemas.** No project holds a model, sequence or cell; several fields are never set; statuses come in two spellings; and the lists that mirror a child's link are incomplete or unused (section 2.8).
 8. **A project mixes three things:** what is known about the target (sequence, models, cell, ligand), how to collect it (aperture, distance, exposure, oscillation, transmission), and whether to process it (`processingToggle`, `structureSolutionToggle`).
 
-The plan in section 4 keeps the Authenticator's field names, as decided, but stores each link once, stores ids rather than names, gives each kind one status vocabulary, and copies only the fields RAPD 3 uses.
+The plan in section 4 keeps the Authenticator's field names, as decided, but stores each link once, stores ids rather than names, gives each kind one status vocabulary, and copies only the fields RAPD3 uses.
 
 ---
 
@@ -163,21 +163,21 @@ Every top-level field of every document was counted with its types, and the valu
 - Copied names mostly agree with their source: 2 of 711 project `group_name`s and 3 of 288 `pi_name`s differ.
 - Beamlines are `E` (4,036) and `C` (3,395), with one `T` and one `None`.
 
-**Spanning sessions.** 18 samples list more than one session. No project lists more than one, and only 38 list any, so the Authenticator records little about which sessions a project spans; RAPD 3 learns it from datasets.
+**Spanning sessions.** 18 samples list more than one session. No project lists more than one, and only 38 list any, so the Authenticator records little about which sessions a project spans; RAPD3 learns it from datasets.
 
 ---
 
-## 3. What this means for RAPD 3
+## 3. What this means for RAPD3
 
-- **Ids (decided 2026-11-29).** A record fed from the Authenticator keeps the Authenticator's id as its RAPD 3 record id (ADR 0001, as amended). The beamline already sends those ids with each run and remote already uses them.
-- **The reference model has no source at NE-CAT today.** No project in the Authenticator holds a model, a sequence or a cell (section 2.8). The DIMPLE chain in phase 1 needs one, so in M2 and M3 the model comes from a project file attached in RAPD 3, or is named with the job. Filling projects in the Authenticator is a matter for its users and its forms, not for RAPD 3.
+- **Ids (decided 2026-11-29).** A record fed from the Authenticator keeps the Authenticator's id as its RAPD3 record id (ADR 0001, as amended). The beamline already sends those ids with each run and remote already uses them.
+- **The reference model has no source at NE-CAT today.** No project in the Authenticator holds a model, a sequence or a cell (section 2.8). The DIMPLE chain in phase 1 needs one, so in M2 and M3 the model comes from a project file attached in RAPD3, or is named with the job. Filling projects in the Authenticator is a matter for its users and its forms, not for RAPD3.
 - **Placeholders mean "not given".** `none`, empty strings, `['']` and a cell of zeros are read as absent.
-- **One end of each link.** Two-ended links drift because two writes must both happen. RAPD 3 stores the link on the child (session → group, project → group, sample → project) and answers the reverse question by query.
-- **Ids, not names.** RAPD 3 stores no copied names in its working store. The shared record may carry names for readers' convenience, filled when the record is written and rewritten when the named record changes; they are copies and say so in the published shape.
-- **Results point at what they are about.** A result names its dataset, and the dataset names its session and sample. Nothing in RAPD 3 adds result ids to a project or sample, and RAPD 3 never writes to the Authenticator's records. remote, which may read `project.result_ids` today, would find a project's results in the shared record by project id instead.
-- **Two meanings of "a sample's sessions".** The Authenticator's `session_ids` on a sample or project are the sessions it was planned or shipped for. The sessions in which it was actually collected follow from its datasets. RAPD 3 keeps the first as fed and derives the second.
-- **One status vocabulary per kind,** in upper case, with history coming from RAPD 3's record of every change rather than a `status_history` field.
-- **Collection settings are not RAPD 3's.** The "how to collect" fields belong to the collection software. RAPD 3 does not copy them in phase 1. It does copy the two toggles, because they say whether RAPD 3 should process and solve.
+- **One end of each link.** Two-ended links drift because two writes must both happen. RAPD3 stores the link on the child (session → group, project → group, sample → project) and answers the reverse question by query.
+- **Ids, not names.** RAPD3 stores no copied names in its working store. The shared record may carry names for readers' convenience, filled when the record is written and rewritten when the named record changes; they are copies and say so in the published shape.
+- **Results point at what they are about.** A result names its dataset, and the dataset names its session and sample. Nothing in RAPD3 adds result ids to a project or sample, and RAPD3 never writes to the Authenticator's records. remote, which may read `project.result_ids` today, would find a project's results in the shared record by project id instead.
+- **Two meanings of "a sample's sessions".** The Authenticator's `session_ids` on a sample or project are the sessions it was planned or shipped for. The sessions in which it was actually collected follow from its datasets. RAPD3 keeps the first as fed and derives the second.
+- **One status vocabulary per kind,** in upper case, with history coming from RAPD3's record of every change rather than a `status_history` field.
+- **Collection settings are not RAPD3's.** The "how to collect" fields belong to the collection software. RAPD3 does not copy them in phase 1. It does copy the two toggles, because they say whether RAPD3 should process and solve.
 
 ---
 
@@ -189,13 +189,13 @@ Field names are the Authenticator's (decision 8). Every record also carries the 
 
 | Kind | Fields | Left out, and why |
 |---|---|---|
-| User | `user_name`, `short_name`, `email`, `staff`, `status`, sign-in subject | `role`: in the data but not the Authenticator's schema, and RAPD 3 decides access from `staff` and membership. Passwords, phone, SMS, `login_attempts`: RAPD 3 stores no credentials. `group_ids`, `group_names`: membership is its own record. POSIX ids: not used in phase 1. |
+| User | `user_name`, `short_name`, `email`, `staff`, `status`, sign-in subject | `role`: in the data but not the Authenticator's schema, and RAPD3 decides access from `staff` and membership. Passwords, phone, SMS, `login_attempts`: RAPD3 stores no credentials. `group_ids`, `group_names`: membership is its own record. POSIX ids: not used in phase 1. |
 | Membership | `user_id`, `group_id`, `role` (`member`, `pi`, `contact`) | Replaces `group.user_ids`, `user.group_ids`, `pi_id` and `contact_id`. |
 | Group | `group_name`, `short_name`, `institution`, `inst_short`, `status` | All id lists (derived); `dewar_names`, `puck_names`, `upload_ids` (shipping stays with NE-CAT); `posix_name`, `gid_number` (not used in phase 1, but see section 6); `last_login`. |
 | Session | `session_number`, `beamline`, `start_time`, `end_time`, `group_id`, `status`, `proprietary`, `filespace`, `support_id` | `group_name`, `support_name` (copies). `request_id` (never set). `chat_messages` is remote2's. `status` and `proprietary` are kept although no session uses them yet. |
 | Project | `project_name`, `group_id`, `status`, `comments`, `project_priority`, `protein_seq`, `pdbs`, `ligand`, `element`, `spacegroup`, `unit_cell`, `min_res`, `required_res`, `collection_type`, `structure_solution_type`, `processingToggle`, `structureSolutionToggle`, `session_ids` | "How to collect" fields; `sample_ids`, `result_ids`, `upload_ids` (derived or replaced by project files); `sha1`. |
 | Project file | `project_id`, `name`, `kind` (model, sequence, other), `sha256`, where it is stored | New: the reference model DIMPLE needs. |
-| Sample | `sample_name`, `project_id`, `group_id`, `puck_name`, `puck_pos`, `status`, `current`, `conditions`, `comments`, `experiment_mode`, `sample_priority`, `session_ids`, and RAPD 3's two additions: `ligand` and `group_label` (decision 9) | `project_name`, `group_name` (copies); `result_ids` (derived); `puck_id` (pucks stay with NE-CAT; kept only as a source reference if sent); `status_history`, `status_rank`; `user_ids`. The adapter fills `puck_name` from the puck, since only 44 of 307 samples carry it. |
+| Sample | `sample_name`, `project_id`, `group_id`, `puck_name`, `puck_pos`, `status`, `current`, `conditions`, `comments`, `experiment_mode`, `sample_priority`, `session_ids`, and RAPD3's two additions: `ligand` and `group_label` (decision 9) | `project_name`, `group_name` (copies); `result_ids` (derived); `puck_id` (pucks stay with NE-CAT; kept only as a source reference if sent); `status_history`, `status_rank`; `user_ids`. The adapter fills `puck_name` from the puck, since only 44 of 307 samples carry it. |
 | Crystal | `sample_id`, `label` | As in the design note, section 5.9. |
 
 `group_id` stays on the sample as well as on its project because a sample can exist before it is placed in a project, and access is decided by group.
@@ -269,7 +269,7 @@ They answer three things: whether runs' sample ids resolve, so the "same sample"
 
 ## 6. Open questions
 
-1. **POSIX group.** If RAPD 3 writes results into a group's file space it may need the group's `gid_number`. Recommendation: leave it out of phase 1, where results are written by the hub's own account.
-2. **Who stops RAPD 2 writing `project.result_ids`.** Not RAPD 3's to change, but remote's reading of it decides whether the shared record must offer "results of a project" from the start. Recommendation: offer it from the start.
+1. **POSIX group.** If RAPD3 writes results into a group's file space it may need the group's `gid_number`. Recommendation: leave it out of phase 1, where results are written by the hub's own account.
+2. **Who stops RAPD 2 writing `project.result_ids`.** Not RAPD3's to change, but remote's reading of it decides whether the shared record must offer "results of a project" from the start. Recommendation: offer it from the start.
 
-The design note's section 5.9 says RAPD 3 "never writes to the source" and stores corrections beside the copied values. The phase 1 plan's later decision (8.1, item 3) is that the feed keeps the fields it sends and RAPD 3 edits the rest. This document follows the later decision.
+The design note's section 5.9 says RAPD3 "never writes to the source" and stores corrections beside the copied values. The phase 1 plan's later decision (8.1, item 3) is that the feed keeps the fields it sends and RAPD3 edits the rest. This document follows the later decision.

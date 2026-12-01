@@ -15,7 +15,7 @@ boxes=[('gray',40,30,135,'NE-CAT Redis','beamline streams'),
 ('teal',40,120,135,'NE-CAT sender','data ready'),
 ('teal',195,120,135,'NE-CAT adapter','feeds records'),
 ('purple',350,120,290,'Hub','SQLite store, planner, event log'),
-('purple',40,210,600,'RAPD 3 Redis','streams: signals, records, jobs, worker events, events'),
+('purple',40,210,600,'RAPD3 Redis','streams: signals, records, jobs, worker events, events'),
 ('teal',40,310,135,'Publisher','reshapes events'),
 ('teal',195,310,135,'Copier','results to users'),
 ('purple',350,310,290,'Worker pool','mxi on GPU, DIMPLE on CCP4'),
@@ -33,12 +33,12 @@ lines=[('redis','M107 80 V118',0),('redis','M107 170 V208',0),('redis','M262 170
 ('file','M410 410 V362',0),('file','M262 360 V408',0)]
 F="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif"
 o=[f'<svg xmlns="http://www.w3.org/2000/svg" width="680" height="575" viewBox="0 0 680 575" style="{F}">',
-'<title>RAPD 3 phase 1 components at NE-CAT</title>','<rect width="680" height="575" fill="#FFFFFF"/>','<defs>']
+'<title>RAPD3 phase 1 components at NE-CAT</title>','<rect width="680" height="575" fill="#FFFFFF"/>','<defs>']
 for k,(col,_) in C.items():
     o.append(f'<marker id="a-{k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="{col}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>')
 o.append('</defs>')
 o.append('<path d="M10 104 H676 V475 H478 V382 H10 Z" fill="#FDF6E9" stroke="#E5C98F" stroke-width="1" stroke-linejoin="round"/>')
-o.append('<text x="18" y="114" dominant-baseline="central" font-size="12" font-weight="500" fill="#854F0B">RAPD 3</text>')
+o.append('<text x="18" y="114" dominant-baseline="central" font-size="12" font-weight="500" fill="#854F0B">RAPD3</text>')
 for c,x,y,w,t,sub in boxes:
     fill,stroke,tc,sc=R[c]; cx=x+w/2
     o.append(f'<rect x="{x}" y="{y}" width="{w}" height="50" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="0.75"/>')
@@ -55,8 +55,8 @@ leg=[('redis',40,'Redis stream'),('http',170,'HTTP'),('oidc',250,'OIDC sign-in')
 for k,x,t in leg:
     col,dash=C[k]; da=f' stroke-dasharray="{dash}"' if dash else ''
     o.append(f'<line x1="{x}" y1="518" x2="{x+24}" y2="518" stroke="{col}" stroke-width="2"{da}/><text x="{x+30}" y="518" dominant-baseline="central" font-size="12" fill="#444441">{t}</text>')
-o.append('<rect x="440" y="538" width="14" height="14" rx="3" fill="#FDF6E9" stroke="#E5C98F" stroke-width="0.75"/><text x="462" y="545" dominant-baseline="central" font-size="12" fill="#444441">Inside RAPD 3</text>')
-for c,x,t in [('purple',40,'RAPD 3 core'),('teal',170,'rapd3-necat'),('gray',300,'Outside RAPD 3')]:
+o.append('<rect x="440" y="538" width="14" height="14" rx="3" fill="#FDF6E9" stroke="#E5C98F" stroke-width="0.75"/><text x="462" y="545" dominant-baseline="central" font-size="12" fill="#444441">Inside RAPD3</text>')
+for c,x,t in [('purple',40,'RAPD3 core'),('teal',170,'rapd3-necat'),('gray',300,'Outside RAPD3')]:
     fill,stroke,_,_=R[c]
     o.append(f'<rect x="{x}" y="538" width="14" height="14" rx="3" fill="{fill}" stroke="{stroke}" stroke-width="0.75"/><text x="{x+22}" y="545" dominant-baseline="central" font-size="12" fill="#444441">{t}</text>')
 o.append('</svg>')
