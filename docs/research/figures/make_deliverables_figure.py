@@ -9,7 +9,7 @@ F = "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif"
 INK, MUTED, RULE = '#2C2C2A', '#5F5E5A', '#B4B2A9'
 SIG = '#BA7517'                      # signals in and out
 MXI, DIM, OFF = '#D85A30', '#378ADD', '#5F5E5A'
-W, H = 820, 572
+W, H = 820, 676
 o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" style="{F}">',
      "<title>RAPD 3's first deliverables</title>", f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>', '<defs>']
 for k, c in [('m', MUTED), ('s', SIG)]:
@@ -26,7 +26,7 @@ text(24, 30, 'What RAPD 3 delivers first', 19, 600)
 text(24, 52, 'Both lines of work start when the data-ready signal arrives; every result is signalled out.', 12.5, 400, MUTED)
 
 # Inside RAPD 3
-RX1, RY1, RX2, RY2 = 168, 66, 646, 384
+RX1, RY1, RX2, RY2 = 168, 66, 646, 492
 o.append(f'<rect x="{RX1}" y="{RY1}" width="{RX2-RX1}" height="{RY2-RY1}" rx="10" fill="#FDF6E9" stroke="#E5C98F"/>')
 text(RX1+10, RY1+13, 'RAPD 3', 12, 600, '#854F0B')
 
@@ -36,14 +36,24 @@ def outside(x, y, w, h, title, lines):
     text(x+w/2, y+18, title, 13.5, 600, INK, 'middle')
     for i, t in enumerate(lines):
         text(x+w/2, y+38+i*16, t, 11.5, 400, MUTED, 'middle')
-outside(14, 186, 136, 92, 'Data ready', ['from the beamline', "(NE-CAT's sender)", 'or rapd3 process'])
-outside(666, 186, 140, 92, 'Results out', ['collection software,', 'remote, web page,', "users' directories"])
+outside(14, 220, 136, 92, 'Data ready', ['from the beamline', "(NE-CAT's sender)", 'or rapd3 process'])
+outside(666, 220, 140, 92, 'Results out', ['collection software,', 'remote, web page,', "users' directories"])
 
 # Lanes
 def lane(y, label, sub, dashed=False):
     text(186, y, label, 12.5, 600, INK)
     text(186+54, y, sub, 12, 400, MUTED)
-def card(x, y, w, h, n, title, head, lines, acc, fill, dashed=False):
+def chip(x, y, t, acc):
+    w = len(t)*5.9 + 32
+    o.append(f'<rect x="{x}" y="{y-10}" width="{w}" height="20" rx="10" fill="#FFFFFF" stroke="{acc}" stroke-width="0.9"/>')
+    # a small processor glyph: square with pins
+    gx, gy = x+9, y-5
+    o.append(f'<rect x="{gx}" y="{gy}" width="10" height="10" rx="1.5" fill="none" stroke="{acc}" stroke-width="1.1"/>')
+    for k in (3, 7):
+        o.append(f'<path d="M{gx+k} {gy-2} v2 M{gx+k} {gy+10} v2 M{gx-2} {gy+k} h2 M{gx+10} {gy+k} h2" stroke="{acc}" stroke-width="1"/>')
+    text(x+25, y, t, 11, 500, INK)
+    return x + w
+def card(x, y, w, h, n, title, head, lines, acc, fill, dashed=False, chips=()):
     da = ' stroke-dasharray="6 4"' if dashed else ''
     o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="9" fill="{fill}" stroke="{acc}" stroke-width="1.5"{da}/>')
     o.append(f'<circle cx="{x+22}" cy="{y+22}" r="12" fill="{acc}"/>')
@@ -52,29 +62,34 @@ def card(x, y, w, h, n, title, head, lines, acc, fill, dashed=False):
     text(x+14, y+54, head, 26 if len(head) < 6 else 19, 700, acc)
     for i, t in enumerate(lines):
         text(x+14, y+78+i*16, t, 11.5)
+    cx = x+14
+    for c in chips:
+        cx = chip(cx, y+h-20, c, acc) + 6
 lane(96, 'Phase 1', '· first priority · GPU and CCP4 machines beside the beamline')
-card(186, 110, 196, 104, '1', 'mxi integration', '30 s', ['from data ready to result,', 'on a GPU machine'], MXI, '#FAECE7')
-card(432, 110, 196, 104, '2', 'DIMPLE', 'Full run, fast', ['normal refinement, as fast', 'as possible, on a CCP4 machine'], DIM, '#E6F1FB')
+card(186, 110, 196, 140, '1', 'mxi integration', '30 s', ['from data ready to result'], MXI, '#FAECE7', chips=['GPU server'])
+card(432, 110, 196, 140, '2', 'DIMPLE', 'Full run, fast', ['normal refinement,', 'as fast as possible'], DIM, '#E6F1FB', chips=['CCP4, many cores'])
 path('M384 150 H428', MUTED)
 text(406, 140, 'merged', 10.5, 400, MUTED, 'middle')
-lane(254, 'Phase 2', '· lower priority · machines on storage outside the local network')
-card(186, 266, 442, 104, '3', 'Offloaded integration', 'Every pipeline', ['XDS, xia2, DIALS and autoPROC side by side, after the dataset is copied to', 'storage outside the local network; never holds up 1 or 2'], OFF, '#F1EFE8', True)
+lane(288, 'Phase 2', '· lower priority · machines on storage outside the local network')
+card(186, 300, 442, 140, '3', 'Offloaded integration', 'Every pipeline', ['XDS, xia2, DIALS and autoPROC side by side once the data are copied out;', 'never holds up 1 or 2'], OFF, '#F1EFE8', True, chips=['CPU servers', 'GPU nodes', 'any machine on that storage'])
+text(186, 462, 'Machines differ: each says which jobs it takes, what it has and which storage', 11.5, 400, '#854F0B')
+text(186, 478, 'it reads, and the hub hands it only work that matches.', 11.5, 400, '#854F0B')
 
 # Signal in: fork to both lanes at once
-path('M150 232 H164', SIG, 1.8, '', 's')
-o.append(f'<path d="M164 162 V318" fill="none" stroke="{SIG}" stroke-width="1.8"/>')
+path('M150 266 H164', SIG, 1.8, '', 's')
+o.append(f'<path d="M164 162 V370" fill="none" stroke="{SIG}" stroke-width="1.8"/>')
 path('M164 162 H182', SIG, 1.8, '', 's')
-path('M164 318 H182', SIG, 1.8, '', 's')
-o.append(f'<circle cx="164" cy="232" r="3" fill="{SIG}"/>')
+path('M164 370 H182', SIG, 1.8, '', 's')
+o.append(f'<circle cx="164" cy="266" r="3" fill="{SIG}"/>')
 # Signals out: one per result
-o.append(f'<path d="M284 214 V236 H654" fill="none" stroke="{SIG}" stroke-width="1.8"/>')
-o.append(f'<path d="M628 162 H654 V318 H628" fill="none" stroke="{SIG}" stroke-width="1.8"/>')
-path('M654 232 H662', SIG, 1.8, '', 's')
-for x, y in [(284, 236), (654, 162), (654, 318)]:
+o.append(f'<path d="M284 250 V268 H654" fill="none" stroke="{SIG}" stroke-width="1.8"/>')
+o.append(f'<path d="M628 162 H654 V370 H628" fill="none" stroke="{SIG}" stroke-width="1.8"/>')
+path('M654 266 H662', SIG, 1.8, '', 's')
+for x, y in [(284, 268), (654, 162), (654, 370)]:
     o.append(f'<circle cx="{x}" cy="{y}" r="3" fill="{SIG}"/>')
 
 # Timeline for one dataset (axis not to scale)
-ty = 418
+ty = 526
 text(24, ty, 'One dataset, from the data-ready signal', 13, 600)
 text(300, ty, '(time axis not to scale)', 12, 400, MUTED)
 X0, X30, XD, XC, XB, XEND = 90, 230, 440, 170, 480, 790

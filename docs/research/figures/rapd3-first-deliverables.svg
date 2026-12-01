@@ -1,95 +1,121 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="572" viewBox="0 0 820 572" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="676" viewBox="0 0 820 676" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif">
 <title>RAPD 3's first deliverables</title>
-<rect width="820" height="572" fill="#FFFFFF"/>
+<rect width="820" height="676" fill="#FFFFFF"/>
 <defs>
 <marker id="am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
 <marker id="as" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#BA7517" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
 </defs>
 <text x="24" y="30" text-anchor="start" dominant-baseline="central" font-size="19" font-weight="600" fill="#2C2C2A">What RAPD 3 delivers first</text>
 <text x="24" y="52" text-anchor="start" dominant-baseline="central" font-size="12.5" font-weight="400" fill="#5F5E5A">Both lines of work start when the data-ready signal arrives; every result is signalled out.</text>
-<rect x="168" y="66" width="478" height="318" rx="10" fill="#FDF6E9" stroke="#E5C98F"/>
+<rect x="168" y="66" width="478" height="426" rx="10" fill="#FDF6E9" stroke="#E5C98F"/>
 <text x="178" y="79" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#854F0B">RAPD 3</text>
-<rect x="14" y="186" width="136" height="92" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
-<text x="82.0" y="204" text-anchor="middle" dominant-baseline="central" font-size="13.5" font-weight="600" fill="#2C2C2A">Data ready</text>
-<text x="82.0" y="224" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">from the beamline</text>
-<text x="82.0" y="240" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">(NE-CAT's sender)</text>
-<text x="82.0" y="256" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">or rapd3 process</text>
-<rect x="666" y="186" width="140" height="92" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
-<text x="736.0" y="204" text-anchor="middle" dominant-baseline="central" font-size="13.5" font-weight="600" fill="#2C2C2A">Results out</text>
-<text x="736.0" y="224" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">collection software,</text>
-<text x="736.0" y="240" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">remote, web page,</text>
-<text x="736.0" y="256" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">users' directories</text>
+<rect x="14" y="220" width="136" height="92" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+<text x="82.0" y="238" text-anchor="middle" dominant-baseline="central" font-size="13.5" font-weight="600" fill="#2C2C2A">Data ready</text>
+<text x="82.0" y="258" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">from the beamline</text>
+<text x="82.0" y="274" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">(NE-CAT's sender)</text>
+<text x="82.0" y="290" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">or rapd3 process</text>
+<rect x="666" y="220" width="140" height="92" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
+<text x="736.0" y="238" text-anchor="middle" dominant-baseline="central" font-size="13.5" font-weight="600" fill="#2C2C2A">Results out</text>
+<text x="736.0" y="258" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">collection software,</text>
+<text x="736.0" y="274" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">remote, web page,</text>
+<text x="736.0" y="290" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">users' directories</text>
 <text x="186" y="96" text-anchor="start" dominant-baseline="central" font-size="12.5" font-weight="600" fill="#2C2C2A">Phase 1</text>
 <text x="240" y="96" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">· first priority · GPU and CCP4 machines beside the beamline</text>
-<rect x="186" y="110" width="196" height="104" rx="9" fill="#FAECE7" stroke="#D85A30" stroke-width="1.5"/>
+<rect x="186" y="110" width="196" height="140" rx="9" fill="#FAECE7" stroke="#D85A30" stroke-width="1.5"/>
 <circle cx="208" cy="132" r="12" fill="#D85A30"/>
 <text x="208" y="132" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700" fill="#FFFFFF">1</text>
 <text x="228" y="132" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="600" fill="#2C2C2A">mxi integration</text>
 <text x="200" y="164" text-anchor="start" dominant-baseline="central" font-size="26" font-weight="700" fill="#D85A30">30 s</text>
-<text x="200" y="188" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">from data ready to result,</text>
-<text x="200" y="204" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">on a GPU machine</text>
-<rect x="432" y="110" width="196" height="104" rx="9" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.5"/>
+<text x="200" y="188" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">from data ready to result</text>
+<rect x="200" y="220" width="91.0" height="20" rx="10" fill="#FFFFFF" stroke="#D85A30" stroke-width="0.9"/>
+<rect x="209" y="225" width="10" height="10" rx="1.5" fill="none" stroke="#D85A30" stroke-width="1.1"/>
+<path d="M212 223 v2 M212 235 v2 M207 228 h2 M219 228 h2" stroke="#D85A30" stroke-width="1"/>
+<path d="M216 223 v2 M216 235 v2 M207 232 h2 M219 232 h2" stroke="#D85A30" stroke-width="1"/>
+<text x="225" y="230" text-anchor="start" dominant-baseline="central" font-size="11" font-weight="500" fill="#2C2C2A">GPU server</text>
+<rect x="432" y="110" width="196" height="140" rx="9" fill="#E6F1FB" stroke="#378ADD" stroke-width="1.5"/>
 <circle cx="454" cy="132" r="12" fill="#378ADD"/>
 <text x="454" y="132" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700" fill="#FFFFFF">2</text>
 <text x="474" y="132" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="600" fill="#2C2C2A">DIMPLE</text>
 <text x="446" y="164" text-anchor="start" dominant-baseline="central" font-size="19" font-weight="700" fill="#378ADD">Full run, fast</text>
-<text x="446" y="188" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">normal refinement, as fast</text>
-<text x="446" y="204" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">as possible, on a CCP4 machine</text>
+<text x="446" y="188" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">normal refinement,</text>
+<text x="446" y="204" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">as fast as possible</text>
+<rect x="446" y="220" width="126.4" height="20" rx="10" fill="#FFFFFF" stroke="#378ADD" stroke-width="0.9"/>
+<rect x="455" y="225" width="10" height="10" rx="1.5" fill="none" stroke="#378ADD" stroke-width="1.1"/>
+<path d="M458 223 v2 M458 235 v2 M453 228 h2 M465 228 h2" stroke="#378ADD" stroke-width="1"/>
+<path d="M462 223 v2 M462 235 v2 M453 232 h2 M465 232 h2" stroke="#378ADD" stroke-width="1"/>
+<text x="471" y="230" text-anchor="start" dominant-baseline="central" font-size="11" font-weight="500" fill="#2C2C2A">CCP4, many cores</text>
 <path d="M384 150 H428" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#am)"/>
 <text x="406" y="140" text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="400" fill="#5F5E5A">merged</text>
-<text x="186" y="254" text-anchor="start" dominant-baseline="central" font-size="12.5" font-weight="600" fill="#2C2C2A">Phase 2</text>
-<text x="240" y="254" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">· lower priority · machines on storage outside the local network</text>
-<rect x="186" y="266" width="442" height="104" rx="9" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.5" stroke-dasharray="6 4"/>
-<circle cx="208" cy="288" r="12" fill="#5F5E5A"/>
-<text x="208" y="288" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700" fill="#FFFFFF">3</text>
-<text x="228" y="288" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="600" fill="#2C2C2A">Offloaded integration</text>
-<text x="200" y="320" text-anchor="start" dominant-baseline="central" font-size="19" font-weight="700" fill="#5F5E5A">Every pipeline</text>
-<text x="200" y="344" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">XDS, xia2, DIALS and autoPROC side by side, after the dataset is copied to</text>
-<text x="200" y="360" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">storage outside the local network; never holds up 1 or 2</text>
-<path d="M150 232 H164" fill="none" stroke="#BA7517" stroke-width="1.8" marker-end="url(#as)"/>
-<path d="M164 162 V318" fill="none" stroke="#BA7517" stroke-width="1.8"/>
+<text x="186" y="288" text-anchor="start" dominant-baseline="central" font-size="12.5" font-weight="600" fill="#2C2C2A">Phase 2</text>
+<text x="240" y="288" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">· lower priority · machines on storage outside the local network</text>
+<rect x="186" y="300" width="442" height="140" rx="9" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.5" stroke-dasharray="6 4"/>
+<circle cx="208" cy="322" r="12" fill="#5F5E5A"/>
+<text x="208" y="322" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="700" fill="#FFFFFF">3</text>
+<text x="228" y="322" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="600" fill="#2C2C2A">Offloaded integration</text>
+<text x="200" y="354" text-anchor="start" dominant-baseline="central" font-size="19" font-weight="700" fill="#5F5E5A">Every pipeline</text>
+<text x="200" y="378" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">XDS, xia2, DIALS and autoPROC side by side once the data are copied out;</text>
+<text x="200" y="394" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#2C2C2A">never holds up 1 or 2</text>
+<rect x="200" y="410" width="96.9" height="20" rx="10" fill="#FFFFFF" stroke="#5F5E5A" stroke-width="0.9"/>
+<rect x="209" y="415" width="10" height="10" rx="1.5" fill="none" stroke="#5F5E5A" stroke-width="1.1"/>
+<path d="M212 413 v2 M212 425 v2 M207 418 h2 M219 418 h2" stroke="#5F5E5A" stroke-width="1"/>
+<path d="M216 413 v2 M216 425 v2 M207 422 h2 M219 422 h2" stroke="#5F5E5A" stroke-width="1"/>
+<text x="225" y="420" text-anchor="start" dominant-baseline="central" font-size="11" font-weight="500" fill="#2C2C2A">CPU servers</text>
+<rect x="302.9" y="410" width="85.1" height="20" rx="10" fill="#FFFFFF" stroke="#5F5E5A" stroke-width="0.9"/>
+<rect x="311.9" y="415" width="10" height="10" rx="1.5" fill="none" stroke="#5F5E5A" stroke-width="1.1"/>
+<path d="M314.9 413 v2 M314.9 425 v2 M309.9 418 h2 M321.9 418 h2" stroke="#5F5E5A" stroke-width="1"/>
+<path d="M318.9 413 v2 M318.9 425 v2 M309.9 422 h2 M321.9 422 h2" stroke="#5F5E5A" stroke-width="1"/>
+<text x="327.9" y="420" text-anchor="start" dominant-baseline="central" font-size="11" font-weight="500" fill="#2C2C2A">GPU nodes</text>
+<rect x="394.0" y="410" width="191.3" height="20" rx="10" fill="#FFFFFF" stroke="#5F5E5A" stroke-width="0.9"/>
+<rect x="403.0" y="415" width="10" height="10" rx="1.5" fill="none" stroke="#5F5E5A" stroke-width="1.1"/>
+<path d="M406.0 413 v2 M406.0 425 v2 M401.0 418 h2 M413.0 418 h2" stroke="#5F5E5A" stroke-width="1"/>
+<path d="M410.0 413 v2 M410.0 425 v2 M401.0 422 h2 M413.0 422 h2" stroke="#5F5E5A" stroke-width="1"/>
+<text x="419.0" y="420" text-anchor="start" dominant-baseline="central" font-size="11" font-weight="500" fill="#2C2C2A">any machine on that storage</text>
+<text x="186" y="462" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#854F0B">Machines differ: each says which jobs it takes, what it has and which storage</text>
+<text x="186" y="478" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#854F0B">it reads, and the hub hands it only work that matches.</text>
+<path d="M150 266 H164" fill="none" stroke="#BA7517" stroke-width="1.8" marker-end="url(#as)"/>
+<path d="M164 162 V370" fill="none" stroke="#BA7517" stroke-width="1.8"/>
 <path d="M164 162 H182" fill="none" stroke="#BA7517" stroke-width="1.8" marker-end="url(#as)"/>
-<path d="M164 318 H182" fill="none" stroke="#BA7517" stroke-width="1.8" marker-end="url(#as)"/>
-<circle cx="164" cy="232" r="3" fill="#BA7517"/>
-<path d="M284 214 V236 H654" fill="none" stroke="#BA7517" stroke-width="1.8"/>
-<path d="M628 162 H654 V318 H628" fill="none" stroke="#BA7517" stroke-width="1.8"/>
-<path d="M654 232 H662" fill="none" stroke="#BA7517" stroke-width="1.8" marker-end="url(#as)"/>
-<circle cx="284" cy="236" r="3" fill="#BA7517"/>
+<path d="M164 370 H182" fill="none" stroke="#BA7517" stroke-width="1.8" marker-end="url(#as)"/>
+<circle cx="164" cy="266" r="3" fill="#BA7517"/>
+<path d="M284 250 V268 H654" fill="none" stroke="#BA7517" stroke-width="1.8"/>
+<path d="M628 162 H654 V370 H628" fill="none" stroke="#BA7517" stroke-width="1.8"/>
+<path d="M654 266 H662" fill="none" stroke="#BA7517" stroke-width="1.8" marker-end="url(#as)"/>
+<circle cx="284" cy="268" r="3" fill="#BA7517"/>
 <circle cx="654" cy="162" r="3" fill="#BA7517"/>
-<circle cx="654" cy="318" r="3" fill="#BA7517"/>
-<text x="24" y="418" text-anchor="start" dominant-baseline="central" font-size="13" font-weight="600" fill="#2C2C2A">One dataset, from the data-ready signal</text>
-<text x="300" y="418" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">(time axis not to scale)</text>
-<rect x="90" y="440" width="140" height="22" rx="4" fill="#D85A30" stroke="#D85A30" stroke-width="1.2"/>
-<text x="98" y="451" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#FFFFFF">mxi</text>
-<rect x="234" y="440" width="206" height="22" rx="4" fill="#378ADD" stroke="#378ADD" stroke-width="1.2"/>
-<text x="242" y="451" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#FFFFFF">DIMPLE, full refinement</text>
-<rect x="90" y="472" width="80" height="22" rx="4" fill="#FFFFFF" stroke="#5F5E5A" stroke-width="1.2" stroke-dasharray="3 3"/>
-<text x="98" y="483" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#5F5E5A">copy out</text>
-<rect x="174" y="472" width="616" height="22" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.2" stroke-dasharray="5 3"/>
-<text x="182" y="483" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#2C2C2A">XDS · xia2 · DIALS · autoPROC, lower priority</text>
-<text x="24" y="451" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#5F5E5A">Phase 1</text>
-<text x="24" y="483" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#5F5E5A">Phase 2</text>
-<path d="M90 445 L96 451 L90 457 L84 451 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
-<path d="M90 477 L96 483 L90 489 L84 483 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
-<path d="M230 445 L236 451 L230 457 L224 451 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
-<path d="M440 445 L446 451 L440 457 L434 451 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
-<path d="M790 477 L796 483 L790 489 L784 483 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
-<line x1="90" y1="518" x2="474" y2="518" stroke="#5F5E5A"/>
-<line x1="486" y1="518" x2="790" y2="518" stroke="#5F5E5A" marker-end="url(#am)"/>
-<line x1="474" y1="524" x2="478" y2="512" stroke="#5F5E5A"/>
-<line x1="482" y1="524" x2="486" y2="512" stroke="#5F5E5A"/>
-<line x1="90" y1="514" x2="90" y2="522" stroke="#5F5E5A"/>
-<text x="90" y="534" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">0</text>
-<text x="90" y="549" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">signal in</text>
-<line x1="230" y1="514" x2="230" y2="522" stroke="#5F5E5A"/>
-<text x="230" y="534" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">30 s</text>
-<text x="230" y="549" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">mxi result out</text>
-<line x1="440" y1="514" x2="440" y2="522" stroke="#5F5E5A"/>
-<text x="440" y="534" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">minutes</text>
-<text x="440" y="549" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">DIMPLE result out</text>
-<line x1="790" y1="514" x2="790" y2="522" stroke="#5F5E5A"/>
-<text x="790" y="534" text-anchor="end" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">later</text>
-<text x="790" y="549" text-anchor="end" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">each result out</text>
-<path d="M600 412 L606 418 L600 424 L594 418 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
-<text x="612" y="418" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">signal in or out</text>
+<circle cx="654" cy="370" r="3" fill="#BA7517"/>
+<text x="24" y="526" text-anchor="start" dominant-baseline="central" font-size="13" font-weight="600" fill="#2C2C2A">One dataset, from the data-ready signal</text>
+<text x="300" y="526" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">(time axis not to scale)</text>
+<rect x="90" y="548" width="140" height="22" rx="4" fill="#D85A30" stroke="#D85A30" stroke-width="1.2"/>
+<text x="98" y="559" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#FFFFFF">mxi</text>
+<rect x="234" y="548" width="206" height="22" rx="4" fill="#378ADD" stroke="#378ADD" stroke-width="1.2"/>
+<text x="242" y="559" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#FFFFFF">DIMPLE, full refinement</text>
+<rect x="90" y="580" width="80" height="22" rx="4" fill="#FFFFFF" stroke="#5F5E5A" stroke-width="1.2" stroke-dasharray="3 3"/>
+<text x="98" y="591" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#5F5E5A">copy out</text>
+<rect x="174" y="580" width="616" height="22" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.2" stroke-dasharray="5 3"/>
+<text x="182" y="591" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#2C2C2A">XDS · xia2 · DIALS · autoPROC, lower priority</text>
+<text x="24" y="559" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#5F5E5A">Phase 1</text>
+<text x="24" y="591" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#5F5E5A">Phase 2</text>
+<path d="M90 553 L96 559 L90 565 L84 559 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M90 585 L96 591 L90 597 L84 591 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M230 553 L236 559 L230 565 L224 559 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M440 553 L446 559 L440 565 L434 559 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M790 585 L796 591 L790 597 L784 591 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
+<line x1="90" y1="626" x2="474" y2="626" stroke="#5F5E5A"/>
+<line x1="486" y1="626" x2="790" y2="626" stroke="#5F5E5A" marker-end="url(#am)"/>
+<line x1="474" y1="632" x2="478" y2="620" stroke="#5F5E5A"/>
+<line x1="482" y1="632" x2="486" y2="620" stroke="#5F5E5A"/>
+<line x1="90" y1="622" x2="90" y2="630" stroke="#5F5E5A"/>
+<text x="90" y="642" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">0</text>
+<text x="90" y="657" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">signal in</text>
+<line x1="230" y1="622" x2="230" y2="630" stroke="#5F5E5A"/>
+<text x="230" y="642" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">30 s</text>
+<text x="230" y="657" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">mxi result out</text>
+<line x1="440" y1="622" x2="440" y2="630" stroke="#5F5E5A"/>
+<text x="440" y="642" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">minutes</text>
+<text x="440" y="657" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">DIMPLE result out</text>
+<line x1="790" y1="622" x2="790" y2="630" stroke="#5F5E5A"/>
+<text x="790" y="642" text-anchor="end" dominant-baseline="central" font-size="12" font-weight="600" fill="#2C2C2A">later</text>
+<text x="790" y="657" text-anchor="end" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">each result out</text>
+<path d="M600 520 L606 526 L600 532 L594 526 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
+<text x="612" y="526" text-anchor="start" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">signal in or out</text>
 </svg>
