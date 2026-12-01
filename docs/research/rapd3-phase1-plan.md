@@ -20,6 +20,10 @@ Statements about RAPD 2 and other projects carry a source. Everything about what
 
 **What comes after phase 1** (section 7): moving data to storage that is on site but outside the local network, so that several integration pipelines can run there; then choosing the best dataset or datasets; then structure determination and fragment-screening workflows.
 
+![RAPD 3's first deliverables: on the data-ready signal, phase 1 (mxi within 30 s, then a full DIMPLE run, first priority, on GPU and CCP4 machines) and phase 2 (every integration pipeline, lower priority, on storage outside the local network) start together, and each result is signalled out](figures/rapd3-first-deliverables.png)
+
+*Drawn by `figures/make_deliverables_figure.py`.*
+
 **What phase 1 is not.** It does not replace RAPD 2 at NE-CAT. Snapshots with indexing and strategy, which are about 54,000 of RAPD 2's 75,000 results a year (R 6.2), are not among the phase 1 goals, so RAPD 2 keeps running throughout. Section 8.2 asks where snapshots fall.
 
 **Size (my inference, section 6).** About 47 to 69 person-weeks, which is about 11 to 16 person-months for one developer working on nothing else. The figure rose on 2026-11-30, after a review, by adding the work of deploying and running at NE-CAT, moving files between jobs, copying results to users' directories, and a larger first measurement, and by raising rows that were lighter than the design note's. The first thing that can be shown, a single machine that reduces a dataset and reports progress live, is about four to six months in.
