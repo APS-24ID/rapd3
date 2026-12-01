@@ -634,7 +634,7 @@ The first version put "which pipelines run on what" in the watcher, now the send
 |---|---|
 | A snapshot or pair is complete | One `characterise` job with the site's standard tool, marked standard, with a deadline |
 | A run is complete | One `reduce` job with the site's standard tool, marked standard, with a deadline. For each extra integration tool the run's group has chosen, one more `reduce` job that waits for the standard job |
-| A standard `reduce` job succeeds | One `assess` job. If the run belongs to an open dataset group, one `combine` job for the group. Before cut-over: one `solve` job if the project gives something to solve with (section 5.10) |
+| A standard `reduce` job succeeds | One `assess` job. If the run belongs to an open dataset group, one `combine` job for the group, limited by the machines free to run it (ADR 0005, 2026-12-01). Before cut-over: one `solve` job if the project gives something to solve with (section 5.10) |
 | A person or agent asks | The job they asked for, with a parent result where it is a re-run |
 
 The project's `processingToggle` switches automatic processing off for that project's samples. That is my reading of the field's name; what the maintainer intends is open (R 9.1, question 16).

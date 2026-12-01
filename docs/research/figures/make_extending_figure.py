@@ -144,21 +144,21 @@ ly = 1020
 o.append(f'<circle cx="26" cy="{ly}" r="5.5" fill="#0F6E56"/>')
 text(37, ly, 'needed')
 o.append(f'<circle cx="104" cy="{ly}" r="5" fill="#FFFFFF" stroke="#BA7517" stroke-width="1.5"/><path d="M104 {ly - 5} A5 5 0 0 0 104 {ly + 5} Z" fill="#BA7517"/>')
-text(115, ly, 'needed, where the design is thin (P1, P2)')
+text(115, ly, 'a rule that waits or retries')
 o.append(f'<line x1="366" y1="{ly}" x2="376" y2="{ly}" stroke="#B4B2A9" stroke-width="1.5"/>')
 text(384, ly, 'not needed')
 o.append(f'<circle cx="474" cy="{ly}" r="5.5" fill="#D85A30"/>')
 text(485, ly, 'a new question: core release')
 
 # 4. Proposed decisions
-heading(1054, '4. Decisions that make extending cheaper: P1 decided, P2 to P4 proposed')
+heading(1054, '4. Decisions that make extending cheaper: P1, P2 decided; P3, P4 proposed')
 props = [('P1  Planner rules as Python plugins', 'decided, ADR 0004; can wait for a group, retry'),
-         ('P2  Limit group combines by free machines', 'one waits and takes new arrivals; several can run'),
+         ('P2  Limit group combines by free machines', 'ADR 0005; one waits, as many run as are free'),
          ('P3  One unmerged hand-over format', 'with converters, so multiplex takes mxi members'),
          ('P4  Questions as contract versions', 'a new question = a contract version + a view')]
 for i, (t, s) in enumerate(props):
     x, y = 20 + (i % 2) * 325, 1070 + (i // 2) * 62
-    box('amber', x, y, 315, 52, t, s, dashed=i > 0, center=False)
+    box('amber', x, y, 315, 52, t, s, dashed=i > 1, center=False)
 
 # Key
 ky = 1205

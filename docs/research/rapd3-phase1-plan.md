@@ -285,6 +285,8 @@ Outlines only. Each needs its own plan when it is next.
 
 12. **Planner rules are Python plugins (2026-12-01).** Found like pipelines; a rule proposes jobs and the hub creates them. Phase 1's rules, including the one that starts DIMPLE in M3, are written this way (`docs/adr/0004-planner-rules-are-python-plugins.md`).
 
+13. **A group's combine jobs are limited by free machines (2026-12-01).** One waits per group and pipeline and takes in new members; as many run as there are suitable idle machines; earlier ones finish (`docs/adr/0005-group-combines-limited-by-free-machines.md`).
+
 ### 8.2 Still open
 
 Each has a recommendation. M1 can start without any of them; the milestone that needs each answer is named.

@@ -36,4 +36,4 @@ A data format that could say all of this would become a small programming langua
 - A rule is code that runs inside the hub. It is installed by whoever runs the hub, as a pipeline is, and is never uploaded through the hub's interface.
 - The rule interface (the happenings, the read-only view and the job request) is part of the published contract and is versioned like it. Changing it in a way that is not only additive is a core release.
 - Extending RAPD3 with a workflow that needs no new question is a wrapper, a pipeline and a rule, all outside the core. The figure in `docs/research/rapd3-phase1-components.md` section 5.1 shows which later workflows that covers.
-- Coalescing a group's waiting jobs (proposal P2 in that section) is still open. With rules as code it can be either a rule's own logic or a general rule of the queue.
+- How many of a group's combine jobs wait and run is a rule of the queue, not of each planner rule (ADR 0005).

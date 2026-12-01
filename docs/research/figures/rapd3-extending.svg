@@ -153,18 +153,18 @@
 <circle cx="26" cy="1020" r="5.5" fill="#0F6E56"/>
 <text x="37" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">needed</text>
 <circle cx="104" cy="1020" r="5" fill="#FFFFFF" stroke="#BA7517" stroke-width="1.5"/><path d="M104 1015 A5 5 0 0 0 104 1025 Z" fill="#BA7517"/>
-<text x="115" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">needed, where the design is thin (P1, P2)</text>
+<text x="115" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">a rule that waits or retries</text>
 <line x1="366" y1="1020" x2="376" y2="1020" stroke="#B4B2A9" stroke-width="1.5"/>
 <text x="384" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">not needed</text>
 <circle cx="474" cy="1020" r="5.5" fill="#D85A30"/>
 <text x="485" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">a new question: core release</text>
-<text x="20" y="1054" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">4. Decisions that make extending cheaper: P1 decided, P2 to P4 proposed</text>
+<text x="20" y="1054" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">4. Decisions that make extending cheaper: P1, P2 decided; P3, P4 proposed</text>
 <rect x="20" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75"/>
 <text x="32" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P1  Planner rules as Python plugins</text>
 <text x="32" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">decided, ADR 0004; can wait for a group, retry</text>
-<rect x="345" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
+<rect x="345" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75"/>
 <text x="357" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P2  Limit group combines by free machines</text>
-<text x="357" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">one waits and takes new arrivals; several can run</text>
+<text x="357" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">ADR 0005; one waits, as many run as are free</text>
 <rect x="20" y="1132" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
 <text x="32" y="1149.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P3  One unmerged hand-over format</text>
 <text x="32" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">with converters, so multiplex takes mxi members</text>
