@@ -141,14 +141,14 @@ The cases after phase 1 fit this: several integration pipelines per run as extra
 
 Where the design is thin:
 
-1. **How much a planner rule can say is not specified.** "When X succeeds, create Z" covers the cases above. Waiting for all members of a group, retrying with other settings ("if the reference model fails, try the predicted one"), and campaign-wide steps may not fit rules kept as data. Deciding early whether rules stay data or become small Python plugins, discovered like pipelines, would avoid a rewrite.
+1. **How much a planner rule can say is not specified.** "When X succeeds, create Z" covers the cases above. Waiting for all members of a group, retrying with other settings ("if the reference model fails, try the predicted one"), and campaign-wide steps may not fit rules kept as data. Deciding early whether rules stay data or become small Python plugins, discovered like pipelines, would avoid a rewrite. *Decided 2026-12-01: Python plugins (ADR 0004).*
 2. **The six questions are a deliberate narrow point.** Consumers read only the common summary, which is what keeps the web page free of per-pipeline code. A result that fits none of the six, such as a substructure search or a ranking of a fragment campaign, needs a contract change and a core release.
 3. **One job per machine** bounds fan-out. A screening campaign's many DIMPLE runs go only as fast as there are machines taking `fit-ligand`.
 4. **Display.** A new pipeline gets a page from generic display blocks. Anything richer is web-page work.
 
 ### 5.1 Extending RAPD3, with xia2.multiplex as the worked example
 
-![Where RAPD3 is extended, xia2.multiplex on a dataset group, what later workflows add, and four proposed decisions](figures/rapd3-extending.png)
+![Where RAPD3 is extended, xia2.multiplex on a dataset group, what later workflows add, and four decisions](figures/rapd3-extending.png)
 
 The figure is drawn by `figures/make_extending_figure.py`.
 
@@ -162,9 +162,9 @@ xia2.multiplex reads DIALS integrated files, or XDS `INTEGRATE.HKL` after conver
 
 **The later workflows.** Section 3 of the figure marks what each one needs. Five fit without a core release. Three need a new question, and so a contract change: ranking a fragment campaign, experimental phasing if it is ever wanted (R 11.1, decision 13), and processing during collection, which needs a new kind of signal as well (R 11.1, decision 12). Marking processing during collection as a core change is my inference.
 
-**Proposed decisions (not yet taken).** Each answers one of the thin points above.
+**Decisions that make extending cheaper.** Each answers one of the thin points above. P1 was decided on 2026-12-01 (ADR 0004); P2 to P4 are proposals.
 
-- **P1. Planner rules as small Python plugins, found like pipelines.** Rules kept as data cannot wait for a group's members, retry with other settings, or act on a whole campaign. Plugins can. This is the half-filled mark on multiplex, molecular replacement and campaign ranking.
+- **P1. Planner rules as small Python plugins, found like pipelines (decided, ADR 0004).** Rules kept as data cannot wait for a group's members, retry with other settings, or act on a whole campaign. Plugins can. This is the half-filled mark on multiplex, molecular replacement and campaign ranking.
 - **P2. Coalesce group jobs.** At most one queued `combine` job per group and pipeline; a member arriving while one waits joins it instead of adding another. Without this, a slow combine pipeline such as xia2.multiplex runs once for every member.
 - **P3. One hand-over format for unmerged intensities, with converters.** Members are handed to `combine` in one format, and a converter turns mxi's output into what xia2.multiplex reads (R 5.3.7, consequence 3). Multiplex could then run on the standard reductions without a second `reduce-xia2` job for every run. Whether the merge is as good from mxi's integration as from DIALS's is untested.
 - **P4. Questions as versioned entries in the contract.** A new question then costs a contract version, its summary definition and its own view. Until it has a view, its results show through the generic display blocks, and the hub treats its summary as opaque data checked against the published definition.

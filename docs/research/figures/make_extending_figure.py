@@ -69,7 +69,7 @@ for i, line in enumerate(['Contract: six questions,', '  one summary shape each:
     text(34, 112 + i * 22, line, 12, sc)
 ext = [('Wrapper', 'one per program; the only code that starts a program'),
        ('Pipeline', 'answers one of the six questions; found by entry point'),
-       ('Planner rule', 'when a job succeeds and a condition holds, add a job'),
+       ('Planner rule', 'Python, found like a pipeline; proposes the next jobs'),
        ('Programs on a worker', 'the worker reports what it found; jobs go where it can run'),
        ('Site package', 'sender, records feed, publisher, copier (rapd3-necat)')]
 for i, (t, s) in enumerate(ext):
@@ -151,19 +151,19 @@ o.append(f'<circle cx="474" cy="{ly}" r="5.5" fill="#D85A30"/>')
 text(485, ly, 'a new question: core release')
 
 # 4. Proposed decisions
-heading(1054, '4. Proposed decisions that make extending cheaper')
-props = [('P1  Planner rules as Python plugins', 'found like pipelines; can wait for a group, retry'),
+heading(1054, '4. Decisions that make extending cheaper: P1 decided, P2 to P4 proposed')
+props = [('P1  Planner rules as Python plugins', 'decided, ADR 0004; can wait for a group, retry'),
          ('P2  Coalesce group jobs', 'one queued combine per group and pipeline'),
          ('P3  One unmerged hand-over format', 'with converters, so multiplex takes mxi members'),
          ('P4  Questions as contract versions', 'a new question = a contract version + a view')]
 for i, (t, s) in enumerate(props):
     x, y = 20 + (i % 2) * 325, 1070 + (i // 2) * 62
-    box('amber', x, y, 315, 52, t, s, dashed=True, center=False)
+    box('amber', x, y, 315, 52, t, s, dashed=i > 0, center=False)
 
 # Key
 ky = 1205
 for c, x, t in [('purple', 20, 'Core and phase 1'), ('teal', 170, 'Added, no core release'),
-                ('amber', 350, 'Proposed decision'), ('gray', 500, 'Input, person, note')]:
+                ('amber', 350, 'Decision'), ('gray', 500, 'Input, person, note')]:
     fill, stroke, _, _ = R[c]
     o.append(f'<rect x="{x}" y="{ky - 7}" width="14" height="14" rx="3" fill="{fill}" stroke="{stroke}" stroke-width="0.75"/>')
     text(x + 22, ky, t, 12, '#444441')

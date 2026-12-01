@@ -283,6 +283,8 @@ Outlines only. Each needs its own plan when it is next.
 
 11. **Files between jobs (2026-11-30).** Small outputs are uploaded to the hub and large ones stay in the job's work directory on a named storage location; a worker fetches its inputs from the hub (section 3.2). This closes a gap the review found; it is my recommendation, worked in as part of folding the review.
 
+12. **Planner rules are Python plugins (2026-12-01).** Found like pipelines; a rule proposes jobs and the hub creates them. Phase 1's rules, including the one that starts DIMPLE in M3, are written this way (`docs/adr/0004-planner-rules-are-python-plugins.md`).
+
 ### 8.2 Still open
 
 Each has a recommendation. M1 can start without any of them; the milestone that needs each answer is named.

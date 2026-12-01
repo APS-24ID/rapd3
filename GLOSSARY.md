@@ -18,6 +18,10 @@ _Avoid_: Tool, workflow, task, recipe
 One of the fixed things a pipeline can answer, such as `characterise`, `reduce` or `fit-ligand`. Pipelines that answer the same question return results in the same shape.
 _Avoid_: Job type, pipeline type
 
+**Planner rule**:
+A small piece of code that is told what happened, such as a job ending, and proposes the jobs that should follow. The hub decides whether and when they run.
+_Avoid_: Trigger, recipe, workflow step
+
 **Standard pipeline**:
 The one pipeline a site chooses to answer a question for the collection software. Its result is the one sent as the answer.
 _Avoid_: Default pipeline, main pipeline

@@ -31,7 +31,7 @@
 <line x1="240" y1="190" x2="260" y2="190" stroke="#B4B2A9" stroke-width="1"/>
 <rect x="260" y="168" width="400" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
 <text x="272" y="181.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500">Planner rule</text>
-<text x="272" y="199.0" dominant-baseline="central" font-size="12" fill="#0F6E56">when a job succeeds and a condition holds, add a job</text>
+<text x="272" y="199.0" dominant-baseline="central" font-size="12" fill="#0F6E56">Python, found like a pipeline; proposes the next jobs</text>
 <line x1="240" y1="242" x2="260" y2="242" stroke="#B4B2A9" stroke-width="1"/>
 <rect x="260" y="220" width="400" height="44" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
 <text x="272" y="233.0" dominant-baseline="central" font-size="14" fill="#085041" font-weight="500">Programs on a worker</text>
@@ -158,10 +158,10 @@
 <text x="384" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">not needed</text>
 <circle cx="474" cy="1020" r="5.5" fill="#D85A30"/>
 <text x="485" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">a new question: core release</text>
-<text x="20" y="1054" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">4. Proposed decisions that make extending cheaper</text>
-<rect x="20" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
+<text x="20" y="1054" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">4. Decisions that make extending cheaper: P1 decided, P2 to P4 proposed</text>
+<rect x="20" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75"/>
 <text x="32" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P1  Planner rules as Python plugins</text>
-<text x="32" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">found like pipelines; can wait for a group, retry</text>
+<text x="32" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">decided, ADR 0004; can wait for a group, retry</text>
 <rect x="345" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
 <text x="357" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P2  Coalesce group jobs</text>
 <text x="357" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">one queued combine per group and pipeline</text>
@@ -176,7 +176,7 @@
 <rect x="170" y="1198" width="14" height="14" rx="3" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
 <text x="192" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Added, no core release</text>
 <rect x="350" y="1198" width="14" height="14" rx="3" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75"/>
-<text x="372" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Proposed decision</text>
+<text x="372" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Decision</text>
 <rect x="500" y="1198" width="14" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
 <text x="522" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Input, person, note</text>
 </svg>

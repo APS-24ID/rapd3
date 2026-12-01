@@ -628,7 +628,7 @@ The first version put "which pipelines run on what" in the watcher, now the send
 - *Elsewhere:* a directory-watching sender, or no sender at all. `rapd3 process <master file>` on the command line reports the same fact to a local hub (R 3.6: processing from the command line is first release).
 - *Not stated by the requirements:* what tells RAPD3 that an NXmx file is complete (section 9.1). The design assumes the beamline or the collection software says so, and the sender passes it on. Watching for the file to stop growing is a fall-back, not a plan.
 
-**The planner decides what runs.** It is a small rules module in the hub, with its rules kept as data.
+**The planner decides what runs.** It is a small module in the hub that asks planner rules. *Revised 2026-12-01 (ADR 0004):* each rule is a small Python plugin, found like a pipeline, that is told what happened and proposes the jobs to create; the hub creates them. Settings such as a group's chosen extra pipelines stay data. Before that date the rules were to be kept as data. The rules below ship in the core.
 
 | When | The planner creates |
 |---|---|
