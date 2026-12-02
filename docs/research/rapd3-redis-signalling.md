@@ -15,4 +15,8 @@ Every entry on every RAPD3 stream (`signals`, `records`, `jobs:*`, `worker-event
 | `from` | Who sent it, such as `sender:<beamline>` or `worker:<name>` |
 | `body` | Everything else, as one JSON document |
 
-The header fields are plain stream fields, so `XRANGE` shows what a message is without parsing, and a reader can skip a type or version it does not know before parsing `body`. Nested data such as statistics stays in JSON. The reader checks `from` against the Redis user that wrote the entry (ADR 0003 gives each process its own user), so a worker cannot pose as a sender. The local back end stores the same fields.
+The header fields are plain stream fields, so `XRANGE` shows what a message is without parsing, and a reader can skip a type or version it does not know before parsing `body`. Nested data such as statistics stays in JSON. Redis does not record which user added a stream entry, so `from` is a claim, not a proof. What the access rules enforce is which streams each Redis user may write (ADR 0003), so a sender, which may write only `signals`, cannot pose as a worker. The local back end stores the same fields.
+
+## 2. Which worker sent a report (decided 2026-12-01)
+
+All workers write one shared `worker-events` stream. The hub accepts a report about a job only from the worker its claim names, and drops any other with a logged warning. A worker can still report falsely about its own jobs, which no layout would prevent. A stream per worker, which Redis would hold to its owner, and signed messages were considered and not taken for phase 1: the pool is machines staff set up, reached over TLS.
