@@ -235,7 +235,7 @@ The core defines no outward message beyond the events of section 10.
 
 | Key (after the prefix) | Written by | Read by | Messages |
 |---|---|---|---|
-| `signals` | Senders; the hub for `rapd3 process` | Hub | `signal.dataset`, in seven states (section 3.1) |
+| `signals` | Senders; the hub for `rapd3 process` | Hub | `signal.dataset`, in six states (section 3.1) |
 | `records` | Feed adapters | Hub | `record.upsert`, `record.retire` |
 | `jobs:<worker>` | Hub | That worker | `job.offer` |
 | `control:<worker>` | Hub | That worker | `job.cancel` |
