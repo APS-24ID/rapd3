@@ -158,7 +158,7 @@
 <text x="384" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">not needed</text>
 <circle cx="474" cy="1020" r="5.5" fill="#D85A30"/>
 <text x="485" y="1020" dominant-baseline="central" font-size="12" fill="#5F5E5A">a new question: core release</text>
-<text x="20" y="1054" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">4. Decisions that make extending cheaper: P1, P2 decided; P3, P4 proposed</text>
+<text x="20" y="1054" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">4. Decisions that make extending cheaper: P1, P2, P4 decided; P3 in part</text>
 <rect x="20" y="1070" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75"/>
 <text x="32" y="1087.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P1  Planner rules as Python plugins</text>
 <text x="32" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">decided, ADR 0004; can wait for a group, retry</text>
@@ -167,10 +167,10 @@
 <text x="357" y="1105.0" dominant-baseline="central" font-size="12" fill="#854F0B">ADR 0005; one waits, as many run as are free</text>
 <rect x="20" y="1132" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
 <text x="32" y="1149.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P3  One unmerged hand-over format</text>
-<text x="32" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">with converters, so multiplex takes mxi members</text>
-<rect x="345" y="1132" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75" stroke-dasharray="4 3"/>
+<text x="32" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">format decided, ADR 0008; route waits for M0 (e)</text>
+<rect x="345" y="1132" width="315" height="52" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.75"/>
 <text x="357" y="1149.0" dominant-baseline="central" font-size="14" fill="#633806" font-weight="500">P4  Questions as contract versions</text>
-<text x="357" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">a new question = a contract version + a view</text>
+<text x="357" y="1167.0" dominant-baseline="central" font-size="12" fill="#854F0B">decided 2026-12-02; a new question = a release</text>
 <rect x="20" y="1198" width="14" height="14" rx="3" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
 <text x="42" y="1205" dominant-baseline="central" font-size="12" fill="#444441">Core and phase 1</text>
 <rect x="170" y="1198" width="14" height="14" rx="3" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>

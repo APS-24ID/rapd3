@@ -8,7 +8,9 @@ Every record has a record id in MongoDB's object-id form. It is the same id in t
 
 _Amended 2026-11-29:_ fed records reuse the feed's object id instead of being given a new one. NE-CAT's beamline already sends the Authenticator's session, sample and puck ids with every run, and remote already uses them, so a new id would have to be translated at every boundary. Object ids do not collide, so ids from the feed and ids RAPD3 makes can share one space.
 
-At NE-CAT the shared record is a new MongoDB database, not RAPD 2's. RAPD 2's results are copied into it unchanged and marked as RAPD 2's shape, so RAPD3 never writes to the database RAPD 2 depends on while both run. A separate package, `rapd3-mongo`, does the writing, so the core package installs without a MongoDB client, and a personal installation has no shared record unless it asks for one.
+At NE-CAT the shared record is a new MongoDB database, not RAPD 2's, so RAPD3 never writes to the database RAPD 2 depends on while both run.
+
+_Amended 2026-12-02:_ RAPD 2's results are not copied in; the record holds only results RAPD3 made, each with full provenance and in the ledger (ADR 0007). RAPD 2's database is kept read-only when RAPD 2 is retired, with a small viewer for old results, and outside systems look an id up in both. The original wording copied RAPD 2's results in unchanged, marked as RAPD 2's shape. A separate package, `rapd3-mongo`, does the writing, so the core package installs without a MongoDB client, and a personal installation has no shared record unless it asks for one.
 
 ## Considered Options
 
@@ -26,4 +28,4 @@ At NE-CAT the shared record is a new MongoDB database, not RAPD 2's. RAPD 2's re
 - _Amended 2026-11-30:_ users, groups and memberships are written to the shared record too, so that it is the only thing to back up and the working store can be rebuilt from it. Outside readers' role leaves out the users and memberships collections unless a site grants them.
 - Writes to the shared record are queued in the working store and retried. An outage of the shared database delays the record but does not stop processing.
 - Changing a record's shape now has a cost: a new version, its published definition, and a period of writing both versions. That cost is the price of readers not breaking.
-- Copying RAPD 2's results into the new database is one more step before RAPD 2 is retired. Until it is done, RAPD 2's old results are read from RAPD 2's own database.
+- RAPD 2's old results are read from RAPD 2's own database, read-only after RAPD 2 is retired (amended 2026-12-02; before, they were to be copied in).

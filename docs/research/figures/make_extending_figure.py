@@ -151,14 +151,14 @@ o.append(f'<circle cx="474" cy="{ly}" r="5.5" fill="#D85A30"/>')
 text(485, ly, 'a new question: core release')
 
 # 4. Proposed decisions
-heading(1054, '4. Decisions that make extending cheaper: P1, P2 decided; P3, P4 proposed')
+heading(1054, '4. Decisions that make extending cheaper: P1, P2, P4 decided; P3 in part')
 props = [('P1  Planner rules as Python plugins', 'decided, ADR 0004; can wait for a group, retry'),
          ('P2  Limit group combines by free machines', 'ADR 0005; one waits, as many run as are free'),
-         ('P3  One unmerged hand-over format', 'with converters, so multiplex takes mxi members'),
-         ('P4  Questions as contract versions', 'a new question = a contract version + a view')]
+         ('P3  One unmerged hand-over format', 'format decided, ADR 0008; route waits for M0 (e)'),
+         ('P4  Questions as contract versions', 'decided 2026-12-02; a new question = a release')]
 for i, (t, s) in enumerate(props):
     x, y = 20 + (i % 2) * 325, 1070 + (i // 2) * 62
-    box('amber', x, y, 315, 52, t, s, dashed=i > 1, center=False)
+    box('amber', x, y, 315, 52, t, s, dashed=i == 2, center=False)
 
 # Key
 ky = 1205

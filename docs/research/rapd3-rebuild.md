@@ -105,7 +105,7 @@ Section 5.12 lists each requirement and where the design covers it.
 
 **The first usable milestone (recommendation).** One machine, nothing installed but Python: `pip install`, one command to start, one command to process an NXmx dataset with mxi, and the result on the web page with its statistics, verdict and provenance. About ten weeks. Before that, two weeks of measurement on NE-CAT's own data decide whether the two tightest timing targets are reachable (section 8.1).
 
-**Rough size (inference).** About 17 to 25 person-months of focused work to cut-over at NE-CAT: 14 to 19 for the core, 2.5 to 4 for structure solution, and about 1 to 1.5 for cut-over and the import of old results. The first version's six to nine months did not cover dataset groups, samples and projects, decisions, provenance, search, bundles, image display or structure solution. Section 8.3 gives the basis.
+**Rough size (inference).** About 17 to 25 person-months of focused work to cut-over at NE-CAT: 14 to 19 for the core, 2.5 to 4 for structure solution, and about 1 to 1.5 for cut-over and the import of old results. *Revised 2026-12-02:* old results are not imported, which removes 2 to 3 weeks (section 8.3, row 22). The first version's six to nine months did not cover dataset groups, samples and projects, decisions, provenance, search, bundles, image display or structure solution. Section 8.3 gives the basis.
 
 **What the design cannot yet promise (section 9).** The snapshot answer under 30 seconds and final data within 2 minutes on one machine depend on program run times that have not been measured on the machines RAPD3 will use. The decision exchange needs agreement with the owner of the collection software. Several pieces depend on changes to the Authenticator's schemas that nobody has yet been named to approve.
 
@@ -423,7 +423,7 @@ Inference: in RAPD 2 three things are shared by every part and owned by none: Mo
 | `rapd3-necat` | The NE-CAT sender that tells the hub when data are ready, the adapter that copies samples and projects from the Authenticator, and the publisher that sends decisions to the collection software | The hub's host at NE-CAT | `rapd3` (which brings the Redis client), and whatever reading the Authenticator needs (section 9.1) |
 | `rapd3-mongo` | The writer of the shared record to MongoDB (section 5.3) | The hub's host where a site keeps a shared record | `rapd3`, the MongoDB Python driver |
 | `rapd3-agent` | The MCP server and the JSON command line for AI agents | Where an agent connects | `rapd3`, the MCP library RAPD 2's server already uses |
-| `rapd3-legacy` | The importer and plain viewer for RAPD 2's old results (section 5.3) | The hub's host at NE-CAT | `rapd3` |
+| ~~`rapd3-legacy`~~ | *Dropped 2026-12-02:* RAPD 2's results are not imported (section 5.3) | — | — |
 
 Verified on 2026-11-28 from the PyPI JSON interface (`https://pypi.org/pypi/<name>/json`): FastAPI 0.165.0, Pydantic 2.14.4, uvicorn 0.55.0 and httpx 0.29.0 are pure-Python wheels; pydantic-core 2.50.5, SQLAlchemy 2.1.9 and h5py 3.16.0 publish binary wheels for Linux, macOS and Windows; all are under MIT or BSD licences. FastAPI, SQLAlchemy and uvicorn require Python 3.11 or later, so that is the floor for the core. hdf5plugin 7.1.0 (MIT) is as recorded in R 5.3.2 and was not re-checked. mxi 1.3.4 publishes wheels for Linux x86-64 and ARM64, macOS ARM64 and Windows.
 
@@ -476,6 +476,8 @@ Field names for statistics follow PDBx/mmCIF `reflns` and `reflns_shell` where t
 4. The inputs: a path and checksum for each input file that is not a diffraction image, and the master file and image range for those that are.
 
 The tool author does not write this by hand. Section 5.2 says how the shared runner records it.
+
+*Revised 2026-12-02.* The result is specified field by field in `rapd3-result-summary.md`: versioned summary models (`reduce/1` and `fit-ligand/1` in phase 1, the other questions when their first pipeline is built), files by role in one hand-over format each (ADR 0008), partial summaries while a job runs, a fixed set of display blocks, provenance extended with conversions, native files and inputs by job and role, and a record hash on every result entered in a hash-chained ledger (ADR 0007).
 
 **Identifiers.** Verified: the Authenticator's sample and project records hold result ids as MongoDB object ids (`result_ids` in both schema files, R 3.5). Verified on 2026-11-28: such an id is twelve bytes, and MongoDB accepts a 24-character hexadecimal string as one (<https://www.mongodb.com/docs/manual/reference/method/ObjectId/>). Recommendation: the hub gives every result an id of that form, made with Python's standard library. The Authenticator can then store RAPD3's result ids unchanged, and old RAPD 2 results keep the ids they have. No part of RAPD3 needs MongoDB for this.
 
@@ -589,7 +591,7 @@ The schema is written against SQLAlchemy 2 (<https://pypi.org/project/SQLAlchemy
 - *Ids that cross systems.* Every record's id is a MongoDB object id (Identifiers, section 5.1). It is the same id in the hub's store, in the shared record, in events, and in any outside system that keeps it, such as the Authenticator's `result_ids`. RAPD3 mints ids for the records it creates. A record from a feed whose ids are object ids, such as the Authenticator, keeps the feed's id as its own (decided 2026-11-29, ADR 0001 as amended); a feed with ids of another form gets new ids, with its own kept beside them.
 - *Where.* MongoDB at NE-CAT, as the maintainer suggested. Inference: it fits because results are documents of varied shape, NE-CAT already runs it, and the Authenticator already holds object-id references. Read-only access for outside systems is a database user with only MongoDB's built-in `read` role. The writer is its own package, `rapd3-mongo`, so the core still installs without a MongoDB client (R 5.1) and a personal system has no shared record unless it asks for one. Another site could write the same versioned documents to another database with another writer.
 - *Which store is permanent.* The shared record is what is kept for good and backed up. The hub's store can drop finished work once it has been written out. Inference: one owner still holds, because the shared record has exactly one writer. RAPD 2's trouble was many writers and shapes with no version, not MongoDB itself.
-- *RAPD 2's results (inference).* Old results can stay in MongoDB and be read as one more shape, marked as RAPD 2's. That makes the converters of route B below optional and shrinks `rapd3-legacy`. *Decided 2026-11-29:* the shared record is a new database, and RAPD 2's results are copied into it unchanged and marked as RAPD 2's shape (`docs/adr/0001-shared-record-beside-a-private-working-store.md`).
+- *RAPD 2's results (inference).* Old results can stay in MongoDB and be read as one more shape, marked as RAPD 2's. That makes the converters of route B below optional and shrinks `rapd3-legacy`. *Decided 2026-11-29:* the shared record is a new database, and RAPD 2's results are copied into it unchanged and marked as RAPD 2's shape (`docs/adr/0001-shared-record-beside-a-private-working-store.md`). *Revised 2026-12-02:* RAPD 2's results are not imported; RAPD 2's database is kept read-only with a small viewer, and outside systems look an id up in both (`rapd3-result-summary.md` section 10; ADR 0001 as amended).
 
 **Keeping the existing MongoDB results viewable (settled: they stay viewable).**
 
@@ -600,7 +602,7 @@ The schema is written against SQLAlchemy 2 (<https://pypi.org/project/SQLAlchemy
 | C. FerretDB, which speaks MongoDB's wire protocol on top of PostgreSQL (<https://github.com/FerretDB/FerretDB>) | Compatibility gaps (<https://raw.githubusercontent.com/FerretDB/FerretDB/main/website/docs/migration/compatibility.md>), and it brings PostgreSQL | The old backend and UI |
 | D. Write a static HTML summary per old result beside the data, as GM/CA does | A rendering script | Nothing, but nothing searchable either |
 
-Recommendation, unchanged: A during the transition, because it is free and RAPD 2 is running anyway. Then B when RAPD 2 is retired, as the separate `rapd3-legacy` package. The importer reads export files, so even this package needs no MongoDB library. Old results keep their ids, which the Authenticator's records already hold. The import must also deal with files: results reference paths on disk and some files are in GridFS (`src/database/mongodb_adapter.py:1588`). How large the old data is, and so how large the SQLite file becomes, is not known (section 9.1).
+Recommendation, unchanged: A during the transition, because it is free and RAPD 2 is running anyway. Then B when RAPD 2 is retired, as the separate `rapd3-legacy` package. The importer reads export files, so even this package needs no MongoDB library. Old results keep their ids, which the Authenticator's records already hold. The import must also deal with files: results reference paths on disk and some files are in GridFS (`src/database/mongodb_adapter.py:1588`). How large the old data is, and so how large the SQLite file becomes, is not known (section 9.1). *Revised 2026-12-02:* RAPD 2's results are not imported; RAPD 2's database is kept read-only with a small viewer, and outside systems look an id up in both (`rapd3-result-summary.md` section 10; ADR 0001 as amended). That is route A kept for good; route B and `rapd3-legacy` are dropped.
 
 ### 5.4 Worker
 
@@ -1048,7 +1050,7 @@ And ask the beamline how a completed file is announced. *Done when:* there is a 
 
 **Step 7. Cut-over.** The timing targets are measured on the actual pool and the decision exchange is agreed with the owner of the collection software. Then one beamline for a shift with staff watching, then for a run, then both. RAPD 2 becomes read-only.
 
-**Step 8. Legacy import.** Old results are loaded into the hub, and RAPD 2's services are switched off.
+**Step 8. Retiring RAPD 2.** RAPD 2's services are switched off; its database stays read-only with a small viewer for old results. *Revised 2026-12-02:* old results are no longer imported.
 
 Later, and not holding up cut-over (R 3.6): serial data, fragment-screening projects, processing of uploaded outside data, share links for people outside a group, readers for other detectors, and a PostgreSQL back end if a site asks for one.
 
@@ -1097,7 +1099,7 @@ Later, and not holding up cut-over (R 3.6): serial data, fragment-screening proj
 | 20 | Comparison with RAPD 2's MR and DIMPLE results | 2–4 | |
 | | **Structure solution** | **10–16** | |
 | 21 | Cut-over at NE-CAT | 2–3 | |
-| 22 | Legacy import and plain viewer | 2–3 | The first version's "a few weeks" |
+| 22 | Legacy import and plain viewer | 2–3 | The first version's "a few weeks". *Dropped 2026-12-02;* a read-only viewer on RAPD 2's database remains, much smaller |
 | | **Cut-over and old results** | **4–6** | |
 | | **Total to cut-over with old results imported** | **74–106** | |
 
@@ -1122,7 +1124,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 
 - Defer the `xia2` tool until after cut-over (about 1 to 2 weeks).
 - Let search across sessions, bundles and image display follow cut-over (about 5 to 7 weeks). They are new in RAPD3, so no user would lose anything at cut-over, but they are marked first release.
-- Keep RAPD 2's page for old results for longer, and do the legacy import later (2 to 3 weeks moved, not saved).
+- Keep RAPD 2's page for old results for longer, and do the legacy import later (2 to 3 weeks moved, not saved). *Moot from 2026-12-02:* there is no import.
 
 ---
 
@@ -1138,7 +1140,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 2. **Repositories.** *Answered 2026-11-28:* one public repository, `APS-24ID/rapd3`, holding the packages, with `rapd3-necat` in a private repository of its own.
 3. **Workers without a shared filesystem.** At NE-CAT the pool shares storage with the beamlines (R 11, decision 5). Should a machine that cannot see the storage be able to join elsewhere, with data and results moved through the hub? It widens "link any computer" and adds a file-transfer problem.
 4. **Users, groups and sessions away from NE-CAT.** For other sites and for a personal system, is a minimal built-in list of users and groups acceptable, and are sessions optional there?
-5. **Old results.** How large is the MongoDB data, how much is in GridFS, and do the file paths that results reference still exist? How far back must old results stay fully rendered, as opposed to listed with their summary and files? The answer sets the size of the SQLite file after the import.
+5. **Old results.** How large is the MongoDB data, how much is in GridFS, and do the file paths that results reference still exist? How far back must old results stay fully rendered, as opposed to listed with their summary and files? The answer sets the size of the SQLite file after the import. *Revised 2026-12-02:* there is no import; what remains is how long RAPD 2's database is kept.
 6. **The web framework.** Keep Angular with one renderer per question, as recommended, or take the opportunity to move to something smaller?
 7. **Other beamlines.** Is there a second site willing to try RAPD3 early? One real outside deployment is the best test of "simple to deploy anywhere".
 
@@ -1185,7 +1187,7 @@ Each line is inference unless marked.
 - How the Authenticator offers its records to other programs. Only its two schema files were read, for the requirements document.
 - hdf5plugin's current release and wheels: taken from the requirements document (R 5.3.2), not re-checked. The same goes for every other outside fact cited as "R".
 - Which MCP library the agent package would use, and its availability on PyPI: not checked; RAPD 2's server already depends on one.
-- How large the hub's SQLite file would be at NE-CAT, with or without the old results.
+- How large the hub's SQLite file would be at NE-CAT (old results are not imported, decided 2026-12-02).
 - What rule RAPD 2 applies to Phaser's scores to call a structure solved.
 - That SQLite is adequate at NE-CAT's load is an inference from SQLite's published guidance and RAPD 2's counts, not a measurement.
 

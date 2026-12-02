@@ -26,6 +26,38 @@ _Avoid_: Trigger, recipe, workflow step
 The one pipeline a site chooses to answer a question for the collection software. Its result is the one sent as the answer.
 _Avoid_: Default pipeline, main pipeline
 
+**Result**:
+What a finished job produced: its summary, display blocks, files and provenance. Kept as it was made, never rewritten.
+_Avoid_: Output, report
+
+**Summary**:
+The part of a result that every consumer reads, in the shape defined for its question and at a stated version of that shape. Two pipelines that answer the same question give summaries that can be compared field by field.
+_Avoid_: Result (for this part alone), statistics, header
+
+**File role**:
+What a file in a result is for, from a fixed list for its question, such as the merged data or the log. Consumers ask for a file by its role, never by its name.
+_Avoid_: File type, output name
+
+**Hand-over format**:
+The one format RAPD3 uses for a file role, such as MTZ for merged data. A program's own format is converted to it only when the file fills a role; the original stays in the work directory.
+_Avoid_: Native format, canonical format, standard format
+
+**Provenance**:
+The account of how a result was made: who asked and with which settings, what ran where, the inputs it used and the results it was built on. A result without it is not accepted.
+_Avoid_: Metadata, history
+
+**Record hash**:
+The checksum of a result's content together with the record hashes of the results it was built on. Changing any earlier result changes every record hash that depends on it.
+_Avoid_: Checksum (that is for a single file), fingerprint
+
+**Ledger**:
+The append-only list of every accepted result's record hash, each entry linked to the one before it, so that a result removed, reordered or added later shows.
+_Avoid_: Blockchain, audit log
+
+**Supersede**:
+What a newer result does to an older one it corrects. Both stay, and the older is never edited.
+_Avoid_: Replace, overwrite, update
+
 ### Running work
 
 **Hub**:

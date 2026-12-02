@@ -117,7 +117,7 @@ body:
   settings: { ... }        # checked by the hub against the pipeline's input schema
   inputs:
     dataset: {storage, files}               # read in place
-    artefacts: [{job_id, name, url, sha256}] # earlier jobs' outputs, fetched over HTTP (P 3.2)
+    artefacts: [{job_id, role, name, url, sha256}] # earlier jobs' outputs by file role, fetched over HTTP (P 3.2)
   time_limit_s, deadline?
   priority                 # as the hub ranked it
 ```
@@ -143,8 +143,8 @@ On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
 | `worker.ready` | At start, after each job, and when a probe finds a change | Pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), storage locations and mounts, rank, minimum priority, and any `abandoned` offers (section 8) |
 | `job.claimed` | On receiving an offer, before starting | — |
 | `job.refused` | The offer cannot be run (a safety check) | Reason |
-| `job.progress` | A step starts or finishes | Step name, `started` or `finished`, and what the step found (the cell after indexing, the statistics after scaling) |
-| `job.finished` | Once, at the end | Outcome (`succeeded`, `negative`, `failed` or `cancelled`), the result summary in the question's common shape, the uploaded files (name, sha256), and the reason if it failed |
+| `job.progress` | A step starts or finishes | Step name, `started` or `finished`, and on `finished` a `summary_partial`: the question's summary model with the fields reached so far (the cell after indexing, the statistics after scaling), checked for types only; optionally a log tail (`rapd3-result-summary.md` section 6) |
+| `job.finished` | Once, at the end | Outcome (`succeeded`, `negative`, `failed` or `cancelled`), the summary with its `summary_version`, display blocks, the files by role (`{role, name, sha256, size, format, where}`), provenance, and the reason if it failed. The hub validates all of it and computes the record hash (`rapd3-result-summary.md`; ADR 0007) |
 | `worker.stopping` | On a clean shutdown | Whether it is giving up a job |
 
 At the end of a job the worker uploads its files over HTTP, then sends `job.finished` naming them, then acknowledges the offer on `jobs:<worker>`, then sends `worker.ready`. A job therefore counts as done only once its result and files are with the hub. *Lost* is not a message: the hub concludes it from the heartbeat (section 8).
@@ -185,12 +185,13 @@ body:
 | `job.queued` | Priority, what it waits for |
 | `job.waiting` | Why no worker has taken it: workers that take it are busy, or none in the pool takes it, with what is missing (pipeline, program, version below minimum, GPU, storage location). Sent when the reason changes |
 | `job.started` | The worker's name |
-| `job.step` | Step name, started or finished, what the step found |
-| `job.finished` | Outcome (including `cancelled`), the result summary, file URLs, the result's record id in the shared record |
+| `job.step` | Step name, started or finished, and the partial summary |
+| `job.finished` | Outcome (including `cancelled`), the summary, files by role with URLs, the result's record id in the shared record and its record hash |
+| `ledger.head` | The ledger's latest `seq` and entry hash, daily and on demand (ADR 0007). It has no dataset or group; any reader may see it |
 | `job.lost` | Whether it was queued again, and the host the retry avoids |
 | `pool.versions_changed` | A worker's programs changed, or are below a pipeline's minimum: the worker, its host, each program's old and new version. For staff only; it has no dataset or group |
 
-`dataset_id` and the people fields are absent on `pool.*` events, which only staff receive.
+`dataset_id` and the people fields are absent on `pool.*` events, which only staff receive. They are absent on `ledger.head` too, which carries nothing private.
 
 `standard` marks the job whose result is the answer for the collection software, so a consumer that wants only answers watches for that. `group_id` is on every event so that the publisher and the hub's filter for Server-Sent Events can decide who may see it without a lookup. Events carry summaries, never whole files.
 
@@ -256,7 +257,7 @@ The core defines no outward message beyond the events of section 10.
 
 - **What NE-CAT's outside systems receive** and in what shape (P 8.2, item 3), and so what the publisher writes.
 - **How the NE-CAT sender learns a run is complete** from the beamline's streams, and so how it fills `modified`, `session_id` and `sample_id` (P 8.2, item 8).
-- **The result summary's shape** for each question, which `job.finished` and `event.job.finished` carry. It belongs to the contract (D 5.2), not to this design.
+- ~~**The result summary's shape**~~ for each question. *Decided 2026-12-02* in `rapd3-result-summary.md`, for the two questions phase 1 builds.
 - **A standby hub.** Out of phase 1 (section 14).
 - **Processing during collection.** The states for it now exist (section 3.1) and the planner is told each one, but no pipeline acts before `complete` or `aborted` (R 11.1 decision 12).
 - **The numbers** (heartbeat 5 s and 15 s, cancel grace 30 s, events kept 7 days, workers forgotten after 7 days) are first guesses for M4's failure tests to check.

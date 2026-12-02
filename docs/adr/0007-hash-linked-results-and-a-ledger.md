@@ -1,0 +1,30 @@
+# Results are hash-linked and entered in a ledger
+
+*Decided by the maintainer on 2026-12-02, who asked for a blockchain-like approach to data provenance. Details in `docs/research/rapd3-result-summary.md` section 9.*
+
+Every result carries a **record hash**: sha256 over the canonical JSON (RFC 8785) of its summary, its file references with their sha256, its provenance, and the record hashes of the results it was built on. Diffraction inputs enter through checksums of their master file and image range. Results therefore form a Merkle DAG, as commits do in git: a DIMPLE result's hash covers the mxi result it used, and through it the data.
+
+The hub appends each accepted result's record hash to a **ledger**, an append-only list of `{seq, record_hash, prev_entry_hash, time}` kept in its store and copied to the shared record. The hub publishes the ledger's head as an event daily and on demand, and a site may copy it somewhere it does not control. A correction never edits a result; a newer result **supersedes** it, and both stay. `rapd3 verify <result>` checks a result's hashes back to the data, its files against their checksums, and its place in the ledger.
+
+There is no distributed consensus, proof of work or second party that must agree.
+
+## Why
+
+Provenance listed beside a result shows how it was made, but not that the result, or anything it was built on, is unchanged since. A record hash that covers its inputs' hashes shows both: changing any earlier result breaks every hash after it. The ledger adds what the hashes cannot: that no result was removed, reordered or slipped in later. An anchor published outside the hub extends that to the hub's own operator.
+
+What a blockchain adds beyond these two properties is agreement among parties who do not trust each other. RAPD3 has one hub and one writer of its record (ADR 0001), so that part would add cost and machinery and buy nothing.
+
+## Considered Options
+
+- **Provenance as listed facts only** (D 5.1 as written). Rejected: it cannot show that a result or its lineage has not changed.
+- **Record hashes without a ledger.** Rejected: a removed or back-dated result would leave no trace.
+- **A public or permissioned blockchain.** Rejected: consensus among several parties solves a problem RAPD3 does not have, at the cost of a network to run and slower writes.
+- **Signing each result with a key per worker.** Deferred until a site asks. It would show which machine made a result, but needs keys on every worker and a way to revoke them.
+
+## Consequences
+
+- Results cannot be edited. A fix is a new result that supersedes the old, which ADR 0001's "never rewritten" already implied.
+- Every field that enters the hash must serialise the same way everywhere, so the contract fixes canonical JSON and the hub computes the hash, not the worker.
+- Imported results would sit outside the chain, which is one reason RAPD 2's results are not imported (ADR 0001 as amended 2026-12-02).
+- A deleted file can be shown to be missing, not recovered. Keeping files is a matter for storage and backups, not for the ledger.
+- `rapd3 verify` needs the files and the lineage to be reachable; a result whose inputs live on storage it cannot read is reported as partly verified.

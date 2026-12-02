@@ -1,0 +1,188 @@
+# RAPD3: what a result holds
+
+*Written 2026-12-02 in an interview with the maintainer. It fills in the contract's result (`rapd3-rebuild.md` section 5.1, "D 5.1" below): the summary for each question phase 1 builds, file roles and their hand-over formats, results in progress, display blocks and provenance. Two decisions have their own ADRs: hash-linked provenance and the ledger (ADR 0007), and hand-over formats (ADR 0008). P4 of `rapd3-phase1-components.md` is decided here (section 1).*
+
+A **result** is what a finished job produced: its summary, display blocks, files and provenance. It is kept as it was made and never rewritten. The terms are in `GLOSSARY.md`.
+
+## 1. Summaries are versioned contract models
+
+- Each question's summary is a Pydantic model in the contract, named with its version: `reduce/1`, `fit-ligand/1`. Every result stores `summary_version`.
+- **What makes a new version.** Adding an optional field keeps the version. Renaming or removing a field, changing its meaning or its units, or adding a required field makes a new one.
+- **Old results are never rewritten.** Readers read every version they meet; the page has a renderer for each.
+- **The hub checks.** It validates each summary against its model when the job finishes. A summary that does not validate makes the job `failed` with the reason "summary invalid", so a bad pipeline cannot put a malformed summary into the record.
+- **A new question is a contract release,** not a change to the hub: its summary model, its file roles and its view. This decides P4 of `rapd3-phase1-components.md` section 5.1.
+- **Shared parts.** Pieces used by more than one summary are models of their own: `Statistics`, `Resolution`, `CellSymmetry`, `Processing`, `Negative` and `FileRef`. A new version of a shared part is a new version of every summary that uses it.
+- **Fixed units.** Lengths in Å, angles in degrees, completeness in percent, R values and correlation coefficients as fractions, B factors in Å², times in seconds.
+- **`extras`.** Program-specific figures, such as XDS's ISa, go in `extras`, keyed `<program>.<name>`. Nothing reads them automatically; they are shown, and a figure that a consumer comes to depend on moves into the summary in a new optional field.
+- **An unreported figure is `null`,** never zero or absent.
+
+## 2. Which summaries phase 1 defines
+
+Only `reduce/1` (mxi) and `fit-ligand/1` (DIMPLE). The other four questions, `characterise`, `assess`, `combine` and `solve`, keep their one-line sketches in D 5.1 and get their shape when their first pipeline is built, under the rules here. Shapes written now would be guesses that the first real pipeline would break. `combine/1` will reuse `reduce/1`'s `Statistics`, `Resolution` and `CellSymmetry` unchanged and add the members, their standing and the clusters (ADR 0005), so merged data from one dataset and from a group compare in one table.
+
+## 3. `reduce/1`
+
+A reduction ends with merged data. `mxi-reduce` runs mxi and then `mxi merge`, with a CCP4 step after it if M0 shows DIMPLE needs one; there is no separate merge job. Free-R flags are made fresh in phase 1.
+
+### 3.1 Statistics
+
+`statistics.overall`, `statistics.inner` and `statistics.outer` are always present; `statistics.shells` is a list from low to high resolution. Each has the same fields, named after PDBx/mmCIF `reflns` and `reflns_shell`:
+
+| Field | Meaning |
+|---|---|
+| `d_res_low`, `d_res_high` | The shell's limits, Å |
+| `number_obs`, `number_unique` | Observed and unique reflections |
+| `percent_possible` | Completeness, percent |
+| `multiplicity` | |
+| `mean_i_over_sigma` | ⟨I/σ(I)⟩ after merging |
+| `r_merge`, `r_meas`, `r_pim` | Fractions |
+| `cc_half` | Fraction |
+| `anom_percent_possible`, `anom_multiplicity`, `cc_anom`, `anom_slope` | The anomalous figures; `null` without anomalous pairs |
+
+### 3.2 Resolution
+
+| Field | Meaning |
+|---|---|
+| `d_high` | The limit used |
+| `rule` | What set it: `cc_half` with its threshold, `i_over_sigma` with its threshold, `detector_edge`, `requested`, or `program_default` naming the program |
+| `estimates` | Where CC½ falls to 0.3 and I/σ to 2.0, and any others the program gives |
+| `anisotropic` | Optional: the limits along the principal directions |
+
+The rule is a pipeline setting a site may set; the default is the program's own.
+
+### 3.3 Cell and symmetry
+
+| Field | Meaning |
+|---|---|
+| `cell` | a, b, c, α, β, γ, each with its standard uncertainty |
+| `space_group` | Number and Hermann–Mauguin symbol, in the setting of the merged file |
+| `reindex` | The operator applied, if any |
+| `laue_group`, `laue_confidence` | The program's own figure; shown, not used for ranking across programs |
+| `ambiguous_screw_axes` | Axes whose screw component the data could not settle |
+| `alternatives` | Other space groups considered, best first, with their scores |
+| `pseudo_symmetry` | Optional, when the program reports it |
+
+Twinning belongs to `assess`.
+
+### 3.4 Processing
+
+| Field | Meaning |
+|---|---|
+| `images_used` | First, last and count |
+| `images_rejected` | Ranges, with reasons where given |
+| `fraction_indexed` | 0 to 1 |
+| `mosaicity` | `{value, unit, definition}`, the definition naming the program's meaning, such as `xds.reflecting_range_esd` or `dials.sigma_m`. Shown; not compared across programs |
+| `geometry` | Refined distance (mm), beam centre (mm, NXmx frame) and wavelength (Å), each beside the header value it started from. Staff can see drift, and the pool page can flag a beamline whose refined centre keeps moving |
+| `wilson_b` | Å², or `null` |
+| `timing` | Wall-clock seconds for each step: the figures M0 and the 30-second target are measured with |
+
+Anything else goes in `extras` until a consumer needs it.
+
+### 3.5 Negative results
+
+A job whose crystal says no is `negative`; software trouble is `failed`, with no summary.
+
+- `negative.reason` is one of `no_diffraction`, `too_few_spots`, `could_not_index`, `could_not_integrate`, `too_few_reflections`, `scaling_failed`, `merge_failed`.
+- `negative.message` is a sentence for a person.
+- The summary is filled as far as the job got: a dataset that indexed but would not integrate still has its cell.
+- A new reason is a new optional value. A reader that meets a reason it does not know shows it as "other" with the message.
+
+### 3.6 File roles
+
+| Role | Required | Hand-over format |
+|---|---|---|
+| `merged` | On success | MTZ with a `FreeR_flag` column |
+| `unmerged` | On success | Unmerged, scaled, multi-record MTZ with batches |
+| `integrated` | No | The program's integrated reflections, when kept |
+| `log` | Yes | UTF-8 text |
+| `report` | No | Self-contained HTML |
+| `other` | No | Any, with a label |
+
+## 4. `fit-ligand/1`
+
+DIMPLE places the project's model in the new data, refines it and lists the density the model does not explain. The summary reports figures and density; it does not judge whether anything bound.
+
+| Part | Fields |
+|---|---|
+| `model` | Which project model was used (sha256 and the project file it came from), and how it was placed: `rigid_body` or `molecular_replacement`, naming the program |
+| `refinement` | `r_work` and `r_free`, each `before` and `after`; RMS deviations of bonds and angles; `d_high` used; number of cycles; program and version |
+| `blobs` | Ordered by score, largest first, up to a site limit (default 10). Each: `position` (orthogonal Å), `peak_sigma` (mFo–DFc), `volume` (Å³), `score`, and `nearest`: up to three residues as chain, number and name, with distance in Å. An empty list is a valid success |
+
+- **No verdict on binding.** A rule that decides whether a ligand or fragment bound belongs later, to planner rules (ADR 0004) or the fragment-screening phase, where it can be tested against known hits. Until then people and later steps judge from `blobs`.
+- **Negative reasons:** `no_model` (the project has none), `cell_mismatch` (the model's cell is too far from the data's), `model_did_not_fit` (R-free after refinement above a site threshold, default 0.50).
+- **File roles:** `model` (required on success; mmCIF), `map_coefficients` (required on success; MTZ with 2mFo–DFc and mFo–DFc), `log`, `report` (optional), `other` with a label (blob pictures, a Coot script).
+
+## 5. Files and hand-over formats
+
+- **A file is referenced by role.** `files` is a list of `{role, name, sha256, size, format, where}`, where `where` is the hub and a URL, or a storage location and a path (P 3.2). Consumers ask by role, never by name: DIMPLE's input is "job <mxi>, role `merged`", and `job.offer`'s artefacts carry the role.
+- **One hand-over format per role** (ADR 0008). RAPD3 funnels the less common formats programs write into a few well-defined types, and only where a file fills a role:
+
+  | Role | Format |
+  |---|---|
+  | `merged` | MTZ with `FreeR_flag` |
+  | `unmerged` | Unmerged scaled multi-record MTZ with batches |
+  | `model` | mmCIF |
+  | `map_coefficients` | MTZ with 2mFo–DFc and mFo–DFc |
+  | `log` | UTF-8 text |
+  | `report` | Self-contained HTML |
+
+- **Conversion lives in the wrapper** of the program that produced the file, and is recorded in provenance (section 8).
+- **Native files are not uploaded.** They stay in the work directory and are listed in provenance.
+- **Each role's definition includes its required columns and labels,** and the hub checks them when the job finishes. A missing column makes the job `failed`.
+- **No extra convenience formats** in phase 1.
+
+## 6. Results in progress
+
+- Each `job.progress` for a finished step carries `summary_partial`: the same versioned model as the final summary, with only the fields reached so far. After indexing, `cell`, `space_group` and `processing.fraction_indexed`; after integration, mosaicity; after scaling, `statistics` and `resolution`.
+- The hub checks types only, since any field may be missing mid-job, and keeps the latest partial on the job. The final summary in `job.finished` replaces it and gets the full check.
+- The page and outside systems show a running job with the same renderer as a finished one, labelled "in progress, after <step>". A new pipeline gets live display without page code.
+- **A partial is never a result.** If the job fails, its last partial stays on the job record for staff and is not written to the shared record.
+- Display blocks and files are not sent mid-job, except a log tail.
+
+## 7. Display blocks
+
+A small, fixed, versioned set of block types, defined in the contract:
+
+| Type | Holds |
+|---|---|
+| `keyvalue` | Labelled values with units |
+| `table` | Columns with units, and rows |
+| `plot` | A Plotly figure as a plain object: data and layout, no scripts |
+| `image` | A file of the result by role, or `other` label, with a caption |
+| `text` | Short plain text: a log tail, a warning |
+| `viewer3d` | A `model` role and a `map_coefficients` role |
+
+- Each block has `type`, `title` and `version`. A new type is a contract release.
+- All blocks of one result together are at most a site limit, default 256 KB. Larger data goes in a file.
+- A reader that meets a type it does not know shows the title and "cannot display this block", and carries on.
+- **Blocks are presentation only.** Anything a later step, a ranking rule or a search needs is in the summary or a file role, never only in a block. A pipeline need send no blocks; its question's renderer shows the summary.
+
+## 8. Provenance
+
+D 5.1's four parts stay: the request, the execution, the lineage and the inputs. They gain:
+
+- **Execution: conversions.** For each hand-over file made from a native one, the native file's name, sha256 and format, and the conversion: program and command line, or `internal` with RAPD3's function name.
+- **Execution: natives.** What was left in the work directory, each with name, size and sha256, and the work directory's host and path. Enough to ask for one by hand, and to know it existed after the directory is cleaned.
+- **Inputs.** An input from another job is `{job_id, role, sha256}`, not a path; lineage is taken from those job ids, so the two cannot disagree. Diffraction images stay as master file and image range. A project file, such as DIMPLE's model, is `{project_id, file name, sha256}`.
+- **Settings.** The request records the settings as given and the complete settings after site and pipeline defaults. A rerun with the second set repeats the job; the page shows only what differs from the defaults.
+- **Checks.** The hub refuses a result whose provenance lacks a part, whose input sha256 does not match the file it handed out, or whose converted role file has no conversion record. Each is `failed` with the reason.
+
+## 9. Hash-linked results and the ledger
+
+Decided with ADR 0007. The maintainer asked for a blockchain-like approach to provenance; RAPD3 takes the two properties that matter and leaves out distributed consensus, which a single hub does not need.
+
+- **`record_hash`.** sha256 over the canonical JSON (RFC 8785) of the summary, the file references with their sha256, the provenance, and the `record_hash` of every input result. Diffraction inputs enter through checksums of their master file and image range. Results form a Merkle DAG: a DIMPLE result's hash covers the mxi result it used, and through it the data.
+- **The ledger.** The hub appends each accepted result's `record_hash` to an append-only ledger of `{seq, record_hash, prev_entry_hash, time}`, kept in its store and copied to the shared record.
+- **Anchoring.** The hub publishes the ledger's head (seq and hash) as an event daily and on demand. A site may copy it somewhere it does not control (remote, a mailing list, a public timestamp service), so that not even the hub's operator can rewrite history unnoticed. Optional, per site.
+- **Corrections** never edit a result. A newer result supersedes the older with a `supersedes` link; both stay in the chain.
+- **`rapd3 verify <result>`** recomputes hashes back through the lineage to the data, checks the files still on storage against their sha256, and checks the result's place in the ledger.
+- **What it does not promise.** A deleted file cannot be recovered, only shown to be missing. Signatures by individual workers wait until a site asks for them.
+
+## 10. RAPD3's results only
+
+The record holds only results RAPD3 made, each with full provenance and in the ledger. RAPD 2's results are not imported. This amends ADR 0001 and decision 5 of the phase 1 plan.
+
+- When RAPD 2 is retired, its processing stops and its MongoDB database becomes read-only and is kept. A small read-only viewer serves the old results (RAPD 2's present result pages, cut down, or remote's display); their files stay where they are. This is how requirement C14, "old results stay viewable", is met.
+- Remote and other consumers resolve a result id by looking in RAPD3's record first and then in RAPD 2's database. That code lives in remote. The ids cannot collide: both are fresh MongoDB object ids.
+- A person who wants an old dataset in RAPD3 asks RAPD3 to process it again, if the images still exist. The new result is an ordinary RAPD3 result.
+- `rapd3-legacy`, the import step and its effort are dropped from D 5.3, D 7 and D 8.3.

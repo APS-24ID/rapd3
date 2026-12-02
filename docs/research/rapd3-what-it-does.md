@@ -679,7 +679,7 @@ The marking column is my proposal against the maintainer's decisions, including 
 | C11 | View a model and maps in 3D | `MX/components/uglymol/` | — | — | BC, with B8 and B9 |
 | C12 | Search across sessions by sample, space group or resolution | — | Not present | None | FR (new; decided) |
 | C13 | Provenance of a result | Partial (section 3.4) | Record model unsettled across five open issues (`open-issues-analysis.md:105`, `:167-173`) | — | FR (decided: a requirement) |
-| C14 | Old results stay viewable | MongoDB | — | — | FR (carried over) |
+| C14 | Old results stay viewable | MongoDB | — | — | FR (carried over); in RAPD 2's own database, kept read-only, never imported (decision 26) |
 
 #### D. Staff, agents and operations
 
@@ -914,7 +914,7 @@ Statements here are verified from the owners' sources unless marked *excerpt onl
 | Adding a pipeline as one folder, no web code, no database change (target 4) | A pipeline is a command from a job file to a result file; a `describe` command gives its parameter schema, from which the request form and the agent tool are built; results carry display blocks (5.1, 5.2) | Holds | Kept; a tool now also declares the question it answers and returns the common result for that question (5.2) |
 | No Node to run it | The hub "serves the built web UI as static files" (5.3) | Holds, once releases ship the built page in the wheel | Stated: the page is built in CI and shipped inside the wheel (5.6) |
 | No Redis in the core | "Redis leaves the core"; it remains only as the NE-CAT ingest feed read by the watcher (5.3) | Holds | Kept; the Redis client is a dependency of the NE-CAT site package only (5.0) |
-| No MongoDB | PostgreSQL or SQLite inside the hub; old results frozen, then imported (5.3) | Holds | Kept (5.3) |
+| No MongoDB | PostgreSQL or SQLite inside the hub; old results frozen, then imported (5.3); *revised 2026-12-02:* frozen and never imported (decision 26) | Holds | Kept (5.3) |
 | No Slurm; a pool of ordinary computers; one job per machine | Section 6 | Holds | Kept (6) |
 | Built alongside RAPD 2 | Shadow running on the same input streams with separate outputs (8.2) | Holds | Kept (8.2) |
 | Old MongoDB results stay viewable | Route A, then B (5.3) | Holds | Kept (5.3) |
@@ -1241,3 +1241,15 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 20. **Planner rules are Python plugins.** The rules that decide which jobs follow a signal or a finished job are small pieces of Python, installed and found the way pipelines are, not rules kept as data. A rule only proposes jobs; the hub creates them and keeps every rule of the queue. Settings stay data. The reason: workflows after phase 1 need to wait for a group's members, retry with other settings and act on a whole campaign, which rules as data cannot say (`docs/adr/0004-planner-rules-are-python-plugins.md`).
 
 21. **A group's combine jobs are limited by the machines free to run them.** For each group and combine pipeline, at most one combine job waits, and members that arrive while it waits join it. Whenever a suitable machine is idle the waiting job starts, even if an earlier combine for the group is still running; a site may set a ceiling. Combines rank below a run's standard `reduce`. An earlier combine still running is left to finish, and the group's summary shows the finished result covering the most members (`docs/adr/0005-group-combines-limited-by-free-machines.md`).
+
+### 11.4 Decisions of 2026-12-02
+
+22. **Workers take named pipelines and are chosen by rank.** No kinds or labels; a job qualifies for a worker by pipeline, programs and versions, storage location and minimum priority, and rank chooses among them (`docs/adr/0006-workers-take-named-pipelines-and-are-chosen-by-rank.md`).
+
+23. **What a result holds.** Each question's summary is a versioned contract model that the hub checks; files are referenced by role; a running job reports a partial summary in the same model; display blocks are for presentation only (`rapd3-result-summary.md`).
+
+24. **Provenance is hash-linked, like a blockchain without consensus.** Each result's record hash covers the results it was built on, and every accepted result is entered in a hash-chained ledger whose head can be published outside the hub (`docs/adr/0007-hash-linked-results-and-a-ledger.md`).
+
+25. **One hand-over format for each file role.** Less common formats are funnelled into a few well-defined types, and only where a file fills a role, so that later steps by programs and people are simpler (`docs/adr/0008-one-hand-over-format-per-file-role.md`).
+
+26. **RAPD3's results only.** RAPD 2's results are not imported into RAPD3's record. They stay viewable from RAPD 2's database, kept read-only (C14).
