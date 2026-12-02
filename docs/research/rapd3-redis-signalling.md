@@ -69,6 +69,21 @@ The full order is therefore: optionally `anticipated`, then `started`, any numbe
 - *It may not happen.* `withdrawn` cancels it; without one, it expires if no `started` follows within a site-set time, 30 minutes by default. Either way a held worker is released.
 - *Matching.* By the planned path when the sender knows it; otherwise `sender_ref` links the anticipated signal to the later ones, the one place `sender_ref` is used for matching.
 
+### 3.2 What the hub does with each state in phase 1 (decided 2026-12-02)
+
+Processing during collection stays out for now (R 11.1 decision 12).
+
+| State | The hub | Event |
+|---|---|---|
+| `anticipated` | Prepares (section 3.1) | `dataset.anticipated` |
+| `withdrawn`, or an anticipated dataset that expires | Releases what it prepared | `dataset.withdrawn` |
+| `started` | Records the dataset as *collecting*; no jobs | `dataset.collecting` |
+| `progress` | Updates the frame count; no jobs | `dataset.progress` |
+| `complete` | Records the dataset; the planner starts the standard jobs | `dataset.complete` |
+| `aborted` | Records the dataset as aborted. The planner treats it as complete when `frames_written` meets the pipeline's minimum, which the pipeline's input schema states, so a short run is still integrated; otherwise no jobs | `dataset.aborted` |
+
+The page can show "collecting, 1,200 of 3,600 frames" with nothing processing yet. Progress events go out like any other, but once a newer one exists for the same dataset the hub drops the older ones from its table, so they do not flood the event log. The planner rules (ADR 0004) already listen for a signal arriving; they are told its state, which is how a later pipeline can start during collection without a change to the core.
+
 ## 4. A dataset signalled twice (decided 2026-12-01)
 
 The hub knows a dataset by its storage location and the path of its master file. A second `complete` signal for a dataset it already holds makes no new dataset and no new standard jobs; the hub logs it and acknowledges the message. This covers a sender that restarts and sends again what it had not had confirmed, a beamline that sends twice, and `rapd3 process` on a file already processed.
@@ -152,7 +167,9 @@ body:
 
 | Kind | Carries |
 |---|---|
-| `dataset.recorded` | Beamline, kind (snapshot or run), files, what the hub matched it to |
+| `dataset.anticipated`, `dataset.withdrawn` | What is expected, or why it will not come (section 3.2) |
+| `dataset.collecting`, `dataset.progress` | Frames expected and written |
+| `dataset.complete`, `dataset.aborted` | Beamline, kind (snapshot or run), files, frames written, what the hub matched it to |
 | `job.queued` | Priority, what it waits for |
 | `job.started` | The worker's name |
 | `job.step` | Step name, started or finished, what the step found |
