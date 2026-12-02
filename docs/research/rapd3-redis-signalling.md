@@ -96,3 +96,11 @@ On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
 | `worker.stopping` | On a clean shutdown | Whether it is giving up a job |
 
 At the end of a job the worker uploads its files over HTTP, then sends `job.finished` naming them, then acknowledges the offer on `jobs:<worker>`, then sends `worker.ready`. A job therefore counts as done only once its result and files are with the hub. *Lost* is not a message: the hub concludes it from the heartbeat (section 8).
+
+## 8. Heartbeats and lost jobs (decided 2026-12-01)
+
+- **The key.** `hb:<worker>` holds `idle` or `<job_id>:<attempt>`. The worker renews it every 5 seconds with a 15-second expiry, so three missed renewals make it vanish. Both are defaults a site can change.
+- **Lost.** The hub checks every few seconds. When a worker's key has gone and its offer is still unacknowledged, the job is *lost*, and the pipeline's rule decides whether it is queued once more, as a new attempt, or failed. After the hub itself restarts it waits one expiry period before judging any worker (ADR 0003).
+- **A worker that restarts.** On start it looks for offers it had not acknowledged. It does not run them: it acknowledges them and lists them as `abandoned` in its `worker.ready`, and the hub marks those jobs lost at once rather than waiting for the key to expire.
+- **A worker that was cut off and comes back.** If the job was marked lost and queued again meanwhile, the old worker's reports name the old attempt. The hub drops them and sends `job.cancel` on that worker's `control:<worker>` stream; the worker stops the job and reports ready.
+- **Time limit.** A job past its `time_limit_s` is cancelled the same way and marked *failed* with the reason "time limit". It is not *lost*: its worker was still answering.
