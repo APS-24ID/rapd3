@@ -28,7 +28,7 @@ One message type, `signal.dataset`, on the `signals` stream. It carries a state,
 ```
 type: signal.dataset    v: 1    from: sender:<beamline> | cli:<user>
 body:
-  state:        "complete"                 # the only value in phase 1
+  state:        "complete"                 # see section 3.1 for the others
   kind:         "snapshot" | "run"
   storage:      "<named storage location>" # where workers read the data (P 3.2)
   files:        ["<path to the NXmx master file>"]  # two for a snapshot pair
@@ -43,6 +43,17 @@ body:
 ```
 
 Paths are relative to the named storage location, so a worker that mounts it elsewhere still finds the files. The hub fills in what is missing (the session from the directory, the sample, the project) and records the dataset; the sender decides nothing. The command line's `rapd3 process` goes through the hub's HTTP interface, which puts the same message on the stream with `from: cli:<user>`.
+
+### 3.1 The states (decided 2026-12-02)
+
+| State | Sent when | Extra body fields |
+|---|---|---|
+| `started` | The detector has begun writing | `expected_frames`, the header values it has (oscillation, exposure, wavelength, distance) |
+| `progress` | Frames have arrived, every so many frames or seconds as the sender chooses | `frames_written` |
+| `complete` | All frames are written and the file is closed | `frames_written`, `modified` |
+| `aborted` | Collection stopped early and the file was closed short | `frames_written`, `modified`, `reason?` |
+
+For one dataset the order is `started`, any number of `progress`, then one of `complete` or `aborted`. Only the last is required: a sender may go straight to `complete`, as phase 1's senders will. Files deleted or moved after collection are not signalled; that is about storage, which RAPD3 does not watch.
 
 ## 4. A dataset signalled twice (decided 2026-12-01)
 
