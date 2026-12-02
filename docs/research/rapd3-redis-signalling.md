@@ -2,6 +2,10 @@
 
 *Written 2026-12-01 and 2026-12-02 in an interview with the maintainer; the initial design is complete. It fills in what ADR 0003 left open: what each message carries and how the streams behave. Decisions are dated as they are made.*
 
+![RAPD3's Redis signalling: who writes and reads each stream, and one dataset from signal to answer](figures/rapd3-redis-signalling.png)
+
+*Drawn by `figures/make_signalling_figure.py`.*
+
 ## 1. The envelope (decided 2026-12-01)
 
 Every entry on every RAPD3 stream (`signals`, `records`, `jobs:*`, `worker-events`, `control:*`, `events`) has the same top-level fields:
