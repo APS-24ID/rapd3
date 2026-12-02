@@ -111,3 +111,27 @@ At the end of a job the worker uploads its files over HTTP, then sends `job.fini
 - **Given to a worker.** The hub sends `job.cancel` {job_id, attempt, reason} on `control:<worker>`, which the worker reads alongside its job stream. The worker stops the pipeline, ending the program's whole process group so no child program is left running, uploads the logs so far, sends `job.finished` with outcome `cancelled`, acknowledges the offer and sends `worker.ready`.
 - **No answer in 30 seconds.** The hub marks the job cancelled anyway and gives that worker nothing new until it sends `worker.ready` again.
 - **Jobs waiting on it**, such as a DIMPLE waiting for its mxi, are cancelled too, since they cannot run without it. A cancel for a time limit is recorded as *failed* (section 8), and the jobs waiting on it are cancelled.
+
+## 10. Events (decided 2026-12-01)
+
+The hub writes each event to its table first, then to the `events` stream, so both hold the same thing.
+
+```
+type: event.<kind>    v: 1    from: hub
+body:
+  seq:        <the event's number in the hub's table; also its Server-Sent Events id>
+  dataset_id, job_id?, attempt?, question?, pipeline?, standard: true|false
+  session_id, group_id, project_id?, sample_id?   # for deciding who may see it
+  ...what the kind carries
+```
+
+| Kind | Carries |
+|---|---|
+| `dataset.recorded` | Beamline, kind (snapshot or run), files, what the hub matched it to |
+| `job.queued` | Priority, what it waits for |
+| `job.started` | The worker's name |
+| `job.step` | Step name, started or finished, what the step found |
+| `job.finished` | Outcome (including `cancelled`), the result summary, file URLs, the result's record id in the shared record |
+| `job.lost` | Whether it was queued again |
+
+`standard` marks the job whose result is the answer for the collection software, so a consumer that wants only answers watches for that. `group_id` is on every event so that the publisher and the hub's filter for Server-Sent Events can decide who may see it without a lookup. Events carry summaries, never whole files.
