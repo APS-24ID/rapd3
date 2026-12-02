@@ -1,6 +1,6 @@
 # Redis carries the messages between RAPD3's own processes
 
-*Decided by the maintainer on 2026-11-30. Supersedes ADR 0002.*
+*Decided by the maintainer on 2026-11-30. Supersedes ADR 0002. Amended 2026-12-01: the hub assigns each job to an idle worker through that worker's own stream, instead of workers pulling from a stream per kind and label (see `docs/research/rapd3-redis-signalling.md`, section 6).*
 
 RAPD3's own processes pass messages to each other through Redis (or Valkey, which accepts the same commands). These processes are the hub, the workers, the senders, the record adapter and the publisher. Redis carries:
 
@@ -33,7 +33,8 @@ People do not talk to Redis. The web page, the command line's person-facing comm
 |---|---|
 | Data ready (from a sender) | Stream `signals`, consumer group `hub` |
 | Record changes from a site's adapter | Stream `records`, consumer group `hub` |
-| A job ready to run | One stream for each kind and machine label, such as `jobs:reduce` or `jobs:reduce:gpu`, consumer group `workers`. A worker reads one entry only when it is idle. The hub adds a job only once nothing holds it back, so waiting for another job and the standard-first rule stay in the hub. Urgent work goes on a second stream for each kind, which workers read first. |
+| A worker ready for work | `worker.ready` on `worker-events`, with the worker's kinds, what it has and its labels, sent when it starts and after each job |
+| A job assigned to a worker | Stream `jobs:<worker>`, read by that worker alone. The hub picks the most important job the idle worker can run and adds it there, so priority, the standard-first rule, waiting for another job, limits such as ADR 0005's and label matching all stay in the hub. *Before 2026-12-01:* one stream for each kind and label, such as `jobs:reduce:gpu`, pulled by idle workers, with a second stream for urgent work. |
 | Claim, progress, result summary, failure | Stream `worker-events`, consumer group `hub`. A worker acknowledges its job entry only after it has sent the job's last message. |
 | Heartbeat | Key `hb:<worker>` with a short expiry, renewed every few seconds |
 | Cancel | Stream `control:<worker>`, read by that worker alone |
@@ -53,7 +54,7 @@ Result files are not sent through Redis. Messages are small JSON documents. File
 
 Each kind of process gets its own Redis user, defined with ACLs and limited to its keys:
 
-- a worker reads its own kinds' job streams and its control stream, and writes `worker-events` and its heartbeat key;
+- a worker reads its own job stream and its control stream, and writes `worker-events` and its heartbeat key;
 - a sender writes only `signals`;
 - the publisher reads only `events`.
 
@@ -73,7 +74,7 @@ Redis traffic between hosts uses TLS. A worker therefore holds Redis credentials
 - The core carries a message layer with two back ends, and both must pass the same tests, including the kill tests below. The local back end is a small amount of code on SQLite, which the hub already uses.
 - The core depends on the `redis` Python client (MIT).
 - A worker reaches Redis, and reaches the hub over HTTP only to upload files. A machine behind a firewall needs both, or a TLS-terminating proxy.
-- The hub needs no long-polling claim endpoint and workers need no polling: a blocked `XREADGROUP` hands a job to an idle worker as soon as the hub adds it.
+- The hub needs no long-polling claim endpoint and workers need no polling: a worker waits on its own stream with a blocked `XREADGROUP` and receives a job as soon as the hub assigns it.
 - The publisher in a site package reads the `events` stream directly. At NE-CAT it reshapes the events for remote and the collection software, including the old pub/sub channels where their listeners still need them. Systems that can read a stream may follow `events` with their own read-only user and consumer group.
 - At NE-CAT RAPD3 should use its own Redis server, or at least its own key prefix and users, so that RAPD 2's queues and the beamline's streams are untouched while the two run side by side.
 - Redis's licence, which changed in 2024, now matters to every installation. Valkey (BSD) can stand in, and the core uses only streams, consumer groups, expiring keys and ACLs, which both support.

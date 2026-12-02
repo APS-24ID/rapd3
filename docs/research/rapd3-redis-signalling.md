@@ -71,3 +71,13 @@ body:
 ```
 
 The hub's store stays the record of the job; the offer is a copy. Every report a worker sends names `job_id` and `attempt`, so the hub can drop reports from a worker that was marked lost and came back after the job was queued again. A worker that takes an offer it cannot run, because it lacks the pipeline, the version or a label, reports `job.refused` rather than running it or leaving it pending.
+
+## 6. How a job reaches a worker (decided 2026-12-01; amends ADR 0003)
+
+The hub assigns jobs; workers do not pull from shared streams.
+
+1. A worker sends `worker.ready` on `worker-events` when it starts and after each job, with its kinds, what it has (programs and versions, cores, memory, GPU) and its labels.
+2. The hub picks the most important waiting job that worker can run and adds a `job.offer` to `jobs:<worker>`, which only that worker's Redis user can read.
+3. The worker, waiting on its stream with a blocked `XREADGROUP`, receives it at once.
+
+This puts every scheduling choice in one place, the hub, which already decides what runs: priority at any number of levels, the standard-first rule, waiting for another job, ADR 0005's limit on combine jobs, and matching any combination of labels. ADR 0003's stream for each kind and label, pulled by idle workers, is dropped, with its separate urgent streams: a job needing several labels would have needed a stream for each combination, and a worker reading several streams at once gets whichever entry is there, not the most important. The cost is one more message before a job starts, a few milliseconds. A worker never receives a job it cannot run; `job.refused` stays as a safety check.
