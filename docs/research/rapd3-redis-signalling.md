@@ -81,3 +81,18 @@ The hub assigns jobs; workers do not pull from shared streams.
 3. The worker, waiting on its stream with a blocked `XREADGROUP`, receives it at once.
 
 This puts every scheduling choice in one place, the hub, which already decides what runs: priority at any number of levels, the standard-first rule, waiting for another job, ADR 0005's limit on combine jobs, and matching any combination of labels. ADR 0003's stream for each kind and label, pulled by idle workers, is dropped, with its separate urgent streams: a job needing several labels would have needed a stream for each combination, and a worker reading several streams at once gets whichever entry is there, not the most important. The cost is one more message before a job starts, a few milliseconds. A worker never receives a job it cannot run; `job.refused` stays as a safety check.
+
+## 7. What a worker reports (decided 2026-12-01)
+
+On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
+
+| Type | When | Body |
+|---|---|---|
+| `worker.ready` | At start and after each job | Kinds, what it has, labels |
+| `job.claimed` | On receiving an offer, before starting | — |
+| `job.refused` | The offer cannot be run (a safety check) | Reason |
+| `job.progress` | A step starts or finishes | Step name, `started` or `finished`, and what the step found (the cell after indexing, the statistics after scaling) |
+| `job.finished` | Once, at the end | Outcome (`succeeded`, `negative` or `failed`), the result summary in the question's common shape, the uploaded files (name, sha256), and the reason if it failed |
+| `worker.stopping` | On a clean shutdown | Whether it is giving up a job |
+
+At the end of a job the worker uploads its files over HTTP, then sends `job.finished` naming them, then acknowledges the offer on `jobs:<worker>`, then sends `worker.ready`. A job therefore counts as done only once its result and files are with the hub. *Lost* is not a message: the hub concludes it from the heartbeat (section 8).
