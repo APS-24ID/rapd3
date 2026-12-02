@@ -119,20 +119,20 @@ body:
     dataset: {storage, files}               # read in place
     artefacts: [{job_id, name, url, sha256}] # earlier jobs' outputs, fetched over HTTP (P 3.2)
   time_limit_s, deadline?
-  labels: [...]            # what the job was routed by
+  priority                 # as the hub ranked it
 ```
 
-The hub's store stays the record of the job; the offer is a copy. Every report a worker sends names `job_id` and `attempt`, so the hub can drop reports from a worker that was marked lost and came back after the job was queued again. A worker that takes an offer it cannot run, because it lacks the pipeline, the version or a label, reports `job.refused` rather than running it or leaving it pending.
+The hub's store stays the record of the job; the offer is a copy. Every report a worker sends names `job_id` and `attempt`, so the hub can drop reports from a worker that was marked lost and came back after the job was queued again. A worker that takes an offer it cannot run, because it lacks the pipeline, a program at the minimum version or the storage location, reports `job.refused` rather than running it or leaving it pending.
 
-## 6. How a job reaches a worker (decided 2026-12-01; amends ADR 0003)
+## 6. How a job reaches a worker (decided 2026-12-01, revised 2026-12-02; amends ADR 0003)
 
 The hub assigns jobs; workers do not pull from shared streams.
 
-1. A worker sends `worker.ready` on `worker-events` when it starts and after each job, with its kinds, what it has (programs and versions, cores, memory, GPU) and its labels.
-2. The hub picks the most important waiting job that worker can run and adds a `job.offer` to `jobs:<worker>`, which only that worker's Redis user can read.
+1. A worker sends `worker.ready` on `worker-events` when it starts, after each job and when a probe finds its programs changed. It carries the pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), the storage locations it reads with where it mounts each, its rank and its minimum priority.
+2. Whenever a worker becomes idle, a job is queued or a hold runs out, the hub takes waiting jobs in priority order and offers each to the best qualifying idle worker, adding a `job.offer` to `jobs:<worker>`, which only that worker's Redis user can read. Which workers qualify, the rank order and the hold are in ADR 0006 and the phase 1 plan, section 3.2.
 3. The worker, waiting on its stream with a blocked `XREADGROUP`, receives it at once.
 
-This puts every scheduling choice in one place, the hub, which already decides what runs: priority at any number of levels, the standard-first rule, waiting for another job, ADR 0005's limit on combine jobs, and matching any combination of labels. ADR 0003's stream for each kind and label, pulled by idle workers, is dropped, with its separate urgent streams: a job needing several labels would have needed a stream for each combination, and a worker reading several streams at once gets whichever entry is there, not the most important. The cost is one more message before a job starts, a few milliseconds. A worker never receives a job it cannot run; `job.refused` stays as a safety check.
+This puts every scheduling choice in one place, the hub, which already decides what runs: priority at any number of levels, the standard-first rule, waiting for another job, ADR 0005's limit on combine jobs, and matching on pipeline, programs, storage and rank (ADR 0006). ADR 0003's stream for each kind and label, pulled by idle workers, is dropped, with its separate urgent streams: a job needing several labels would have needed a stream for each combination, and a worker reading several streams at once gets whichever entry is there, not the most important. The cost is one more message before a job starts, a few milliseconds. A worker never receives a job it cannot run; `job.refused` stays as a safety check.
 
 ## 7. What a worker reports (decided 2026-12-01)
 
@@ -140,7 +140,7 @@ On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
 
 | Type | When | Body |
 |---|---|---|
-| `worker.ready` | At start and after each job | Kinds, what it has, labels |
+| `worker.ready` | At start, after each job, and when a probe finds a change | Pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), storage locations and mounts, rank, minimum priority, and any `abandoned` offers (section 8) |
 | `job.claimed` | On receiving an offer, before starting | — |
 | `job.refused` | The offer cannot be run (a safety check) | Reason |
 | `job.progress` | A step starts or finishes | Step name, `started` or `finished`, and what the step found (the cell after indexing, the statistics after scaling) |
@@ -183,10 +183,14 @@ body:
 | `dataset.collecting`, `dataset.progress` | Frames expected and written |
 | `dataset.complete`, `dataset.aborted` | Beamline, kind (snapshot or run), files, frames written, what the hub matched it to |
 | `job.queued` | Priority, what it waits for |
+| `job.waiting` | Why no worker has taken it: workers that take it are busy, or none in the pool takes it, with what is missing (pipeline, program, version below minimum, GPU, storage location). Sent when the reason changes |
 | `job.started` | The worker's name |
 | `job.step` | Step name, started or finished, what the step found |
 | `job.finished` | Outcome (including `cancelled`), the result summary, file URLs, the result's record id in the shared record |
-| `job.lost` | Whether it was queued again |
+| `job.lost` | Whether it was queued again, and the host the retry avoids |
+| `pool.versions_changed` | A worker's programs changed, or are below a pipeline's minimum: the worker, its host, each program's old and new version. For staff only; it has no dataset or group |
+
+`dataset_id` and the people fields are absent on `pool.*` events, which only staff receive.
 
 `standard` marks the job whose result is the answer for the collection software, so a consumer that wants only answers watches for that. `group_id` is on every event so that the publisher and the hub's filter for Server-Sent Events can decide who may see it without a lookup. Events carry summaries, never whole files.
 

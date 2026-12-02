@@ -16,7 +16,7 @@ _Avoid_: Tool, workflow, task, recipe
 
 **Question**:
 One of the fixed things a pipeline can answer, such as `characterise`, `reduce` or `fit-ligand`. Pipelines that answer the same question return results in the same shape.
-_Avoid_: Job type, pipeline type
+_Avoid_: Job type, pipeline type, kind
 
 **Planner rule**:
 A small piece of code that is told what happened, such as a job ending, and proposes the jobs that should follow. The hub decides whether and when they run.
@@ -33,16 +33,24 @@ The one service that holds RAPD3's records and its queue of jobs, and decides wh
 _Avoid_: Server, controller, control, backend
 
 **Worker**:
-The program on a compute machine that takes jobs from the hub one at a time and runs them.
+The program on a compute machine that takes jobs from the hub one at a time and runs them. It is started with the pipelines it takes, so two pipelines that answer the same question can be kept on different machines. A machine may run several workers, each taking its own share of the machine.
 _Avoid_: Launcher, node, agent, runner
 
 **Pool**:
 The machines whose workers are currently connected to a hub. A machine joins by starting a worker and leaves by stopping it.
 _Avoid_: Cluster, farm
 
+**Rank**:
+A worker's place in the order of preference among the workers that take the same pipeline. A job goes to the best-ranked worker that is free, and an urgent job may wait briefly for one.
+_Avoid_: Tier, weight
+
 **Job**:
 A request to run one pipeline on one dataset or dataset group, with its settings and its outcome.
 _Avoid_: Task, process, submission
+
+**Priority**:
+How soon a job should run. A standard job that owes the collection software an answer comes first, then a job a person is waiting for, then work started automatically.
+_Avoid_: Urgency, importance
 
 **Negative**:
 The outcome of a job that ran to the end and whose answer is no, such as "could not index". Not a failure.
@@ -153,3 +161,7 @@ _Avoid_: Beamline (a site can have several), facility, deployment
 **Site package**:
 The separately installed code that connects RAPD3 to one site's systems, such as its sender and its feeds.
 _Avoid_: Site file, site adapter, plugin
+
+**Storage location**:
+A named place where datasets and work directories are kept, such as a beamline's storage. A dataset is found by its storage location and a path within it, and each machine may mount the location somewhere different. A job runs only on a worker that can read its dataset's storage location.
+_Avoid_: Volume, mount, disk, tier

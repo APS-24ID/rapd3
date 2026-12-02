@@ -5,7 +5,7 @@
 When a dataset joins a group, the planner's rule proposes a `combine` job for the group (ADR 0004). The hub limits these jobs with one rule of the queue, applied to every combine pipeline:
 
 - **At most one waits.** For each group and combine pipeline, at most one combine job waits in the queue. A member that arrives while it waits joins that job instead of adding another. The job's members are fixed when a worker takes it.
-- **As many run as there are free machines.** Whenever a machine that takes `combine` and has the pipeline's programs is idle, the waiting job starts, even if an earlier combine for the same group and pipeline is still running. A site may set a ceiling on how many run at once for one group.
+- **As many run as there are free machines.** Whenever a worker that takes the combine pipeline and has its programs is idle (ADR 0006), the waiting job starts, even if an earlier combine for the same group and pipeline is still running. A site may set a ceiling on how many run at once for one group.
 - **Below the standard work.** Combine jobs rank below a run's standard `reduce`, so a large group cannot hold back the next dataset's answer.
 - **Earlier ones finish.** A combine still running when a later one starts with more members is left to finish. Its result is a correct merge of the members it had and is kept. The group's summary shows the finished result that covers the most members, and of those the latest.
 

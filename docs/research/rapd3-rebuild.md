@@ -604,6 +604,8 @@ Recommendation, unchanged: A during the transition, because it is free and RAPD 
 
 ### 5.4 Worker
 
+*Revised 2026-12-02 (ADR 0006): a worker takes named pipelines, not kinds, and is chosen by rank; it joins with a one-time token from the hub; several workers may share a machine. The phase 1 plan, section 3.2, has the current design; the bullets below keep the earlier wording.*
+
 **Requirements.** A worker finds the crystallography programs on its machine and reports what it can run; missing programs never stop RAPD3 starting (R 5.1, target 2). Adding a computer is pip install plus one command with the hub's addresses and the machine's credentials, with no edit to a central file (target 3). A machine states which kinds of job it takes and what it has: programs, cores, GPU (R 11, decision 5). One job per machine (settled).
 
 - **Interface.** *Revised 2026-11-30 (ADR 0003).* Outbound connections only: to the hub's Redis for jobs, reports, heartbeats and cancels, and to the hub over HTTP to upload result files. Its whole configuration is on its own machine: the addresses of the hub and its Redis, the worker's Redis user and password, the kinds of job it takes, optionally a shell snippet that sets up the programs on this machine, and optionally a path prefix if it mounts the storage differently.
@@ -864,7 +866,7 @@ For TypeScript, pg-boss retries a job that has been active longer than `expireIn
 
 ### 6.4 Recommendation
 
-*Revised 2026-11-28 for SQLite as the default store, routing by kind, and the standard job ahead of a group's extras. Revised 2026-11-30: workers reach the hub through Redis streams, not HTTP (ADR 0003). The jobs table, the qualifying rules, priorities, leases and the sweep are unchanged; what changes is how a job reaches a worker and how its reports come back.*
+*Revised 2026-12-02: routing is by named pipeline, programs and versions, storage location and minimum priority, with rank choosing among qualifying workers and a hold for urgent jobs (ADR 0006); "kind" below should be read as "pipeline".* *Revised 2026-11-28 for SQLite as the default store, routing by kind, and the standard job ahead of a group's extras. Revised 2026-11-30: workers reach the hub through Redis streams, not HTTP (ADR 0003). The jobs table, the qualifying rules, priorities, leases and the sweep are unchanged; what changes is how a job reaches a worker and how its reports come back.*
 
 **Recommendation: own the jobs table, inside the hub, and hand jobs to workers through Redis.**
 
