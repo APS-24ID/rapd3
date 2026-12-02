@@ -52,3 +52,22 @@ The hub knows a dataset by its storage location and the path of its master file.
 - *Processing again on purpose.* That is a job with chosen settings (`rapd3 rerun <dataset>`, or the page), which P 3.3 already covers. `rapd3 process` on a known file says so and points there.
 
 `sender_ref` is kept for tracing, not identity: the command line has none, and two senders could reuse each other's.
+
+## 5. A job on its stream (decided 2026-12-01)
+
+The hub offers a job with one message that carries everything a worker needs to start, so starting costs no request to the hub:
+
+```
+type: job.offer    v: 1    from: hub
+body:
+  job_id, attempt          # attempt counts up each time a lost job is queued again
+  question, pipeline, pipeline_version?   # such as reduce, mxi-reduce
+  settings: { ... }        # checked by the hub against the pipeline's input schema
+  inputs:
+    dataset: {storage, files}               # read in place
+    artefacts: [{job_id, name, url, sha256}] # earlier jobs' outputs, fetched over HTTP (P 3.2)
+  time_limit_s, deadline?
+  labels: [...]            # what the job was routed by
+```
+
+The hub's store stays the record of the job; the offer is a copy. Every report a worker sends names `job_id` and `attempt`, so the hub can drop reports from a worker that was marked lost and came back after the job was queued again. A worker that takes an offer it cannot run, because it lacks the pipeline, the version or a label, reports `job.refused` rather than running it or leaving it pending.
