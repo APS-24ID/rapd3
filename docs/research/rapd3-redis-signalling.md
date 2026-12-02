@@ -135,3 +135,11 @@ body:
 | `job.lost` | Whether it was queued again |
 
 `standard` marks the job whose result is the answer for the collection software, so a consumer that wants only answers watches for that. `group_id` is on every event so that the publisher and the hub's filter for Server-Sent Events can decide who may see it without a lookup. Events carry summaries, never whole files.
+
+## 11. How long streams keep entries (decided 2026-12-01)
+
+Redis holds everything in memory, so each stream has a rule. Both periods below are site settings.
+
+- **Streams the hub reads** (`signals`, `records`, `worker-events`). The hub trims each up to the last entry it has acknowledged, never further. If the hub is down for a day, signals wait. A length cap (`MAXLEN`) is not used here: it could drop signals nobody has read, which is the kind of silent loss RAPD3 is built to end.
+- **A worker's `jobs:<worker>` and `control:<worker>`.** The hub trims them up to what the worker has acknowledged, and deletes both, with the heartbeat key, once the worker has been gone for a set period (7 days by default).
+- **`events`.** Trimmed by age, 7 days by default. The hub's table stays the complete log. A consumer whose last-seen id is older than the stream's oldest entry has missed something: it catches up from the hub over HTTP (`GET /events?after=<seq>`, the feed the hub's Server-Sent Events use), with its own service credentials, then returns to the stream.
