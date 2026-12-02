@@ -84,6 +84,14 @@ Processing during collection stays out for now (R 11.1 decision 12).
 
 The page can show "collecting, 1,200 of 3,600 frames" with nothing processing yet. Progress events go out like any other, but once a newer one exists for the same dataset the hub drops the older ones from its table, so they do not flood the event log. The planner rules (ADR 0004) already listen for a signal arriving; they are told its state, which is how a later pipeline can start during collection without a change to the core.
 
+### 3.3 States out of order (decided 2026-12-02)
+
+- A state behind the dataset's current one, such as a redelivered `progress` after `complete` or a second `started`, is dropped and logged.
+- `complete` after `aborted` is the sender correcting itself: the dataset becomes complete and the planner is told, so it starts any standard job not already started. `aborted` after `complete` is dropped and logged as a sender fault; results already made stand.
+- `started` or `complete` with no `anticipated` before it is normal; there is nothing to match.
+- A `progress` whose frame count is lower than the last one is dropped as stale.
+- Section 4 still holds: a later modification time on a complete dataset makes a new dataset.
+
 ## 4. A dataset signalled twice (decided 2026-12-01)
 
 The hub knows a dataset by its storage location and the path of its master file. A second `complete` signal for a dataset it already holds makes no new dataset and no new standard jobs; the hub logs it and acknowledges the message. This covers a sender that restarts and sends again what it had not had confirmed, a beamline that sends twice, and `rapd3 process` on a file already processed.
@@ -227,7 +235,7 @@ The core defines no outward message beyond the events of section 10.
 
 | Key (after the prefix) | Written by | Read by | Messages |
 |---|---|---|---|
-| `signals` | Senders; the hub for `rapd3 process` | Hub | `signal.dataset` |
+| `signals` | Senders; the hub for `rapd3 process` | Hub | `signal.dataset`, in seven states (section 3.1) |
 | `records` | Feed adapters | Hub | `record.upsert`, `record.retire` |
 | `jobs:<worker>` | Hub | That worker | `job.offer` |
 | `control:<worker>` | Hub | That worker | `job.cancel` |
@@ -242,5 +250,5 @@ The core defines no outward message beyond the events of section 10.
 - **How the NE-CAT sender learns a run is complete** from the beamline's streams, and so how it fills `modified`, `session_id` and `sample_id` (P 8.2, item 8).
 - **The result summary's shape** for each question, which `job.finished` and `event.job.finished` carry. It belongs to the contract (D 5.2), not to this design.
 - **A standby hub.** Out of phase 1 (section 14).
-- **Signals for data in progress.** The `state` field leaves room (section 3); nothing sends them yet.
+- **Processing during collection.** The states for it now exist (section 3.1) and the planner is told each one, but no pipeline acts before `complete` or `aborted` (R 11.1 decision 12).
 - **The numbers** (heartbeat 5 s and 15 s, cancel grace 30 s, events kept 7 days, workers forgotten after 7 days) are first guesses for M4's failure tests to check.
