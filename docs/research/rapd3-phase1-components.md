@@ -56,7 +56,7 @@ flowchart TB
   adapter -- "XADD records" --> bus
   bus -- "XREADGROUP signals, records,<br/>worker-events" --> hub
   hub -- "XADD jobs, events;<br/>reads heartbeat keys" --> bus
-  bus <-- "XREADGROUP jobs:kind;<br/>XADD worker-events;<br/>heartbeat key" --> pool
+  bus <-- "XREADGROUP own jobs stream;<br/>XADD worker-events;<br/>heartbeat key" --> pool
   pool -- "HTTP: result files" --> hub
   cli -- "HTTP; SSE for watch" --> hub
   auth0 -- "OIDC sign-in" --> hub
@@ -91,7 +91,7 @@ This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by t
 | Authenticator → adapter | The Authenticator's service HTTP interface, which is guarded by an API key (`x-api-key`), read on a timer. Reading its database directly is the alternative; the choice is open (P 8.2, item 2) | P 3.1 |
 | Adapter → RAPD3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
 | Auth0 → hub | OpenID Connect sign-in for people. This is the only OAuth in the picture; service-to-service calls use tokens or API keys | P 3.1 |
-| Hub ↔ workers | Through Redis. The hub adds a job to the stream for its kind; an idle worker takes one entry with a blocking `XREADGROUP`. Claims, progress, the result summary and failures go back on `worker-events`; a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
+| Hub ↔ workers | Through Redis. An idle worker says so on `worker-events`; the hub assigns it a job on the worker's own stream, which it reads with a blocking `XREADGROUP` (revised 2026-12-02). Claims, progress, the result summary and failures go back on `worker-events`; a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
 | Workers → hub (files) | HTTP upload of the small output files; Redis carries only messages | ADR 0003 |
 | Image files → workers | Read in place from a named storage location | P 3.2 |
 | Hub → web page, `rapd3 watch`, agents | Server-Sent Events, which the hub serves from its ordered event log; a client resumes with the last event id it saw. People never connect to Redis | P 3.4; ADR 0003 |

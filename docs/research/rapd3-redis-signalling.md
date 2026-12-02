@@ -1,6 +1,6 @@
 # RAPD3 Redis signalling: initial design
 
-*Started 2026-12-01 in an interview with the maintainer. It fills in what ADR 0003 left open: what each message carries and how the streams behave. Decisions are dated as they are made.*
+*Written 2026-12-01 and 2026-12-02 in an interview with the maintainer; the initial design is complete. It fills in what ADR 0003 left open: what each message carries and how the streams behave. Decisions are dated as they are made.*
 
 ## 1. The envelope (decided 2026-12-01)
 
@@ -172,3 +172,33 @@ The core defines no outward message beyond the events of section 10.
 - **The answer** is `event.job.finished` with `standard: true`: the result the collection software waits for, sent as soon as the standard job ends, whatever else is still running. In phase 1 that is the mxi result. DIMPLE and the phase 2 pipelines send their own `job.finished` with `standard: false`.
 - **No separate answer stream.** Outside systems read `events` with a read-only user and take what they want, or a site's publisher reshapes events into what they listen on; at NE-CAT that includes RAPD 2's pub/sub channels while their listeners need them.
 - **What each outside system receives at NE-CAT stays open** (P 8.2, item 3). This design promises only that every result produces one `job.finished` event, sent within moments of the hub recording it.
+
+## 14. Housekeeping (decided 2026-12-02)
+
+1. **One hub per installation.** It reads its streams through consumer group `hub` as consumer `hub`. A second hub on the same prefix refuses to start: the hub holds a lock key, `hub-lock`, with an expiry it renews. A standby hub for failover is out of phase 1.
+2. **A crash between saving an event and sending it.** The hub writes an event to its table first. On restart it compares the newest `seq` on the `events` stream with its table and adds what is missing, in order. A consumer may see an event twice but never misses one, and drops repeats by `seq`.
+3. **A crash after acting on a message but before acknowledging it.** The message is delivered again, and every handler is safe to repeat: signals by storage and path (section 4), upserts by `feed_updated_at` (section 12), worker reports by job, attempt and the job's current condition.
+4. **The local back end**, a SQLite file on one machine, implements the same operations: add, read through a group, acknowledge, list pending, trim, expiring keys. One test suite, the kill tests included, runs against both back ends.
+5. **Names.** Every key carries the installation's prefix (ADR 0003): `rapd3:<site>:signals`, `rapd3:<site>:jobs:<worker>`, `rapd3:<site>:hb:<worker>` and so on.
+
+## 15. Summary of streams and keys
+
+| Key (after the prefix) | Written by | Read by | Messages |
+|---|---|---|---|
+| `signals` | Senders; the hub for `rapd3 process` | Hub | `signal.dataset` |
+| `records` | Feed adapters | Hub | `record.upsert`, `record.retire` |
+| `jobs:<worker>` | Hub | That worker | `job.offer` |
+| `control:<worker>` | Hub | That worker | `job.cancel` |
+| `worker-events` | Workers | Hub | `worker.ready`, `worker.stopping`, `job.claimed`, `job.refused`, `job.progress`, `job.finished` |
+| `hb:<worker>` (key) | That worker | Hub | `idle` or `<job_id>:<attempt>` |
+| `events` | Hub | Publishers, copier, read-only consumers | `event.<kind>` (section 10) |
+| `hub-lock` (key) | Hub | Hub | Lock holder |
+
+## 16. Left open
+
+- **What NE-CAT's outside systems receive** and in what shape (P 8.2, item 3), and so what the publisher writes.
+- **How the NE-CAT sender learns a run is complete** from the beamline's streams, and so how it fills `modified`, `session_id` and `sample_id` (P 8.2, item 8).
+- **The result summary's shape** for each question, which `job.finished` and `event.job.finished` carry. It belongs to the contract (D 5.2), not to this design.
+- **A standby hub.** Out of phase 1 (section 14).
+- **Signals for data in progress.** The `state` field leaves room (section 3); nothing sends them yet.
+- **The numbers** (heartbeat 5 s and 15 s, cancel grace 30 s, events kept 7 days, workers forgotten after 7 days) are first guesses for M4's failure tests to check.
