@@ -55,6 +55,20 @@ Paths are relative to the named storage location, so a worker that mounts it els
 
 For one dataset the order is `started`, any number of `progress`, then one of `complete` or `aborted`. Only the last is required: a sender may go straight to `complete`, as phase 1's senders will. Files deleted or moved after collection are not signalled; that is about storage, which RAPD3 does not watch.
 
+**Anticipated and withdrawn (decided 2026-12-02).** Before collection, a sender may say what is coming:
+
+| State | Sent when | Extra body fields |
+|---|---|---|
+| `anticipated` | The collection software has queued the dataset, such as the next sample in an automated queue | `kind`, `sample_id`, `expected_frames`, `expected_start`, the planned file path if known |
+| `withdrawn` | An anticipated dataset will not be collected | `reason?` |
+
+The full order is therefore: optionally `anticipated`, then `started`, any number of `progress`, and `complete` or `aborted`; or `anticipated` then `withdrawn`.
+
+- *Why.* Everything RAPD3 can prepare otherwise falls in the timed path to the 30-second mxi result: fetching and checking the project's model for DIMPLE, the free-R flags, choosing a GPU machine and keeping it free.
+- *The hub only prepares.* It may fetch the model, check the project and hold an mxi worker free (section 6 makes that possible, since the hub assigns jobs). It never starts a job on an anticipated dataset, and makes no dataset record that a consumer or the shared record would show as data.
+- *It may not happen.* `withdrawn` cancels it; without one, it expires if no `started` follows within a site-set time, 30 minutes by default. Either way a held worker is released.
+- *Matching.* By the planned path when the sender knows it; otherwise `sender_ref` links the anticipated signal to the later ones, the one place `sender_ref` is used for matching.
+
 ## 4. A dataset signalled twice (decided 2026-12-01)
 
 The hub knows a dataset by its storage location and the path of its master file. A second `complete` signal for a dataset it already holds makes no new dataset and no new standard jobs; the hub logs it and acknowledges the message. This covers a sender that restarts and sends again what it had not had confirmed, a beamline that sends twice, and `rapd3 process` on a file already processed.
@@ -62,7 +76,7 @@ The hub knows a dataset by its storage location and the path of its master file.
 - *A file collected again under the same name.* If the signal's `modified` is later than the one recorded, the hub treats it as a new dataset. The sender reads the time, because the hub may not see the storage.
 - *Processing again on purpose.* That is a job with chosen settings (`rapd3 rerun <dataset>`, or the page), which P 3.3 already covers. `rapd3 process` on a known file says so and points there.
 
-`sender_ref` is kept for tracing, not identity: the command line has none, and two senders could reuse each other's.
+`sender_ref` is kept for tracing, not identity: the command line has none, and two senders could reuse each other's. The exception is linking an anticipated dataset whose path was not known (section 3.1).
 
 ## 5. A job on its stream (decided 2026-12-01)
 
