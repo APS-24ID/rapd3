@@ -32,6 +32,7 @@ body:
   kind:         "snapshot" | "run"
   storage:      "<named storage location>" # where workers read the data (P 3.2)
   files:        ["<path to the NXmx master file>"]  # two for a snapshot pair
+  modified:     "<the master file's modification time, UTC>"
   sender_ref:   "<the sender's own id for this dataset>"
   beamline:     "<beamline>"
   session_id?:  "<record id>"              # if the sender knows it
@@ -42,3 +43,12 @@ body:
 ```
 
 Paths are relative to the named storage location, so a worker that mounts it elsewhere still finds the files. The hub fills in what is missing (the session from the directory, the sample, the project) and records the dataset; the sender decides nothing. The command line's `rapd3 process` goes through the hub's HTTP interface, which puts the same message on the stream with `from: cli:<user>`.
+
+## 4. A dataset signalled twice (decided 2026-12-01)
+
+The hub knows a dataset by its storage location and the path of its master file. A second `complete` signal for a dataset it already holds makes no new dataset and no new standard jobs; the hub logs it and acknowledges the message. This covers a sender that restarts and sends again what it had not had confirmed, a beamline that sends twice, and `rapd3 process` on a file already processed.
+
+- *A file collected again under the same name.* If the signal's `modified` is later than the one recorded, the hub treats it as a new dataset. The sender reads the time, because the hub may not see the storage.
+- *Processing again on purpose.* That is a job with chosen settings (`rapd3 rerun <dataset>`, or the page), which P 3.3 already covers. `rapd3 process` on a known file says so and points there.
+
+`sender_ref` is kept for tracing, not identity: the command line has none, and two senders could reuse each other's.
