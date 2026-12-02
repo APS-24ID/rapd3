@@ -143,3 +143,24 @@ Redis holds everything in memory, so each stream has a rule. Both periods below 
 - **Streams the hub reads** (`signals`, `records`, `worker-events`). The hub trims each up to the last entry it has acknowledged, never further. If the hub is down for a day, signals wait. A length cap (`MAXLEN`) is not used here: it could drop signals nobody has read, which is the kind of silent loss RAPD3 is built to end.
 - **A worker's `jobs:<worker>` and `control:<worker>`.** The hub trims them up to what the worker has acknowledged, and deletes both, with the heartbeat key, once the worker has been gone for a set period (7 days by default).
 - **`events`.** Trimmed by age, 7 days by default. The hub's table stays the complete log. A consumer whose last-seen id is older than the stream's oldest entry has missed something: it catches up from the hub over HTTP (`GET /events?after=<seq>`, the feed the hub's Server-Sent Events use), with its own service credentials, then returns to the stream.
+
+## 12. Record changes from a feed (decided 2026-12-01)
+
+On the `records` stream, from a site's feed adapter to the hub.
+
+```
+type: record.upsert    v: 1    from: feed:<name>
+body:
+  kind:        "user" | "group" | "membership" | "session" | "project" | "sample"
+  record_id:   "<the feed's ObjectId>"   # kept as RAPD3's record id (ADR 0001)
+  feed_updated_at: "<when the feed last changed it>"
+  fields:      { ...only the fields this feed owns }
+
+type: record.retire    v: 1    from: feed:<name>
+body:  kind, record_id, feed_updated_at
+```
+
+- **The feed owns the fields it sends** (decided 2026-11-28). The hub overwrites those and keeps what RAPD3's users added.
+- **The newest wins.** An upsert older than the recorded `feed_updated_at` is dropped, so a replayed or late message cannot undo a newer change.
+- **Retired, never deleted.** A record the feed removes is marked retired: offered for no new work, but kept for the results that refer to it. A retired membership takes away the person's access.
+- **A full resend is harmless.** The adapter may send everything again, for instance when it starts; the two rules above make that safe.

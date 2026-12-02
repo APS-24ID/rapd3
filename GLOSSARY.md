@@ -140,6 +140,10 @@ _Avoid_: Sample (for a single crystal)
 An outside system that supplies records of people, sessions, projects or samples to RAPD3, and keeps up to date the fields it supplies.
 _Avoid_: Sync, import, source of truth
 
+**Retired**:
+Said of a record its feed has removed: offered for no new work, but kept for the results that refer to it. Records are retired, never deleted.
+_Avoid_: Deleted, archived, inactive
+
 ### Places
 
 **Site**:
