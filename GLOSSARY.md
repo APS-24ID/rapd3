@@ -62,9 +62,13 @@ _Avoid_: Announcement, trigger, watch
 A program outside RAPD3's core that sends signals, such as the one at a beamline. The command line can send a signal too.
 _Avoid_: Watcher, monitor
 
+**Message**:
+Anything one RAPD3 process sends another through the message layer: a signal, a record change, a job, a worker's report, a cancel or an event.
+_Avoid_: Packet, payload
+
 **Event**:
-A record that something happened to a job, kept in order, so that anyone listening can follow processing as it runs.
-_Avoid_: Message, notification, update
+A record that something happened to a job, kept in order, so that anyone listening can follow processing as it runs. The one kind of message that consumers see: a worker's report becomes an event only when the hub records it.
+_Avoid_: Notification, update
 
 **Publisher**:
 A program in a site package that passes RAPD3's events on to systems that listen somewhere other than the hub.
