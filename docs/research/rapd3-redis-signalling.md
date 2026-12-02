@@ -92,7 +92,7 @@ On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
 | `job.claimed` | On receiving an offer, before starting | — |
 | `job.refused` | The offer cannot be run (a safety check) | Reason |
 | `job.progress` | A step starts or finishes | Step name, `started` or `finished`, and what the step found (the cell after indexing, the statistics after scaling) |
-| `job.finished` | Once, at the end | Outcome (`succeeded`, `negative` or `failed`), the result summary in the question's common shape, the uploaded files (name, sha256), and the reason if it failed |
+| `job.finished` | Once, at the end | Outcome (`succeeded`, `negative`, `failed` or `cancelled`), the result summary in the question's common shape, the uploaded files (name, sha256), and the reason if it failed |
 | `worker.stopping` | On a clean shutdown | Whether it is giving up a job |
 
 At the end of a job the worker uploads its files over HTTP, then sends `job.finished` naming them, then acknowledges the offer on `jobs:<worker>`, then sends `worker.ready`. A job therefore counts as done only once its result and files are with the hub. *Lost* is not a message: the hub concludes it from the heartbeat (section 8).
@@ -104,3 +104,10 @@ At the end of a job the worker uploads its files over HTTP, then sends `job.fini
 - **A worker that restarts.** On start it looks for offers it had not acknowledged. It does not run them: it acknowledges them and lists them as `abandoned` in its `worker.ready`, and the hub marks those jobs lost at once rather than waiting for the key to expire.
 - **A worker that was cut off and comes back.** If the job was marked lost and queued again meanwhile, the old worker's reports name the old attempt. The hub drops them and sends `job.cancel` on that worker's `control:<worker>` stream; the worker stops the job and reports ready.
 - **Time limit.** A job past its `time_limit_s` is cancelled the same way and marked *failed* with the reason "time limit". It is not *lost*: its worker was still answering.
+
+## 9. Cancelling (decided 2026-12-01)
+
+- **Not yet given to a worker.** The hub marks the job *cancelled*; no message is sent.
+- **Given to a worker.** The hub sends `job.cancel` {job_id, attempt, reason} on `control:<worker>`, which the worker reads alongside its job stream. The worker stops the pipeline, ending the program's whole process group so no child program is left running, uploads the logs so far, sends `job.finished` with outcome `cancelled`, acknowledges the offer and sends `worker.ready`.
+- **No answer in 30 seconds.** The hub marks the job cancelled anyway and gives that worker nothing new until it sends `worker.ready` again.
+- **Jobs waiting on it**, such as a DIMPLE waiting for its mxi, are cancelled too, since they cannot run without it. A cancel for a time limit is recorded as *failed* (section 8), and the jobs waiting on it are cancelled.
