@@ -164,3 +164,11 @@ body:  kind, record_id, feed_updated_at
 - **The newest wins.** An upsert older than the recorded `feed_updated_at` is dropped, so a replayed or late message cannot undo a newer change.
 - **Retired, never deleted.** A record the feed removes is marked retired: offered for no new work, but kept for the results that refer to it. A retired membership takes away the person's access.
 - **A full resend is harmless.** The adapter may send everything again, for instance when it starts; the two rules above make that safe.
+
+## 13. The signal that goes out (decided 2026-12-02)
+
+The core defines no outward message beyond the events of section 10.
+
+- **The answer** is `event.job.finished` with `standard: true`: the result the collection software waits for, sent as soon as the standard job ends, whatever else is still running. In phase 1 that is the mxi result. DIMPLE and the phase 2 pipelines send their own `job.finished` with `standard: false`.
+- **No separate answer stream.** Outside systems read `events` with a read-only user and take what they want, or a site's publisher reshapes events into what they listen on; at NE-CAT that includes RAPD 2's pub/sub channels while their listeners need them.
+- **What each outside system receives at NE-CAT stays open** (P 8.2, item 3). This design promises only that every result produces one `job.finished` event, sent within moments of the hub recording it.
