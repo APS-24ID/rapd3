@@ -43,7 +43,7 @@ The maintainer read the requirements and decided five things (R 11.1, decisions 
 - *A shared record beside the hub's private store,* read-only to other systems, with a version on every record and ids that cross systems; MongoDB at NE-CAT (section 5.3). Outside systems such as remote display RAPD3's results themselves (R 11.1 decision 16).
 - *"Session" replaces "visit"* throughout, as in the glossary.
 - *No Redis in the core* (ADR 0002). Redis stays only at NE-CAT's edges: the sender's input, and optionally an output for events (section 5.3). *Reversed on 2026-11-30 (ADR 0003); see above.*
-- The repository question is settled: one public repository, `APS-24ID/rapd3`, with `rapd3-necat` in a private one (section 9.1).
+- The repository question is settled: one public repository, `APS-24ID/rapd3`, with `rapd3-necat` in a private one (section 9.1). *Amended 2026-12-04:* `rapd3-necat` is public too, under `sites/necat/`; only NE-CAT's configuration is private (ADR 0012).
 
 ## What changed in this revision (2026-11-28)
 
@@ -1137,7 +1137,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 **Kept from the first version, narrowed.**
 
 1. **Strategy.** The design ports RAPD's index-plus-strategy pipeline as it is, because nothing maintained replaces it. Should it be compared against EDNA2 before the port is started (section 4.2)? This is the largest single port.
-2. **Repositories.** *Answered 2026-11-28:* one public repository, `APS-24ID/rapd3`, holding the packages, with `rapd3-necat` in a private repository of its own.
+2. **Repositories.** *Answered 2026-11-28:* one public repository, `APS-24ID/rapd3`, holding the packages, with `rapd3-necat` in a private repository of its own. *Amended 2026-12-04:* `rapd3-necat` moves into the public repository under `sites/necat/`, and NE-CAT's configuration goes in a private `rapd3-necat-config` (ADR 0012).
 3. **Workers without a shared filesystem.** At NE-CAT the pool shares storage with the beamlines (R 11, decision 5). Should a machine that cannot see the storage be able to join elsewhere, with data and results moved through the hub? It widens "link any computer" and adds a file-transfer problem.
 4. **Users, groups and sessions away from NE-CAT.** For other sites and for a personal system, is a minimal built-in list of users and groups acceptable, and are sessions optional there?
 5. **Old results.** How large is the MongoDB data, how much is in GridFS, and do the file paths that results reference still exist? How far back must old results stay fully rendered, as opposed to listed with their summary and files? The answer sets the size of the SQLite file after the import. *Revised 2026-12-02:* there is no import; what remains is how long RAPD 2's database is kept.

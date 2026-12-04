@@ -1260,3 +1260,8 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 28. **NE-CAT signs in through the Authenticator's OpenID Connect provider**, not Auth0. The token gives identity only; groups and roles come from the fed records (`docs/adr/0010-necat-sign-in-through-the-authenticators-oidc-provider.md`).
 29. **Processing never waits for a feed.** A dataset naming a session or sample RAPD3 does not yet know is processed at once, visible to staff only until the record arrives.
 30. **Phase 1's records** are users, groups, memberships, sessions, projects, project files and samples; dewars, pucks and shipping stay with NE-CAT.
+
+### 11.6 Decisions of 2026-12-04
+
+31. **Real-data tests run on a GitHub self-hosted runner at NE-CAT,** limited to pushes, the merge queue and manual runs, in a fresh container per job. A fast set must pass to merge; the full set runs nightly and gates releases. The datasets are public NXmx data and NE-CAT staff datasets on test crystals, never users' data (`docs/adr/0011-real-data-tests-on-a-self-hosted-runner.md`).
+32. **Site packages are public, site configuration private.** `rapd3-necat` is published under `sites/necat/` so other sites can follow it; NE-CAT's configuration and anything from its production data stay in NE-CAT's GitLab (`docs/adr/0012-site-packages-public-site-configuration-private.md`).
