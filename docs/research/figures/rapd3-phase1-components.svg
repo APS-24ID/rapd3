@@ -17,8 +17,8 @@
 <text x="262.5" y="47" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Authenticator</text>
 <text x="262.5" y="65" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">remote's records</text>
 <rect x="350" y="30" width="135" height="50" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
-<text x="417.5" y="47" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Auth0</text>
-<text x="417.5" y="65" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">people sign in</text>
+<text x="417.5" y="47" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Authenticator</text>
+<text x="417.5" y="65" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">OIDC sign-in</text>
 <rect x="505" y="30" width="135" height="50" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
 <text x="572.5" y="47" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">People, agents</text>
 <text x="572.5" y="65" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">web, CLI, MCP</text>
@@ -63,7 +63,7 @@
 <path d="M262 260 V308" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
 <path d="M495 262 V308" fill="none" stroke="#D85A30" stroke-width="1.5" marker-start="url(#a-redis)" marker-end="url(#a-redis)"/>
 <path d="M107 360 V408" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
-<path d="M262 80 V118" fill="none" stroke="#378ADD" stroke-width="1.5" marker-end="url(#a-http)"/>
+<path d="M262 80 V118" fill="none" stroke="#639922" stroke-width="1.5" marker-end="url(#a-mongo)"/>
 <path d="M572 80 V118" fill="none" stroke="#378ADD" stroke-width="1.5" marker-start="url(#a-http)" marker-end="url(#a-http)"/>
 <path d="M640 335 H654 V160 H642" fill="none" stroke="#378ADD" stroke-width="1.5" marker-end="url(#a-http)"/>
 <path d="M380 170 V190 H20 V287 H300 V308" fill="none" stroke="#378ADD" stroke-width="1.5" marker-end="url(#a-http)"/>
@@ -72,7 +72,7 @@
 <path d="M565 460 V485 H140 V462" fill="none" stroke="#639922" stroke-width="1.5" marker-end="url(#a-mongo)"/>
 <path d="M410 410 V362" fill="none" stroke="#888780" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#a-file)"/>
 <path d="M262 360 V408" fill="none" stroke="#888780" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#a-file)"/>
-<text x="270" y="99" font-size="12" fill="#5F5E5A">API key</text>
+<text x="270" y="99" font-size="12" fill="#5F5E5A">change streams</text>
 <text x="580" y="99" font-size="12" fill="#5F5E5A">SSE</text>
 <text x="308" y="300" font-size="12" fill="#5F5E5A">HTTP: result files</text>
 <line x1="40" y1="518" x2="64" y2="518" stroke="#D85A30" stroke-width="2"/><text x="70" y="518" dominant-baseline="central" font-size="12" fill="#444441">Redis stream</text>

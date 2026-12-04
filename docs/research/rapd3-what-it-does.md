@@ -1253,3 +1253,10 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 25. **One hand-over format for each file role.** Less common formats are funnelled into a few well-defined types, and only where a file fills a role, so that later steps by programs and people are simpler (`docs/adr/0008-one-hand-over-format-per-file-role.md`).
 
 26. **RAPD3's results only.** RAPD 2's results are not imported into RAPD3's record. They stay viewable from RAPD 2's database, kept read-only (C14).
+
+### 11.5 Decisions of 2026-12-03
+
+27. **The NE-CAT feed reads the Authenticator's database directly.** A read-only role limited to six collections, change streams for each change, a full comparison at start-up and nightly, password hashes stripped by the server. RAPD3 writes nothing back; remote finds RAPD3's results in the shared record (`docs/adr/0009-necat-feed-reads-the-authenticators-database.md`).
+28. **NE-CAT signs in through the Authenticator's OpenID Connect provider**, not Auth0. The token gives identity only; groups and roles come from the fed records (`docs/adr/0010-necat-sign-in-through-the-authenticators-oidc-provider.md`).
+29. **Processing never waits for a feed.** A dataset naming a session or sample RAPD3 does not yet know is processed at once, visible to staff only until the record arrives.
+30. **Phase 1's records** are users, groups, memberships, sessions, projects, project files and samples; dewars, pucks and shipping stay with NE-CAT.

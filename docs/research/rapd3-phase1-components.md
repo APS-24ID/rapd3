@@ -20,7 +20,6 @@ flowchart TB
 
   redisIn["NE-CAT Redis<br/>image and run streams"]:::outside
   authn["Authenticator<br/>remote's records"]:::outside
-  auth0["Auth0<br/>people sign in"]:::outside
 
   sender["NE-CAT sender<br/>signals data ready"]:::site
   adapter["NE-CAT adapter<br/>feeds records"]:::site
@@ -51,7 +50,7 @@ flowchart TB
   collection["Collection software"]:::outside
 
   redisIn -- "XREADGROUP,<br/>own consumer group" --> sender
-  authn -- "HTTP + API key,<br/>polled" --> adapter
+  authn -- "change streams,<br/>read-only role" --> adapter
   sender -- "XADD signals" --> bus
   adapter -- "XADD records" --> bus
   bus -- "XREADGROUP signals, records,<br/>worker-events" --> hub
@@ -59,7 +58,7 @@ flowchart TB
   bus <-- "XREADGROUP own jobs stream;<br/>XADD worker-events;<br/>heartbeat key" --> pool
   pool -- "HTTP: result files" --> hub
   cli -- "HTTP; SSE for watch" --> hub
-  auth0 -- "OIDC sign-in" --> hub
+  authn -- "OIDC sign-in" --> hub
   storage -- "read in place" --> pool
   hub -- "SSE" --> web
   hub -- "MongoDB write" --> shared
@@ -88,9 +87,9 @@ This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by t
 | Beamline Redis → sender | Redis streams read under the sender's own consumer group, so RAPD 2's monitors keep their messages | D 5.5, D 8.2; `src/sites/necat.yaml` stream settings |
 | Sender → RAPD3 Redis → hub | An entry on the `signals` stream: "this dataset is complete". The hub reads it through its consumer group | P 3.3; ADR 0003 |
 | Command line → hub | `rapd3 process` and `rapd3 watch` are a person's commands, so they go over HTTP with sign-in; the hub turns `process` into the same signal | P 3.3; ADR 0003 |
-| Authenticator → adapter | The Authenticator's service HTTP interface, which is guarded by an API key (`x-api-key`), read on a timer. Reading its database directly is the alternative; the choice is open (P 8.2, item 2) | P 3.1 |
+| Authenticator → adapter | The `remote` database, read directly by a read-only role limited to six collections, with change streams and a nightly full comparison; nothing written back. *Decided 2026-12-03* (P 8.1, decision 19; ADR 0009); before, the HTTP interface on a timer was the leading option | P 3.1 |
 | Adapter → RAPD3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
-| Auth0 → hub | OpenID Connect sign-in for people. This is the only OAuth in the picture; service-to-service calls use tokens or API keys | P 3.1 |
+| Authenticator → hub (sign-in) | OpenID Connect sign-in for people, through the Authenticator's own provider (ADR 0010; before 2026-12-03, Auth0, which stays possible by configuration). This is the only OAuth in the picture; service-to-service calls use tokens or API keys | P 3.1 |
 | Hub ↔ workers | Through Redis. An idle worker says so on `worker-events`; the hub assigns it a job on the worker's own stream, which it reads with a blocking `XREADGROUP` (revised 2026-12-02). Claims, progress, the result summary and failures go back on `worker-events`; a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
 | Workers → hub (files) | HTTP upload of the small output files; Redis carries only messages | ADR 0003 |
 | Image files → workers | Read in place from a named storage location | P 3.2 |

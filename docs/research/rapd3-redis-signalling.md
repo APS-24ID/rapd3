@@ -224,6 +224,19 @@ body:  kind, record_id, feed_updated_at
 - **Retired, never deleted.** A record the feed removes is marked retired: offered for no new work, but kept for the results that refer to it. A retired membership takes away the person's access.
 - **A full resend is harmless.** The adapter may send everything again, for instance when it starts; the two rules above make that safe.
 
+### 12.1 Asking a feed for one record (decided 2026-12-03)
+
+When a signal names a session or sample the hub does not have, the hub places the dataset with the bare id, lets processing start, and asks the feed for that record on the feed's own stream, `feed:<name>` (`rapd3-necat`'s is `feed:necat`):
+
+```
+type: feed.fetch    v: 1    from: hub
+body:  kind, record_id, reason: "signal" | "reference"
+```
+
+- **The adapter answers on `records`** with an ordinary `record.upsert`, so the hub handles it as any other change. A record the feed does not hold gets no answer; the hub lists the id for staff if it is still missing after the next full comparison.
+- **Nothing waits on the answer.** Until the session is known the dataset is visible to staff only; access follows when the record arrives (`rapd3-people-and-samples.md` section 4.3).
+- **Repeats are harmless.** The hub asks once per id until the record arrives or the next full comparison, and the adapter's answer is an upsert.
+
 ## 13. The signal that goes out (decided 2026-12-02)
 
 The core defines no outward message beyond the events of section 10.
@@ -246,6 +259,7 @@ The core defines no outward message beyond the events of section 10.
 |---|---|---|---|
 | `signals` | Senders; the hub for `rapd3 process` | Hub | `signal.dataset`, in six states (section 3.1) |
 | `records` | Feed adapters | Hub | `record.upsert`, `record.retire` |
+| `feed:<name>` | Hub | That feed's adapter | `feed.fetch` |
 | `jobs:<worker>` | Hub | That worker | `job.offer` |
 | `control:<worker>` | Hub | That worker | `job.cancel` |
 | `worker-events` | Workers | Hub | `worker.ready`, `worker.stopping`, `job.claimed`, `job.refused`, `job.progress`, `job.finished` |

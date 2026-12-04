@@ -10,7 +10,7 @@ R={'purple':('#EEEDFE','#534AB7','#3C3489','#534AB7'),
    'gray':('#F1EFE8','#5F5E5A','#444441','#5F5E5A')}
 boxes=[('gray',40,30,135,'NE-CAT Redis','beamline streams'),
 ('gray',195,30,135,'Authenticator',"remote's records"),
-('gray',350,30,135,'Auth0','people sign in'),
+('gray',350,30,135,'Authenticator','OIDC sign-in'),
 ('gray',505,30,135,'People, agents','web, CLI, MCP'),
 ('teal',40,120,135,'NE-CAT sender','data ready'),
 ('teal',195,120,135,'NE-CAT adapter','feeds records'),
@@ -26,7 +26,7 @@ boxes=[('gray',40,30,135,'NE-CAT Redis','beamline streams'),
 C={'redis':('#D85A30',''),'http':('#378ADD',''),'oidc':('#BA7517','6 4'),'mongo':('#639922',''),'file':('#888780','3 3')}
 lines=[('redis','M107 80 V118',0),('redis','M107 170 V208',0),('redis','M262 170 V208',0),('redis','M495 172 V208',1),
 ('redis','M107 260 V308',0),('redis','M262 260 V308',0),('redis','M495 262 V308',1),('redis','M107 360 V408',0),
-('http','M262 80 V118',0),('http','M572 80 V118',1),('http','M640 335 H654 V160 H642',0),
+('mongo','M262 80 V118',0),('http','M572 80 V118',1),('http','M640 335 H654 V160 H642',0),
 ('http','M380 170 V190 H20 V287 H300 V308',0),
 ('oidc','M417 80 V118',0),
 ('mongo','M640 130 H668 V435 H642',0),('mongo','M565 460 V485 H140 V462',0),
@@ -49,7 +49,7 @@ for k,d,both in lines:
     da=f' stroke-dasharray="{dash}"' if dash else ''
     ms=f' marker-start="url(#a-{k})"' if both else ''
     o.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="1.5"{da}{ms} marker-end="url(#a-{k})"/>')
-for x,y,t in [(270,99,'API key'),(580,99,'SSE'),(308,300,'HTTP: result files')]:
+for x,y,t in [(270,99,'change streams'),(580,99,'SSE'),(308,300,'HTTP: result files')]:
     o.append(f'<text x="{x}" y="{y}" font-size="12" fill="#5F5E5A">{t}</text>')
 leg=[('redis',40,'Redis stream'),('http',170,'HTTP'),('oidc',250,'OIDC sign-in'),('mongo',380,'MongoDB'),('file',480,'File access')]
 for k,x,t in leg:
