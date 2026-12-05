@@ -1269,3 +1269,4 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 ### 11.7 Decisions of 2026-12-05
 
 33. **Hashed provenance holds no personal data, and each result has an input hash.** Who asked is a record id; names, emails and free text stay outside what any hash covers, so they can be removed without breaking a chain. The input hash covers the pipeline, settings, inputs and program versions, so the same request can be found again and differing results noticed (ADR 0007 as amended).
+34. **NE-CAT chooses its machines; RAPD3 measures them.** NE-CAT tests machines for speed and adds them to the pool. `rapd3 worker benchmark` runs each pipeline's timed path on the reference data, the hub keeps the result, and among workers of equal rank the faster is preferred (ADR 0006 as amended).

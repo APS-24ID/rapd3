@@ -19,6 +19,8 @@ The hardware differs, and more than one pipeline may answer the same question: a
 
 The jobs that must finish fastest need particular machines, even though slower machines can also run them. Naming pipelines alone cannot say that: either the slow machines take the pipeline and an urgent job may land on one, or they do not and the pipeline's other jobs cannot use them. Rank says which machines to prefer. The hold stops an urgent job spilling to a slow machine when a fast one will be free in seconds, and the minimum priority stops a fast machine filling up with work that is not urgent.
 
+_Amended 2026-12-05:_ NE-CAT chooses its machines by measuring them, so RAPD3 ships `rapd3 worker benchmark`. It runs each pipeline's timed path on the fast reference set and reports median step times with the machine's programs, cores, memory, GPU and storage read speed. A worker sends its benchmark with `worker.ready`, and the hub orders qualifying workers by rank, then by benchmark time for the job's pipeline, then by time idle. With the default rank the benchmark decides; an explicit rank or a hub override still wins. A worker whose programs or GPU driver change since its benchmark is shown as out of date and keeps its place until measured again. A worker with no benchmark comes after those with one at the same rank.
+
 ## Considered Options
 
 - **Workers take questions** (`--takes reduce`). Rejected: two pipelines that answer the same question could not be kept on different hardware, and a new pipeline package installed on a machine would put it in line for that pipeline's jobs unnoticed.
@@ -26,7 +28,7 @@ The jobs that must finish fastest need particular machines, even though slower m
 - **Patterns or a question as shorthand in `--takes`.** Rejected for the same reason as taking questions.
 - **Spill to any free worker at once.** Rejected: an urgent job would run for minutes on a slow machine while a fast one was seconds from free.
 - **Pre-empting a running job for an urgent one.** Rejected for phase 1: the stopped job's work is lost, and a minimum priority on the fast workers keeps them free without it.
-- **Ranks learned from measured run times.** Not now. The hub records each worker's run times per pipeline and the pool page shows them beside the ranks, so a site can see whether its ranks are right. Setting ranks itself could come later.
+- **Ranks learned from measured run times.** Not now. *Amended 2026-12-05:* a benchmark now breaks ties instead (below). The hub records each worker's run times per pipeline and the pool page shows them beside the ranks, so a site can see whether its ranks are right. Setting ranks itself could come later.
 
 ## Consequences
 

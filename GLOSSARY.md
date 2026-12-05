@@ -80,6 +80,10 @@ _Avoid_: Cluster, farm
 A worker's place in the order of preference among the workers that take the same pipeline. A job goes to the best-ranked worker that is free, and an urgent job may wait briefly for one.
 _Avoid_: Tier, weight
 
+**Benchmark**:
+A worker's measured time for each pipeline it takes, on RAPD3's reference data, with what the machine had when measured. It is how machines are compared and which one is preferred when their ranks are equal.
+_Avoid_: Speed test, score, rating
+
 **Job**:
 A request to run one pipeline on one dataset or dataset group, with its settings and its outcome.
 _Avoid_: Task, process, submission

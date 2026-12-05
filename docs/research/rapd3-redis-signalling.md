@@ -128,7 +128,7 @@ The hub's store stays the record of the job; the offer is a copy. Every report a
 
 The hub assigns jobs; workers do not pull from shared streams.
 
-1. A worker sends `worker.ready` on `worker-events` when it starts, after each job and when a probe finds its programs changed. It carries the pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), the storage locations it reads with where it mounts each, its rank and its minimum priority.
+1. A worker sends `worker.ready` on `worker-events` when it starts, after each job and when a probe finds its programs changed. It carries the pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), the storage locations it reads with where it mounts each, its rank and its minimum priority, and its latest benchmark per pipeline with the program versions it was measured with (added 2026-12-05; ADR 0006 as amended).
 2. Whenever a worker becomes idle, a job is queued or a hold runs out, the hub takes waiting jobs in priority order and offers each to the best qualifying idle worker, adding a `job.offer` to `jobs:<worker>`, which only that worker's Redis user can read. Which workers qualify, the rank order and the hold are in ADR 0006 and the phase 1 plan, section 3.2.
 3. The worker, waiting on its stream with a blocked `XREADGROUP`, receives it at once.
 
@@ -140,7 +140,7 @@ On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
 
 | Type | When | Body |
 |---|---|---|
-| `worker.ready` | At start, after each job, and when a probe finds a change | Pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), storage locations and mounts, rank, minimum priority, and any `abandoned` offers (section 8) |
+| `worker.ready` | At start, after each job, and when a probe finds a change | Pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), storage locations and mounts, rank, minimum priority, its benchmark per pipeline, and any `abandoned` offers (section 8) |
 | `job.claimed` | On receiving an offer, before starting | — |
 | `job.refused` | The offer cannot be run (a safety check) | Reason |
 | `job.progress` | A step starts or finishes | Step name, `started` or `finished`, and on `finished` a `summary_partial`: the question's summary model with the fields reached so far (the cell after indexing, the statistics after scaling), checked for types only; optionally a log tail (`rapd3-result-summary.md` section 6) |
