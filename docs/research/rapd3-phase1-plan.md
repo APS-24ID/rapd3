@@ -289,7 +289,7 @@ Outlines only. Each needs its own plan when it is next.
 
 9. **Results are copied into users' directories at NE-CAT (2026-11-30).** By a copier in `rapd3-necat` that follows the event stream, built in M4 (section 3.4).
 
-10. **M0 proves the chain before the hub is built (2026-11-30).** A scripted chain, the completion signal, a read-only sender prototype, and the choice of a GPU and a CCP4 machine (section 5).
+10. **M0 proves the chain before the hub is built (2026-11-30).** A scripted chain, the completion signal, a read-only sender prototype, and a GPU and a CCP4 machine benchmarked by NE-CAT and added to the pool (section 5; revised 2026-12-05, decision 24).
 
 11. **Files between jobs (2026-11-30).** Small outputs are uploaded to the hub and large ones stay in the job's work directory on a named storage location; a worker fetches its inputs from the hub (section 3.2). This closes a gap the review found; it is my recommendation, worked in as part of folding the review.
 
