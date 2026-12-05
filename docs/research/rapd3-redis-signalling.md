@@ -241,7 +241,7 @@ body:  kind, record_id, reason: "signal" | "reference"
 
 The core defines no outward message beyond the events of section 10.
 
-- **The answer** is `event.job.finished` with `standard: true`: the result the collection software waits for, sent as soon as the standard job ends, whatever else is still running. In phase 1 that is the mxi result. DIMPLE and the phase 2 pipelines send their own `job.finished` with `standard: false`.
+- **The answer** is `event.job.finished` with `standard: true`: the result the collection software waits for, sent as soon as the standard job ends, whatever else is still running. In phase 1 that is the mxi result. DIMPLE and the later integration pipelines (phase 3) send their own `job.finished` with `standard: false`.
 - **No separate answer stream.** Outside systems read `events` with a read-only user and take what they want, or a site's publisher reshapes events for a system that cannot read the stream. *Revised 2026-12-05 (ADR 0013):* nothing is written in RAPD 2's channels or shapes; at NE-CAT remote reads the stream itself.
 - **What each outside system receives at NE-CAT** is decided (P 8.1, decision 25): remote follows `job.step` and `job.finished` and filters by session; necat-stats reads the shared record. Every result produces one `job.finished` event, sent within moments of the hub recording it.
 

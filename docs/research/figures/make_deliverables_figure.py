@@ -70,7 +70,7 @@ card(186, 110, 196, 140, '1', 'mxi integration', '30 s', ['from data ready to re
 card(432, 110, 196, 140, '2', 'DIMPLE', 'Full run, fast', ['normal refinement,', 'as fast as possible'], DIM, '#E6F1FB', chips=['CCP4, many cores'])
 path('M384 150 H428', MUTED)
 text(406, 140, 'merged', 10.5, 400, MUTED, 'middle')
-lane(288, 'Phase 2', '· lower priority · machines on storage outside the local network')
+lane(288, 'Phase 3', '· lower priority · machines on storage outside the local network')
 card(186, 300, 442, 140, '3', 'Offloaded integration', 'Every pipeline', ['XDS, xia2, DIALS and autoPROC side by side once the data are copied out;', 'never holds up 1 or 2'], OFF, '#F1EFE8', True, chips=['CPU servers', 'GPU nodes', 'any machine on that storage'])
 text(186, 462, 'Machines differ: each says which jobs it takes, what it has and which storage', 11.5, 400, '#854F0B')
 text(186, 478, 'it reads, and the hub hands it only work that matches.', 11.5, 400, '#854F0B')
@@ -103,7 +103,7 @@ bar(r1, X30+4, XD, DIM, DIM, 'DIMPLE, full refinement', '#FFFFFF')
 bar(r2, X0, XC, '#FFFFFF', OFF, 'copy out', MUTED, '3 3')
 bar(r2, XC+4, XEND, '#F1EFE8', OFF, 'XDS · xia2 · DIALS · autoPROC, lower priority', INK, '5 3')
 text(24, r1+11, 'Phase 1', 12, 600, MUTED)
-text(24, r2+11, 'Phase 2', 12, 600, MUTED)
+text(24, r2+11, 'Phase 3', 12, 600, MUTED)
 # signal markers: in at 0, out at each result
 def diamond(x, y):
     o.append(f'<path d="M{x} {y-6} L{x+6} {y} L{x} {y+6} L{x-6} {y} Z" fill="{SIG}" stroke="#FFFFFF" stroke-width="1"/>')

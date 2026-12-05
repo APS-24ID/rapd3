@@ -46,7 +46,7 @@
 <text x="471" y="230" text-anchor="start" dominant-baseline="central" font-size="11" font-weight="500" fill="#2C2C2A">CCP4, many cores</text>
 <path d="M384 150 H428" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#am)"/>
 <text x="406" y="140" text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="400" fill="#5F5E5A">merged</text>
-<text x="186" y="288" text-anchor="start" dominant-baseline="central" font-size="12.5" font-weight="600" fill="#2C2C2A">Phase 2</text>
+<text x="186" y="288" text-anchor="start" dominant-baseline="central" font-size="12.5" font-weight="600" fill="#2C2C2A">Phase 3</text>
 <text x="240" y="288" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">· lower priority · machines on storage outside the local network</text>
 <rect x="186" y="300" width="442" height="140" rx="9" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.5" stroke-dasharray="6 4"/>
 <circle cx="208" cy="322" r="12" fill="#5F5E5A"/>
@@ -94,7 +94,7 @@
 <rect x="174" y="580" width="616" height="22" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.2" stroke-dasharray="5 3"/>
 <text x="182" y="591" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="500" fill="#2C2C2A">XDS · xia2 · DIALS · autoPROC, lower priority</text>
 <text x="24" y="559" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#5F5E5A">Phase 1</text>
-<text x="24" y="591" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#5F5E5A">Phase 2</text>
+<text x="24" y="591" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="600" fill="#5F5E5A">Phase 3</text>
 <path d="M90 553 L96 559 L90 565 L84 559 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
 <path d="M90 585 L96 591 L90 597 L84 591 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
 <path d="M230 553 L236 559 L230 565 L224 559 Z" fill="#BA7517" stroke="#FFFFFF" stroke-width="1"/>
