@@ -42,12 +42,10 @@ flowchart TB
   storage["Image files<br/>one named storage location"]:::outside
   web["Web page, agents"]:::core
   shared["Shared record<br/>rapd3-mongo → MongoDB"]:::core
-  publisher["NE-CAT publisher<br/>reshapes events"]:::site
   copier["NE-CAT copier<br/>results to users' directories"]:::site
   userdirs["Users' process directories"]:::outside
-  redisOut["NE-CAT Redis<br/>results"]:::outside
-  remote["remote<br/>shows results"]:::outside
-  collection["Collection software"]:::outside
+  stats["necat-stats<br/>QA and usage"]:::outside
+  remote["remote<br/>shows results (M6)"]:::outside
 
   redisIn -- "XREADGROUP,<br/>own consumer group" --> sender
   authn -- "change streams,<br/>read-only role" --> adapter
@@ -62,23 +60,21 @@ flowchart TB
   storage -- "read in place" --> pool
   hub -- "SSE" --> web
   hub -- "MongoDB write" --> shared
-  bus -- "XREADGROUP events,<br/>read-only user" --> publisher
-  publisher -- "Redis stream,<br/>pub/sub where needed" --> redisOut
+  bus -- "XREADGROUP events,<br/>read-only user" --> remote
+  shared -- "MongoDB read" --> stats
   bus -- "XREADGROUP events" --> copier
   hub -- "HTTP: result files" --> copier
   copier -- "file copy + SHA1SUMS" --> userdirs
-  redisOut --> collection
-  redisOut --> remote
   shared -- "MongoDB read" --> remote
 
-  linkStyle 0,2,3,4,5,6,13,14,15,18,19 stroke:#D85A30,stroke-width:2px
-  linkStyle 1,7,8,11,16 stroke:#378ADD,stroke-width:2px
+  linkStyle 0,2,3,4,5,6,13,15 stroke:#D85A30,stroke-width:2px
+  linkStyle 7,8,11,16 stroke:#378ADD,stroke-width:2px
   linkStyle 9 stroke:#BA7517,stroke-width:2px,stroke-dasharray:6 4
-  linkStyle 12,20 stroke:#639922,stroke-width:2px
+  linkStyle 1,12,14,18 stroke:#639922,stroke-width:2px
   linkStyle 10,17 stroke:#888780,stroke-width:2px,stroke-dasharray:3 3
 ```
 
-This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Lines are coloured by connection type: coral for a Redis stream, blue for HTTP (including Server-Sent Events), dashed amber for OIDC sign-in, green for MongoDB, and dashed grey for file access. Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the private NE-CAT site package (`rapd3-necat`), grey is outside RAPD3.
+This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Lines are coloured by connection type: coral for a Redis stream, blue for HTTP (including Server-Sent Events), dashed amber for OIDC sign-in, green for MongoDB, and dashed grey for file access. Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the NE-CAT site package (`rapd3-necat`, public under `sites/necat/` since 2026-12-05), grey is outside RAPD3.
 
 ## 2. Connections
 
@@ -95,7 +91,7 @@ This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by t
 | Image files → workers | Read in place from a named storage location | P 3.2 |
 | Hub → web page, `rapd3 watch`, agents | Server-Sent Events, which the hub serves from its ordered event log; a client resumes with the last event id it saw. People never connect to Redis | P 3.4; ADR 0003 |
 | Hub → shared record | MongoDB writes through `rapd3-mongo`; others read only | P 3.4; ADR 0001 |
-| Hub → publisher → NE-CAT systems | The hub writes every event to the `events` stream. The publisher reads it with its own consumer group and read-only user, and writes what NE-CAT's systems listen on | P 3.4; ADR 0003 |
+| Hub → NE-CAT systems | The hub writes every event to the `events` stream. From M6, remote reads it with its own consumer group and read-only user and filters by session, and remote and necat-stats read the shared record. No publisher in phase 1 (*decided 2026-12-05*; P 8.1, decision 25; ADR 0013) | P 3.4; ADR 0003 |
 
 ## 3. How results reach NE-CAT's other systems
 
@@ -111,7 +107,7 @@ Separately, the controller publishes every result on RAPD's own Redis channel `R
 
 | RAPD 2 | RAPD3 |
 |---|---|
-| Redis pub/sub from inside `rapd.control` | The NE-CAT publisher, a separate long-running program in `rapd3-necat` that reads RAPD3's `events` stream and writes what NE-CAT's systems listen on (ADR 0003). Systems that can read a stream may instead follow `events` directly |
+| Redis pub/sub from inside `rapd.control` | Outside systems follow RAPD3's `events` stream directly with their own consumer group (ADR 0013). A publisher in a site package is kept for a system that cannot read a stream; phase 1 has none |
 | Writes to remote's MongoDB | The shared record, which remote reads (ADR 0001) |
 | `RAPD:RESULT:GENERIC` for the web page | Server-Sent Events from the hub, which follows its own event log |
 | Archive copy into the user's process directory | The NE-CAT copier in `rapd3-necat`, which follows the `events` stream and copies each finished result's files with checksums (decided 2026-11-30; P 3.4, built in M4) |
@@ -120,7 +116,7 @@ A stream rather than pub/sub lets each consumer keep its own position and catch 
 
 ## 4. Gaps this exposes in the plan
 
-1. **Today's listeners use pub/sub.** Whatever consumes `image_stats_*` and `run_stats_*` subscribes to channels. The plan now has the publisher write those channels in their current shape where their listeners still need them (P, M4). Which systems they are is still open item P 8.2, item 3.
+1. **Today's listeners use pub/sub.** Whatever consumes `image_stats_*` and `run_stats_*` subscribes to channels. *Resolved 2026-12-05 (ADR 0013):* a search of NE-CAT's repositories found the readers are remote (which reads RAPD 2's MongoDB for its cards; its live re-emit is unused by its page), the older remote1_ui (deployment unknown) and necat-stats; no collection software reads RAPD output. RAPD3 writes nothing in RAPD 2's shapes. remote and necat-stats read RAPD3's events and shared record from M6; remote1_ui is not a receiver in phase 1.
 2. **The archive copy had no home.** *Resolved 2026-11-30:* a copier in `rapd3-necat`, a second consumer of the event stream, does it, and is the only component with write access to users' file space (P 3.4).
 
 ## 5. How new and more complex workflows fit

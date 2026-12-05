@@ -181,7 +181,7 @@ body:
 |---|---|
 | `dataset.anticipated`, `dataset.withdrawn` | What is expected, or why it will not come (section 3.2) |
 | `dataset.collecting`, `dataset.progress` | Frames expected and written |
-| `dataset.complete`, `dataset.aborted` | Beamline, kind (snapshot or run), files, frames written, what the hub matched it to |
+| `dataset.complete`, `dataset.aborted` | Beamline, kind (snapshot or run), files, frames written, what the hub matched it to, and the beamline's identifiers from the signal: storage location, master file path, run number, puck, sample, position and any source ids (added 2026-12-05, so outside systems can match a result to the run they show) |
 | `job.queued` | Priority, what it waits for |
 | `job.waiting` | Why no worker has taken it: workers that take it are busy, or none in the pool takes it, with what is missing (pipeline, program, version below minimum, GPU, storage location). Sent when the reason changes |
 | `job.started` | The worker's name |
@@ -242,8 +242,8 @@ body:  kind, record_id, reason: "signal" | "reference"
 The core defines no outward message beyond the events of section 10.
 
 - **The answer** is `event.job.finished` with `standard: true`: the result the collection software waits for, sent as soon as the standard job ends, whatever else is still running. In phase 1 that is the mxi result. DIMPLE and the phase 2 pipelines send their own `job.finished` with `standard: false`.
-- **No separate answer stream.** Outside systems read `events` with a read-only user and take what they want, or a site's publisher reshapes events into what they listen on; at NE-CAT that includes RAPD 2's pub/sub channels while their listeners need them.
-- **What each outside system receives at NE-CAT stays open** (P 8.2, item 3). This design promises only that every result produces one `job.finished` event, sent within moments of the hub recording it.
+- **No separate answer stream.** Outside systems read `events` with a read-only user and take what they want, or a site's publisher reshapes events for a system that cannot read the stream. *Revised 2026-12-05 (ADR 0013):* nothing is written in RAPD 2's channels or shapes; at NE-CAT remote reads the stream itself.
+- **What each outside system receives at NE-CAT** is decided (P 8.1, decision 25): remote follows `job.step` and `job.finished` and filters by session; necat-stats reads the shared record. Every result produces one `job.finished` event, sent within moments of the hub recording it.
 
 ## 14. Housekeeping (decided 2026-12-02)
 
@@ -269,7 +269,7 @@ The core defines no outward message beyond the events of section 10.
 
 ## 16. Left open
 
-- **What NE-CAT's outside systems receive** and in what shape (P 8.2, item 3), and so what the publisher writes.
+- ~~**What NE-CAT's outside systems receive**~~ and in what shape. *Decided 2026-12-05* (P 8.1, decision 25; ADR 0013): remote and necat-stats read the `events` stream and the shared record themselves from M6; no publisher in phase 1.
 - **How the NE-CAT sender learns a run is complete** from the beamline's streams, and so how it fills `modified`, `session_id` and `sample_id` (P 8.2, item 8).
 - ~~**The result summary's shape**~~ for each question. *Decided 2026-12-02* in `rapd3-result-summary.md`, for the two questions phase 1 builds.
 - **A standby hub.** Out of phase 1 (section 14).

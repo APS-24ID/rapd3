@@ -34,9 +34,6 @@
 <rect x="40" y="210" width="600" height="50" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>
 <text x="340.0" y="227" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#3C3489">RAPD3 Redis</text>
 <text x="340.0" y="245" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#534AB7">streams: signals, records, jobs, worker events, events</text>
-<rect x="40" y="310" width="135" height="50" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
-<text x="107.5" y="327" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#085041">Publisher</text>
-<text x="107.5" y="345" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#0F6E56">reshapes events</text>
 <rect x="195" y="310" width="135" height="50" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.75"/>
 <text x="262.5" y="327" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#085041">Copier</text>
 <text x="262.5" y="345" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#0F6E56">results to users</text>
@@ -44,8 +41,8 @@
 <text x="495.0" y="327" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#3C3489">Worker pool</text>
 <text x="495.0" y="345" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#534AB7">mxi on GPU, DIMPLE on CCP4</text>
 <rect x="40" y="410" width="135" height="50" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
-<text x="107.5" y="427" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">NE-CAT systems</text>
-<text x="107.5" y="445" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">remote, collection</text>
+<text x="107.5" y="427" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">remote, necat-stats</text>
+<text x="107.5" y="445" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">from M6</text>
 <rect x="195" y="410" width="135" height="50" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.75"/>
 <text x="262.5" y="427" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Users' dirs</text>
 <text x="262.5" y="445" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">copy + SHA1SUMS</text>
@@ -59,10 +56,9 @@
 <path d="M107 170 V208" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
 <path d="M262 170 V208" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
 <path d="M495 172 V208" fill="none" stroke="#D85A30" stroke-width="1.5" marker-start="url(#a-redis)" marker-end="url(#a-redis)"/>
-<path d="M107 260 V308" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
+<path d="M107 260 V408" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
 <path d="M262 260 V308" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
 <path d="M495 262 V308" fill="none" stroke="#D85A30" stroke-width="1.5" marker-start="url(#a-redis)" marker-end="url(#a-redis)"/>
-<path d="M107 360 V408" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#a-redis)"/>
 <path d="M262 80 V118" fill="none" stroke="#639922" stroke-width="1.5" marker-end="url(#a-mongo)"/>
 <path d="M572 80 V118" fill="none" stroke="#378ADD" stroke-width="1.5" marker-start="url(#a-http)" marker-end="url(#a-http)"/>
 <path d="M640 335 H654 V160 H642" fill="none" stroke="#378ADD" stroke-width="1.5" marker-end="url(#a-http)"/>
