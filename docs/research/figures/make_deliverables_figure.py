@@ -1,4 +1,4 @@
-"""Draw the figure of RAPD3's first deliverables as SVG.
+"""Draw the figure of rapd3's first deliverables as SVG.
 
 Usage: python3 make_deliverables_figure.py rapd3-first-deliverables.svg
 Then:  rsvg-convert -z 2 -o rapd3-first-deliverables.png rapd3-first-deliverables.svg
@@ -11,7 +11,7 @@ SIG = '#BA7517'                      # signals in and out
 MXI, DIM, OFF = '#D85A30', '#378ADD', '#5F5E5A'
 W, H = 820, 676
 o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" style="{F}">',
-     "<title>RAPD3's first deliverables</title>", f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>', '<defs>']
+     "<title>rapd3's first deliverables</title>", f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>', '<defs>']
 for k, c in [('m', MUTED), ('s', SIG)]:
     o.append(f'<marker id="a{k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">'
              f'<path d="M2 1L8 5L2 9" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>')
@@ -22,13 +22,13 @@ def path(d, col, w=1.6, dash='', mk='m'):
     da = f' stroke-dasharray="{dash}"' if dash else ''
     o.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{w}"{da} marker-end="url(#a{mk})"/>')
 
-text(24, 30, 'What RAPD3 delivers first – fast data quality and ligand assessment', 19, 600)
+text(24, 30, 'What rapd3 delivers first – fast data quality and ligand assessment', 19, 600)
 text(24, 52, 'Both lines of work start when the data-ready signal arrives; every result is signalled out.', 12.5, 400, MUTED)
 
-# Inside RAPD3
+# Inside rapd3
 RX1, RY1, RX2, RY2 = 168, 66, 646, 492
 o.append(f'<rect x="{RX1}" y="{RY1}" width="{RX2-RX1}" height="{RY2-RY1}" rx="10" fill="#FDF6E9" stroke="#E5C98F"/>')
-text(RX1+10, RY1+13, 'RAPD3', 12, 600, '#854F0B')
+text(RX1+10, RY1+13, 'rapd3', 12, 600, '#854F0B')
 
 # Outside: signal in and results out
 def outside(x, y, w, h, title, lines):

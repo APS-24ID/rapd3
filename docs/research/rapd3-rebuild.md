@@ -1,4 +1,4 @@
-# RAPD3: can it be rebuilt as a set of simpler projects, and how?
+# rapd3: can it be rebuilt as a set of simpler projects, and how?
 
 *Research note, 2026-11-27. Revised 2026-11-28 to answer to the requirements in `docs/research/rapd3-what-it-does.md`. Written against RAPD 2.2.0 on branch `328-auth0` (commit `d0112f1e`).*
 
@@ -11,7 +11,7 @@ Four kinds of statement appear below and they are kept apart.
 - **Inference** marks my own reasoning from those sources. It can be wrong.
 - **Recommendation** marks a proposal. The maintainer decides.
 
-Two terms are used throughout. *Cut-over* means NE-CAT switching from RAPD 2 to RAPD3. A *tool* is what RAPD 2 calls a pipeline: one folder of code that answers one question by running maintained programs (section 5.2).
+Two terms are used throughout. *Cut-over* means NE-CAT switching from RAPD 2 to rapd3. A *tool* is what RAPD 2 calls a pipeline: one folder of code that answers one question by running maintained programs (section 5.2).
 
 Limits on the evidence:
 
@@ -23,7 +23,7 @@ Section 9 lists what could not be verified.
 
 ## What changed on 2026-11-30
 
-The maintainer decided that Redis carries the messages between RAPD3's own processes (ADR 0003, which supersedes ADR 0002; R 11.2 decision 19). Sections 1, 5.0, 5.3, 5.4, 5.11, 5.12 and 6.4 were edited to match:
+The maintainer decided that Redis carries the messages between rapd3's own processes (ADR 0003, which supersedes ADR 0002; R 11.2 decision 19). Sections 1, 5.0, 5.3, 5.4, 5.11, 5.12 and 6.4 were edited to match:
 
 - Signals from senders, record changes from a site's adapter, jobs, claims, heartbeats, progress, result summaries, cancels and the hub's events travel on Redis streams read through consumer groups, with expiring keys for heartbeats.
 - The hub's store stays the record of every job, and the hub stays its only writer. Redis delivers; it is not the job record.
@@ -40,7 +40,7 @@ The maintainer read the requirements and decided five things (R 11.1, decisions 
 - *Wrappers and pipelines.* What this note called a *tool* is now two layers: a wrapper for each crystallography program, and pipelines that answer questions by using wrappers (section 5.2). Elsewhere in this note, read "tool" as "pipeline".
 - *SAD is not planned,* even after cut-over (sections 8.1, 8.3 and 9.1).
 - *Projects span sessions* (section 5.9).
-- *A shared record beside the hub's private store,* read-only to other systems, with a version on every record and ids that cross systems; MongoDB at NE-CAT (section 5.3). Outside systems such as remote display RAPD3's results themselves (R 11.1 decision 16).
+- *A shared record beside the hub's private store,* read-only to other systems, with a version on every record and ids that cross systems; MongoDB at NE-CAT (section 5.3). Outside systems such as remote display rapd3's results themselves (R 11.1 decision 16).
 - *"Session" replaces "visit"* throughout, as in the glossary.
 - *No Redis in the core* (ADR 0002). Redis stays only at NE-CAT's edges: the sender's input, and optionally an output for events (section 5.3). *Reversed on 2026-11-30 (ADR 0003); see above.*
 - The repository question is settled: one public repository, `APS-24ID/rapd3`, with `rapd3-necat` in a private one (section 9.1). *Amended 2026-12-04:* `rapd3-necat` is public too, under `sites/necat/`; only NE-CAT's configuration is private (ADR 0012).
@@ -56,7 +56,7 @@ The first version of this note was written before the requirements existed. The 
 
 **Design changed.**
 
-- *The core installs with pip and needs nothing else.* No dxtbx, DIALS, xia2, conda or pixi in what RAPD3 ships. Image headers are read from NXmx files with h5py. Every crystallography program is something a worker finds on its machine (sections 5.0, 5.2, 6.5).
+- *The core installs with pip and needs nothing else.* No dxtbx, DIALS, xia2, conda or pixi in what rapd3 ships. Image headers are read from NXmx files with h5py. Every crystallography program is something a worker finds on its machine (sections 5.0, 5.2, 6.5).
 - *SQLite is the default store, at NE-CAT too.* PostgreSQL becomes an option to add when a site needs it (section 5.3).
 - *Several pip packages, each installable alone* (section 5.0).
 - *Tools answer questions.* Each tool declares which of six questions it answers and returns the common result for that question, so that several tools can answer the same question side by side. mxi is the first integration tool; a thin wrapper on a maintained XDS-driving program is the second; index-plus-strategy is the one port from RAPD 2 (section 5.2).
@@ -78,7 +78,7 @@ Section 5.12 lists each requirement and where the design covers it.
 
 ## 1. Summary
 
-**Is it feasible?** Yes, with a larger scope than the first version of this note assumed. RAPD 2 already has the right kinds of work (notice data, decide what to run, run it, record it, show it). What makes it burdensome is not the science. It is that the database, the message queues and the site file are shared by every part, so every part must agree with every other part before one job runs (section 3). A rebuild that removes those shared surfaces is still the right shape. But the requirements make RAPD3 more than RAPD 2's functions on a simpler platform: about half of its first release is new function (R 1), and automatic structure solution must exist before NE-CAT cuts over.
+**Is it feasible?** Yes, with a larger scope than the first version of this note assumed. RAPD 2 already has the right kinds of work (notice data, decide what to run, run it, record it, show it). What makes it burdensome is not the science. It is that the database, the message queues and the site file are shared by every part, so every part must agree with every other part before one job runs (section 3). A rebuild that removes those shared surfaces is still the right shape. But the requirements make rapd3 more than RAPD 2's functions on a simpler platform: about half of its first release is new function (R 1), and automatic structure solution must exist before NE-CAT cuts over.
 
 **What it looks like (recommendation).** Seven parts around one written contract, shipped as a handful of pip packages.
 
@@ -100,14 +100,14 @@ Section 5.12 lists each requirement and where the design covers it.
 
 - *Port one pipeline:* index-plus-strategy, because mxi calculates no strategy and nothing maintained replaces it.
 - *Do not port `integrate`.* It is 3,056 lines of orchestration around the program being replaced. Carry over its judgement (the resolution rule, the failure conditions it learned to recover from) as rules and test cases.
-- *Do not call RAPD 2's pipelines as outside programs.* That needs a full RAPD 2 install on the worker, which the ease-of-use targets rule out. RAPD 2 is the reference by running in production beside RAPD3.
+- *Do not call RAPD 2's pipelines as outside programs.* That needs a full RAPD 2 install on the worker, which the ease-of-use targets rule out. RAPD 2 is the reference by running in production beside rapd3.
 - *Carry over:* the NE-CAT stream reader and the snapshot, pair and run logic; the agent layer's design, access policy and sign-in; the structure-search and molecular-replacement code as the starting point for the structure tools; the bundle with checksums; the 3D viewer. Section 7 has the full list.
 
 **The first usable milestone (recommendation).** One machine, nothing installed but Python: `pip install`, one command to start, one command to process an NXmx dataset with mxi, and the result on the web page with its statistics, verdict and provenance. About ten weeks. Before that, two weeks of measurement on NE-CAT's own data decide whether the two tightest timing targets are reachable (section 8.1).
 
 **Rough size (inference).** About 17 to 25 person-months of focused work to cut-over at NE-CAT: 14 to 19 for the core, 2.5 to 4 for structure solution, and about 1 to 1.5 for cut-over and the import of old results. *Revised 2026-12-02:* old results are not imported, which removes 2 to 3 weeks (section 8.3, row 22). The first version's six to nine months did not cover dataset groups, samples and projects, decisions, provenance, search, bundles, image display or structure solution. Section 8.3 gives the basis.
 
-**What the design cannot yet promise (section 9).** The snapshot answer under 30 seconds and final data within 2 minutes on one machine depend on program run times that have not been measured on the machines RAPD3 will use. The decision exchange needs agreement with the owner of the collection software. Several pieces depend on changes to the Authenticator's schemas that nobody has yet been named to approve.
+**What the design cannot yet promise (section 9).** The snapshot answer under 30 seconds and final data within 2 minutes on one machine depend on program run times that have not been measured on the machines rapd3 will use. The decision exchange needs agreement with the owner of the collection software. Several pieces depend on changes to the Authenticator's schemas that nobody has yet been named to approve.
 
 ---
 
@@ -162,7 +162,7 @@ A request from the UI or the agent travels the other way: it is pushed to `RAPD_
 
 Every pipeline also has a `commandline.py` that reads the image header itself and runs the same `RapdPipeline` class in-process (`CLAUDE.md`, "Pipelines and plugins"). The agent layer's RUN operations already use this path as a product: they run `source local_run_env.sh && rapd.<pipeline> ...` in a chosen work directory, then find `result.json` and return a uniform envelope with status, exit code, outputs and a log tail (`src/agent/ops/run.py:1-22`, `:209`, `:297`).
 
-Inference: this is the most important fact for the rebuild. The contract RAPD3's worker needs ("run a command in a directory, collect a result file") already exists, is tested, and works without any of the machinery in steps 3 to 12.
+Inference: this is the most important fact for the rebuild. The contract rapd3's worker needs ("run a command in a directory, collect a result file") already exists, is tested, and works without any of the machinery in steps 3 to 12.
 
 ---
 
@@ -313,7 +313,7 @@ That is about a dozen existing files edited in about thirty places, across three
 - A per-beamline image monitor module (346 lines) and run monitor module (425 lines), selected by the site file, which names one beamline (`src/sites/necat.yaml:253`, `:276`), with stream names that also name that beamline (`:181-193`).
 - Fifteen site detector modules exist, 6,158 lines in total, and every generic detector module has a `py27/` twin.
 
-Inference: what RAPD knows about one beamline is spread over six or more files in four directories, and half of it is code. The header parser is rewritten for each site even though the image format belongs to the detector vendor. dxtbx, which RAPD already installs with CCTBX, ships 129 format classes covering Eiger, Pilatus, ADSC and Rayonix (<https://api.github.com/repos/cctbx/dxtbx/contents/src/dxtbx/format>). RAPD imports dxtbx in one place but reads headers with its own regular expressions and the older `iotbx` image factory (`src/detectors/detector_utils.py:39-43`, `:138`). The first version of this note went on to recommend dxtbx for RAPD3's headers. That is withdrawn, because pip cannot install dxtbx (section 5.2).
+Inference: what RAPD knows about one beamline is spread over six or more files in four directories, and half of it is code. The header parser is rewritten for each site even though the image format belongs to the detector vendor. dxtbx, which RAPD already installs with CCTBX, ships 129 format classes covering Eiger, Pilatus, ADSC and Rayonix (<https://api.github.com/repos/cctbx/dxtbx/contents/src/dxtbx/format>). RAPD imports dxtbx in one place but reads headers with its own regular expressions and the older `iotbx` image factory (`src/detectors/detector_utils.py:39-43`, `:138`). The first version of this note went on to recommend dxtbx for rapd3's headers. That is withdrawn, because pip cannot install dxtbx (section 5.2).
 
 #### (c) A new compute machine
 
@@ -378,12 +378,12 @@ SSRL runs autoPROC through its own pipeline and shows Slurm job information to s
 1. Every facility runs the same few maintained programs. The facility-specific part is the layer around them: when to trigger, where to run, where to record, how to show. That layer is what RAPD is.
 2. Nobody's layer is adoptable by a one-person team. Each assumes a broker, a large relational schema, Slurm or Kubernetes, and an operations group.
 3. The ideas worth taking are small: a single dispatcher, a decision step kept apart from execution, wrappers that own a program's command line, a result vocabulary borrowed from ISPyB, a store that scales from SQLite to PostgreSQL, and a self-contained summary file.
-4. RAPD has one thing most of these lack: strategy calculation tied to the beamline. *Corrected 2026-11-28.* The first version also claimed "integration that starts while the run is still being collected" and cited `src/pipelines/integrate/pipeline.py:477-585`. At NE-CAT that code starts the job on the first frame and then waits for the last one before it runs XDS (`src/pipelines/integrate/pipeline.py:469-517`; the wait is at `:743-769`). GM/CA, SLS and ESRF are the facilities that do process during collection (R 5.3.3). RAPD3 will not (R 11, decision 2).
+4. RAPD has one thing most of these lack: strategy calculation tied to the beamline. *Corrected 2026-11-28.* The first version also claimed "integration that starts while the run is still being collected" and cited `src/pipelines/integrate/pipeline.py:477-585`. At NE-CAT that code starts the job on the first frame and then waits for the last one before it runs XDS (`src/pipelines/integrate/pipeline.py:469-517`; the wait is at `:743-769`). GM/CA, SLS and ESRF are the facilities that do process during collection (R 5.3.3). rapd3 will not (R 11, decision 2).
 5. *Added 2026-11-28.* Since the first version was written the requirements research examined mxi, a program from NE-CAT's own organisation that takes NXmx images to scaled intensities, installs with pip and needs no CCTBX (R 5.3.7). It is expected to become the default integrator, and it is why section 5.2 does not port RAPD 2's `integrate`.
 
 ---
 
-## 5. The design for RAPD3
+## 5. The design for rapd3
 
 *This section was rewritten on 2026-11-28. Everything in it is recommendation unless it is marked as a requirement, as verified or as inference.*
 
@@ -411,7 +411,7 @@ Inference: in RAPD 2 three things are shared by every part and owned by none: Mo
                                      states its kinds)
 ```
 
-**Requirement (R 5.1).** `pip install rapd3` on a machine with only Python gives a working system started by one command. The core requires no MongoDB, Redis, conda, CCTBX, SBGrid or Node. Since 2026-11-30 a pool of more than one machine needs a Redis or Valkey server (ADR 0003). RAPD3 may be several pip packages, each installable on its own.
+**Requirement (R 5.1).** `pip install rapd3` on a machine with only Python gives a working system started by one command. The core requires no MongoDB, Redis, conda, CCTBX, SBGrid or Node. Since 2026-11-30 a pool of more than one machine needs a Redis or Valkey server (ADR 0003). rapd3 may be several pip packages, each installable on its own.
 
 **The packages.** Names are placeholders and match R 5.1.
 
@@ -448,7 +448,7 @@ Four points about this split.
 | Result | What a job produced: the common summary for its question, display blocks, files, and provenance | R 3.4, R 5.2 |
 | Decision | One of the fixed set (usable, strategy, resolution, group completeness) derived from a standard job's result, with its basis, confidence, reason, deadline and outcome | R 3.2 |
 | Group, membership | A dataset group and each dataset's link to it, with how it joined and its standing | R 3.3 |
-| Sample, project | RAPD3's copies, with the Authenticator's field names, plus where and when each was copied | R 3.5 |
+| Sample, project | rapd3's copies, with the Authenticator's field names, plus where and when each was copied | R 3.5 |
 | Crystal | A crystal within a sample, as reported with the run | R 3.5 |
 | Worker | A machine in the pool: the kinds it takes, its programs with versions, cores, GPU, and what it is running | R 11 decision 5 |
 | Event | An append-only entry: something changed | R 2 |
@@ -471,7 +471,7 @@ Field names for statistics follow PDBx/mmCIF `reflns` and `reflns_shell` where t
 **Provenance on every result (R 3.4).** A result is not accepted by the hub without all four parts.
 
 1. The request: who or what asked (a rule, a person, an agent), when, with which settings, on which image range of which dataset.
-2. The execution: the tool and its version; RAPD3's version; every external program actually run, with its version as the program reports it and its exact command line; the machine; start and end times; the outcome.
+2. The execution: the tool and its version; rapd3's version; every external program actually run, with its version as the program reports it and its exact command line; the machine; start and end times; the outcome.
 3. The lineage: the result or results it was built on.
 4. The inputs: a path and checksum for each input file that is not a diffraction image, and the master file and image range for those that are.
 
@@ -479,13 +479,13 @@ The tool author does not write this by hand. Section 5.2 says how the shared run
 
 *Revised 2026-12-02.* The result is specified field by field in `rapd3-result-summary.md`: versioned summary models (`reduce/1` and `fit-ligand/1` in phase 1, the other questions when their first pipeline is built), files by role in one hand-over format each (ADR 0008), partial summaries while a job runs, a fixed set of display blocks, provenance extended with conversions, native files and inputs by job and role, and a record hash on every result entered in a hash-chained ledger (ADR 0007).
 
-**Identifiers.** Verified: the Authenticator's sample and project records hold result ids as MongoDB object ids (`result_ids` in both schema files, R 3.5). Verified on 2026-11-28: such an id is twelve bytes, and MongoDB accepts a 24-character hexadecimal string as one (<https://www.mongodb.com/docs/manual/reference/method/ObjectId/>). Recommendation: the hub gives every result an id of that form, made with Python's standard library. The Authenticator can then store RAPD3's result ids unchanged, and old RAPD 2 results keep the ids they have. No part of RAPD3 needs MongoDB for this.
+**Identifiers.** Verified: the Authenticator's sample and project records hold result ids as MongoDB object ids (`result_ids` in both schema files, R 3.5). Verified on 2026-11-28: such an id is twelve bytes, and MongoDB accepts a 24-character hexadecimal string as one (<https://www.mongodb.com/docs/manual/reference/method/ObjectId/>). Recommendation: the hub gives every result an id of that form, made with Python's standard library. The Authenticator can then store rapd3's result ids unchanged, and old RAPD 2 results keep the ids they have. No part of rapd3 needs MongoDB for this.
 
 **Options not taken.** MXLIMS, a community MX data model whose authority is JSON Schema (<https://raw.githubusercontent.com/rhfogh/mxlims_data_model/main/README.md>), was at version 0.6 with its licence stated two ways when the first version of this note was written. The maintainer has since chosen the Authenticator's schemas for samples and projects (R 11, decision 8), so MXLIMS is something to watch, not to depend on.
 
 ### 5.2 Wrappers and pipelines
 
-**Requirements.** Adding a tool is one folder of Python, with no web-page code and no database change (R 5.1). RAPD3 must be ready for new tools, the first of which is the default integrator (R 5.2). Several integration tools exist side by side (R 11, decision 1).
+**Requirements.** Adding a tool is one folder of Python, with no web-page code and no database change (R 5.1). rapd3 must be ready for new tools, the first of which is the default integrator (R 5.2). Several integration tools exist side by side (R 11, decision 1).
 
 **Two layers (decided 2026-11-29, R 11.1 decision 15).**
 
@@ -501,7 +501,7 @@ A wrapper starts its program only through the shared runner, so every call is re
 
 *A pipeline* answers one question by using wrappers. Several pipelines can share a wrapper: an XDS wrapper serves both an XDS reduction pipeline and a snapshot pipeline, and a Phaser wrapper serves both `solve` and the cell-match confirmation. A new program means a new wrapper; a new way of answering a question with programs already wrapped means a new pipeline and no new wrapper.
 
-RAPD 2 has both words but does not keep to the split: its mxi pipeline builds and runs the `mxi` commands itself (`src/pipelines/mxi/pipeline.py:262`, `:270`, `:332`), and DIMPLE's runner sits in `src/plugins/ccp4_common.py` among 22 functions for several programs. In RAPD3 only a wrapper starts a program.
+RAPD 2 has both words but does not keep to the split: its mxi pipeline builds and runs the `mxi` commands itself (`src/pipelines/mxi/pipeline.py:262`, `:270`, `:332`), and DIMPLE's runner sits in `src/plugins/ccp4_common.py` among 22 functions for several programs. In rapd3 only a wrapper starts a program.
 
 **What a pipeline is.** A folder with one Python module that declares five things and provides one function. This is the interface of R 5.2.
 
@@ -538,7 +538,7 @@ This replaces the life-cycle methods that RAPD 2 copies into every pipeline (`ch
 
 *Why mxi first (requirement and inference).* mxi is expected to become the default integrator (R 1). It reads NXmx only, installs with pip, needs no CCTBX, and writes its statistics into its output file, where each step's figures and tables are kept in a `summary` group that `mxi show --summary` prints (verified 2026-11-28: <https://github.com/APS-24ID/mxi>, `docs/output.md` and `docs/commands.md`). The wrapper's work is mapping that summary to the common `reduce` shape. I did not examine the encoding of the summary group.
 
-*Why fast_dp second (inference).* The requirement is that XDS-based reduction is available as a second tool. fast_dp runs the same three programs as RAPD 2's `integrate` (XDS, Pointless, Aimless), is maintained by Diamond, and is at version 2.0 (R 5.3.1). Its README says it must be installed into a CCTBX environment (R 5.3.1), which is acceptable because it is a program the worker finds and not something RAPD3 ships. It is the fall-back standard tool if mxi is not ready. What fast_dp may lack is the set of XDS failures that RAPD 2's `integrate` learned to recover from (`src/pipelines/integrate/pipeline.py:1736-1904`). Shadow comparison against RAPD 2 will show whether that matters (section 8.2). If it does, the remedy is a direct XDS tool that carries those recoveries, and that is a contingency, not part of the plan.
+*Why fast_dp second (inference).* The requirement is that XDS-based reduction is available as a second tool. fast_dp runs the same three programs as RAPD 2's `integrate` (XDS, Pointless, Aimless), is maintained by Diamond, and is at version 2.0 (R 5.3.1). Its README says it must be installed into a CCTBX environment (R 5.3.1), which is acceptable because it is a program the worker finds and not something rapd3 ships. It is the fall-back standard tool if mxi is not ready. What fast_dp may lack is the set of XDS failures that RAPD 2's `integrate` learned to recover from (`src/pipelines/integrate/pipeline.py:1736-1904`). Shadow comparison against RAPD 2 will show whether that matters (section 8.2). If it does, the remedy is a direct XDS tool that carries those recoveries, and that is a contingency, not part of the plan.
 
 *Why index-plus-strategy is ported (inference).* mxi calculates no strategy (R 5.3.7). The first version of this note judged that strategy has no drop-in maintained replacement, with EDNA2 the nearest (section 4.2), and that stands. The port keeps the indexing step and the strategy step separate inside the tool so that a different indexer can be tried later.
 
@@ -581,14 +581,14 @@ The schema is written against SQLAlchemy 2 (<https://pypi.org/project/SQLAlchemy
 
 **What is in the store.** Relational columns for everything that is searched or joined: sessions, datasets, jobs, results, decisions, groups, memberships, samples, projects, crystals, workers, events. The searchable part of each result's summary (cell, space group, resolution, completeness, sample and project) is kept in columns too, which is what makes "search across all their sessions by sample name, date, group, space group, resolution" (R 3.4) an ordinary query. The full summary, display blocks and provenance are JSON. Files stay on disk and are referenced by path and checksum.
 
-**Signalling.** An `events` table is the source of truth. Browsers read it over Server-Sent Events and resume from the last id they saw: the browser reconnects by itself and sends `Last-Event-ID` (<https://html.spec.whatwg.org/multipage/server-sent-events.html>). Without HTTP/2 a browser allows six connections per domain (<https://developer.mozilla.org/en-US/docs/Web/API/EventSource>), so the page uses one stream per tab. *Revised 2026-11-30 (ADR 0003).* Between RAPD3's own processes, messages go through Redis: the hub writes each event to the `events` stream as well as to its table, each worker receives the jobs the hub assigns it on its own stream with a blocking `XREADGROUP` (revised 2026-12-02; before, workers pulled from a stream per kind), and their reports come back on `worker-events`. The messages are specified in `rapd3-redis-signalling.md`. Streams with consumer groups are used, not pub/sub, so a reader that is away catches up from its last acknowledged entry. At NE-CAT a publisher in the site package reads `events` and writes what remote and the collection software listen on. Browsers do not reach Redis; the hub serves them Server-Sent Events from its table. *Before 2026-11-30* Redis was not in the core (ADR 0002) and workers' claim requests waited on HTTP (long polling).
+**Signalling.** An `events` table is the source of truth. Browsers read it over Server-Sent Events and resume from the last id they saw: the browser reconnects by itself and sends `Last-Event-ID` (<https://html.spec.whatwg.org/multipage/server-sent-events.html>). Without HTTP/2 a browser allows six connections per domain (<https://developer.mozilla.org/en-US/docs/Web/API/EventSource>), so the page uses one stream per tab. *Revised 2026-11-30 (ADR 0003).* Between rapd3's own processes, messages go through Redis: the hub writes each event to the `events` stream as well as to its table, each worker receives the jobs the hub assigns it on its own stream with a blocking `XREADGROUP` (revised 2026-12-02; before, workers pulled from a stream per kind), and their reports come back on `worker-events`. The messages are specified in `rapd3-redis-signalling.md`. Streams with consumer groups are used, not pub/sub, so a reader that is away catches up from its last acknowledged entry. At NE-CAT a publisher in the site package reads `events` and writes what remote and the collection software listen on. Browsers do not reach Redis; the hub serves them Server-Sent Events from its table. *Before 2026-11-30* Redis was not in the core (ADR 0002) and workers' claim requests waited on HTTP (long polling).
 
-**The shared record (decided 2026-11-29, R 11.1 decisions 16 and 17; the details are recommendation).** The hub's own store stays private and holds the working state. Beside it, RAPD3 writes a *shared record*: a permanent database that other systems may read and only RAPD3 writes. The maintainer asked for this because a private store alone gives too little permanence and too little interoperability.
+**The shared record (decided 2026-11-29, R 11.1 decisions 16 and 17; the details are recommendation).** The hub's own store stays private and holds the working state. Beside it, rapd3 writes a *shared record*: a permanent database that other systems may read and only rapd3 writes. The maintainer asked for this because a private store alone gives too little permanence and too little interoperability.
 
-- *What goes in.* One document for each session, dataset, dataset group and result, and RAPD3's records of projects and samples. A result carries its summary, display blocks, provenance and file references, which is enough for another system to show it without asking the hub. Jobs in progress, leases and heartbeats stay in the hub's store: they are working state, not record.
+- *What goes in.* One document for each session, dataset, dataset group and result, and rapd3's records of projects and samples. A result carries its summary, display blocks, provenance and file references, which is enough for another system to show it without asking the hub. Jobs in progress, leases and heartbeats stay in the hub's store: they are working state, not record.
 - *When.* The hub writes a document when the thing it describes changes, for example a result's final write or a group's new summary. Writes go through a queue in the hub's own store and are retried, so an outage of the shared database delays the record but never stops processing. Events still go out live (Signalling, below), so a consumer that only displays can read the shared record for what is done and follow events for what is happening.
-- *A version on every record.* Each document carries the kind of record (`result`, `dataset`, `session` and so on) and an integer version for its shape. A change that only adds fields keeps the version; any other change raises it. While a shape changes, RAPD3 can write both the old and the new version of a record, so each consumer moves when it is ready. Consumers ignore fields they do not know. The shapes are the contract's models (section 5.1), published as JSON Schema, one file per kind and version.
-- *Ids that cross systems.* Every record's id is a MongoDB object id (Identifiers, section 5.1). It is the same id in the hub's store, in the shared record, in events, and in any outside system that keeps it, such as the Authenticator's `result_ids`. RAPD3 mints ids for the records it creates. A record from a feed whose ids are object ids, such as the Authenticator, keeps the feed's id as its own (decided 2026-11-29, ADR 0001 as amended); a feed with ids of another form gets new ids, with its own kept beside them.
+- *A version on every record.* Each document carries the kind of record (`result`, `dataset`, `session` and so on) and an integer version for its shape. A change that only adds fields keeps the version; any other change raises it. While a shape changes, rapd3 can write both the old and the new version of a record, so each consumer moves when it is ready. Consumers ignore fields they do not know. The shapes are the contract's models (section 5.1), published as JSON Schema, one file per kind and version.
+- *Ids that cross systems.* Every record's id is a MongoDB object id (Identifiers, section 5.1). It is the same id in the hub's store, in the shared record, in events, and in any outside system that keeps it, such as the Authenticator's `result_ids`. rapd3 mints ids for the records it creates. A record from a feed whose ids are object ids, such as the Authenticator, keeps the feed's id as its own (decided 2026-11-29, ADR 0001 as amended); a feed with ids of another form gets new ids, with its own kept beside them.
 - *Where.* MongoDB at NE-CAT, as the maintainer suggested. Inference: it fits because results are documents of varied shape, NE-CAT already runs it, and the Authenticator already holds object-id references. Read-only access for outside systems is a database user with only MongoDB's built-in `read` role. The writer is its own package, `rapd3-mongo`, so the core still installs without a MongoDB client (R 5.1) and a personal system has no shared record unless it asks for one. Another site could write the same versioned documents to another database with another writer.
 - *Which store is permanent.* The shared record is what is kept for good and backed up. The hub's store can drop finished work once it has been written out. Inference: one owner still holds, because the shared record has exactly one writer. RAPD 2's trouble was many writers and shapes with no version, not MongoDB itself.
 - *RAPD 2's results (inference).* Old results can stay in MongoDB and be read as one more shape, marked as RAPD 2's. That makes the converters of route B below optional and shrinks `rapd3-legacy`. *Decided 2026-11-29:* the shared record is a new database, and RAPD 2's results are copied into it unchanged and marked as RAPD 2's shape (`docs/adr/0001-shared-record-beside-a-private-working-store.md`). *Revised 2026-12-02:* RAPD 2's results are not imported; RAPD 2's database is kept read-only with a small viewer, and outside systems look an id up in both (`rapd3-result-summary.md` section 10; ADR 0001 as amended).
@@ -608,7 +608,7 @@ Recommendation, unchanged: A during the transition, because it is free and RAPD 
 
 *Revised 2026-12-02 (ADR 0006): a worker takes named pipelines, not kinds, and is chosen by rank; it joins with a one-time token from the hub; several workers may share a machine. The phase 1 plan, section 3.2, has the current design; the bullets below keep the earlier wording.*
 
-**Requirements.** A worker finds the crystallography programs on its machine and reports what it can run; missing programs never stop RAPD3 starting (R 5.1, target 2). Adding a computer is pip install plus one command with the hub's addresses and the machine's credentials, with no edit to a central file (target 3). A machine states which kinds of job it takes and what it has: programs, cores, GPU (R 11, decision 5). One job per machine (settled).
+**Requirements.** A worker finds the crystallography programs on its machine and reports what it can run; missing programs never stop rapd3 starting (R 5.1, target 2). Adding a computer is pip install plus one command with the hub's addresses and the machine's credentials, with no edit to a central file (target 3). A machine states which kinds of job it takes and what it has: programs, cores, GPU (R 11, decision 5). One job per machine (settled).
 
 - **Interface.** *Revised 2026-11-30 (ADR 0003).* Outbound connections only: to the hub's Redis for jobs, reports, heartbeats and cancels, and to the hub over HTTP to upload result files. Its whole configuration is on its own machine: the addresses of the hub and its Redis, the worker's Redis user and password, the kinds of job it takes, optionally a shell snippet that sets up the programs on this machine, and optionally a path prefix if it mounts the storage differently.
 - **Joining.** `pip install rapd3 rapd3-pipelines`, then `rapd3 worker --hub URL --redis URL --takes characterise`, with the Redis user and password from the environment or a file. With no `--takes` a worker takes every kind it has tools and programs for, which is right for a laptop.
@@ -620,17 +620,17 @@ Section 6 has the pool's design and the alternatives.
 
 ### 5.5 Signal and planner
 
-**Requirements.** RAPD3 starts work when the NXmx file is complete and does not use the detector stream (R 11, decision 2). One standard pipeline per site answers the collection software; a group may have extra integrations run automatically; the standard job runs first (decision 1).
+**Requirements.** rapd3 starts work when the NXmx file is complete and does not use the detector stream (R 11, decision 2). One standard pipeline per site answers the collection software; a group may have extra integrations run automatically; the standard job runs first (decision 1).
 
 The first version put "which pipelines run on what" in the watcher, now the sender. Follow-on jobs are triggered by results, not by the beamline, so the revision splits the two.
 
-**The hub waits for a signal (decided 2026-11-29, R 11.1 decision 11).** It does not watch a beamline, a stream or a directory. One message says that data are ready. A *sender* puts it on the `signals` Redis stream; the command line or a script sends it through the hub's HTTP interface, which puts it on the same stream (revised 2026-11-30, ADR 0003). A sender is a separate program that belongs with RAPD3 but is not part of its core; it is site-specific and lives in a site package. Keeping it out of the core is the point: in RAPD 2 the beamline monitors live inside the main code (`src/sites/monitors/`) and the control process both takes their events and decides what runs (`src/control/controller.py:431-739`), which is part of why it became unwieldy (the maintainer's judgement). The signal says: this snapshot (or pair) is complete, or this run is complete, with the master file's path, the header values if it has them, the session, the sample id, and the group name and crystal label if the collection software gave them. The sender decides nothing.
+**The hub waits for a signal (decided 2026-11-29, R 11.1 decision 11).** It does not watch a beamline, a stream or a directory. One message says that data are ready. A *sender* puts it on the `signals` Redis stream; the command line or a script sends it through the hub's HTTP interface, which puts it on the same stream (revised 2026-11-30, ADR 0003). A sender is a separate program that belongs with rapd3 but is not part of its core; it is site-specific and lives in a site package. Keeping it out of the core is the point: in RAPD 2 the beamline monitors live inside the main code (`src/sites/monitors/`) and the control process both takes their events and decides what runs (`src/control/controller.py:431-739`), which is part of why it became unwieldy (the maintainer's judgement). The signal says: this snapshot (or pair) is complete, or this run is complete, with the master file's path, the header values if it has them, the session, the sample id, and the group name and crystal label if the collection software gave them. The sender decides nothing.
 
 *Later, perhaps: data in progress.* Processing during collection is out for now, not for good (R 11.1 decision 12). The signal operation carries a state. *Revised 2026-12-02:* the states are `anticipated`, `withdrawn`, `started`, `progress`, `complete` and `aborted` (`rapd3-redis-signalling.md` section 3). The hub records all of them and tells the planner, but in phase 1 only `complete`, or `aborted` with enough frames, starts jobs, so a pipeline that can use data in progress needs no change to the core.
 
 - *At NE-CAT:* port the Redis stream consumers, whose design is already sound (`src/sites/monitors/image_monitors/24-ID-E.py:201-343`), and the logic that tells snapshots, pairs and runs apart (`src/control/controller.py:431-739`, `:928-1217`). Run-tracking state is kept in the hub's database, not in memory, so a restart cannot trigger duplicate jobs.
 - *Elsewhere:* a directory-watching sender, or no sender at all. `rapd3 process <master file>` on the command line reports the same fact to a local hub (R 3.6: processing from the command line is first release).
-- *Not stated by the requirements:* what tells RAPD3 that an NXmx file is complete (section 9.1). The design assumes the beamline or the collection software says so, and the sender passes it on. Watching for the file to stop growing is a fall-back, not a plan.
+- *Not stated by the requirements:* what tells rapd3 that an NXmx file is complete (section 9.1). The design assumes the beamline or the collection software says so, and the sender passes it on. Watching for the file to stop growing is a fall-back, not a plan.
 
 **The planner decides what runs.** It is a small module in the hub that asks planner rules. *Revised 2026-12-01 (ADR 0004):* each rule is a small Python plugin, found like a pipeline, that is told what happened and proposes the jobs to create; the hub creates them. Settings such as a group's chosen extra pipelines stay data. Before that date the rules were to be kept as data. The rules below ship in the core.
 
@@ -643,7 +643,7 @@ The first version put "which pipelines run on what" in the watcher, now the send
 
 The project's `processingToggle` switches automatic processing off for that project's samples. That is my reading of the field's name; what the maintainer intends is open (R 9.1, question 16).
 
-Because a job starts only when its file is complete, no job waits on a machine for frames to arrive. In RAPD 2 the integrate job is launched on the first frame and holds its cluster reservation while it waits for the last (`src/pipelines/integrate/pipeline.py:499-517`, `:743-769`). In RAPD3 a job's run time is its processing time, which also makes time limits and lost-job detection simple.
+Because a job starts only when its file is complete, no job waits on a machine for frames to arrive. In RAPD 2 the integrate job is launched on the first frame and holds its cluster reservation while it waits for the last (`src/pipelines/integrate/pipeline.py:499-517`, `:743-769`). In rapd3 a job's run time is its processing time, which also makes time limits and lost-job detection simple.
 
 ### 5.6 Web page
 
@@ -673,11 +673,11 @@ What the page is made of:
 ### 5.7 Agent / MCP
 
 - **Requirement (R 2).** Agents get the same record and the same decisions as the other receivers, under the same access rules. Running pipelines on the local machine is kept, through the worker and the command line (R 11, decision 10).
-- **Recommendation.** Reuse. `src/agent/` already separates a logic layer from thin MCP and CLI surfaces. In RAPD3 the logic layer calls the hub instead of MongoDB and Redis. The RUN tools become "run a tool locally" through the same shared runner the worker uses. The hand-written job builders (`src/agent/ops/command_builders.py`, 447 lines) are replaced by the schemas each tool declares, so the agent's tools never lag the web page.
+- **Recommendation.** Reuse. `src/agent/` already separates a logic layer from thin MCP and CLI surfaces. In rapd3 the logic layer calls the hub instead of MongoDB and Redis. The RUN tools become "run a tool locally" through the same shared runner the worker uses. The hand-written job builders (`src/agent/ops/command_builders.py`, 447 lines) are replaced by the schemas each tool declares, so the agent's tools never lag the web page.
 
 ### 5.8 Decisions for the collection software
 
-**Requirements (R 3.2).** Each result of the site's standard pipeline carries a small fixed set of decisions: usable or not, recommended strategy, resolution estimate, group completeness. Response times can be relied on: there is a stated deadline and a defined answer when it passes. A way for the collection software to report what it did. Decisions are held by RAPD3 (R 11, decision 9). Recommended in the requirements and not yet confirmed by the maintainer: a negative answer says why.
+**Requirements (R 3.2).** Each result of the site's standard pipeline carries a small fixed set of decisions: usable or not, recommended strategy, resolution estimate, group completeness. Response times can be relied on: there is a stated deadline and a defined answer when it passes. A way for the collection software to report what it did. Decisions are held by rapd3 (R 11, decision 9). Recommended in the requirements and not yet confirmed by the maintainer: a negative answer says why.
 
 **One standard tool per question, per site.** A site setting names the standard tool for `characterise`, `reduce` and `combine`. Only a job marked standard produces decisions for the collection software. Results from other tools on the same dataset are recorded and shown as alternatives. Changing the standard tool, for example from `fastdp` to `mxi`, is a change of that setting.
 
@@ -696,13 +696,13 @@ What the page is made of:
 
 ### 5.9 Dataset groups, samples and projects
 
-**Requirements.** A dataset group is first-class, can span sessions, and has a running summary that updates as members arrive (R 3.3). A group comes into being in three ways, in this order of authority: named by the collection software; by a default rule of "same sample"; by a person (R 11, decision 6). RAPD3 keeps its own copy of sample and project information with the Authenticator's field names and meanings; an adapter can supply the same at a less integrated site, down to a file or a person (decisions 7 and 8). The crystal within a sample, the groups formed by rule or by hand, and all decisions and results live in RAPD3 (decision 9).
+**Requirements.** A dataset group is first-class, can span sessions, and has a running summary that updates as members arrive (R 3.3). A group comes into being in three ways, in this order of authority: named by the collection software; by a default rule of "same sample"; by a person (R 11, decision 6). rapd3 keeps its own copy of sample and project information with the Authenticator's field names and meanings; an adapter can supply the same at a less integrated site, down to a file or a person (decisions 7 and 8). The crystal within a sample, the groups formed by rule or by hand, and all decisions and results live in rapd3 (decision 9).
 
 **Samples and projects.**
 
-- The hub has `samples` and `projects` tables whose fields are the Authenticator's (R 3.5 lists them), plus three of RAPD3's own on each: the source's identifier, which version was copied, and when.
-- A *sample adapter* fills them. It is an interface with three implementations: the Authenticator adapter in `rapd3-necat`; a file adapter that reads a sample sheet placed with the data; and the web page's own form for a person. Nothing else in RAPD3 knows which is in use.
-- RAPD3 never writes to the source. A correction made in RAPD3 is stored as a correction beside the copied value.
+- The hub has `samples` and `projects` tables whose fields are the Authenticator's (R 3.5 lists them), plus three of rapd3's own on each: the source's identifier, which version was copied, and when.
+- A *sample adapter* fills them. It is an interface with three implementations: the Authenticator adapter in `rapd3-necat`; a file adapter that reads a sample sheet placed with the data; and the web page's own form for a person. Nothing else in rapd3 knows which is in use.
+- rapd3 never writes to the source. A correction made in rapd3 is stored as a correction beside the copied value.
 - When a dataset arrives with a sample id the hub asks the adapter for that sample and its project if it does not have the current version. How the Authenticator adapter reads the records, through an interface the Authenticator offers or from its database, was not examined and is open (R 9.1, question 6). I recommend an interface: reading another service's database directly is the shared-database coupling that section 3.1 describes.
 - A `crystals` table holds the crystal within a sample, keyed by the sample and the label the collection software sends with the run. If no label is sent there is one crystal per sample.
 - The two fields the Authenticator is to gain, a ligand on the sample and an optional group name on the sample, are copied like any others once they exist. Until then the copies simply lack them.
@@ -720,7 +720,7 @@ What the page is made of:
 
 ### 5.10 Automatic structure solution
 
-**Requirements (R 11, decisions 3 and 4; R 3.6).** Built straight after the core. NE-CAT cuts over only when it exists. It is automatic: started by RAPD3 from the project and sample information, and also available on request. What must exist: the test of a reference or predicted model against the data ("it solves" or "it does not"), including the Phaser confirmation of a unit-cell match, and the difference-map step for ligands. It stops there: no model building, full refinement or deposition (R 4). SAD does not hold up cut-over.
+**Requirements (R 11, decisions 3 and 4; R 3.6).** Built straight after the core. NE-CAT cuts over only when it exists. It is automatic: started by rapd3 from the project and sample information, and also available on request. What must exist: the test of a reference or predicted model against the data ("it solves" or "it does not"), including the Phaser confirmation of a unit-cell match, and the difference-map step for ligands. It stops there: no model building, full refinement or deposition (R 4). SAD does not hold up cut-over.
 
 **Two tools, in the `rapd3-structure` package.**
 
@@ -753,7 +753,7 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 
 ### 5.11 What happens to each pain point
 
-| Pain point | RAPD 2 | RAPD3 as proposed |
+| Pain point | RAPD 2 | rapd3 as proposed |
 |---|---|---|
 | 1. Daemons and agreements | Redis, MongoDB, control with four threads, launchers, overwatch wrappers, Slurm daemons, backend | Hub with its database file (and a Redis server once there is more than one machine), one worker per machine, and a sender outside the core. A worker is configured with two addresses, its own Redis user and the kinds it takes. |
 | 2. Cluster coupling | Launcher submits; pipeline submits again | A tool is a subprocess on one machine. No cluster code in science code. |
@@ -776,7 +776,7 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 | mxi as default integrator, XDS-based second, strategy from its own tool | R 1; R 5.3.7 | 5.2 | Covered in design. Whether mxi is ready to be the standard is for shadow running to show |
 | Jobs start when the file is complete | R 11 decision 2 | 5.5 | Covered, given a completion signal that is not yet defined |
 | Feedback at four moments within target times | R 3.1 | 5.5, 6.1 | Designed. The times are not yet shown to be reachable (section 9.2) |
-| Machine-readable decisions; one standard tool per site; a deadline with a defined answer; a reason on a negative answer; outcome reported | R 3.2; R 11 decision 1 | 5.8 | Covered on RAPD3's side. The exchange needs the collection software's owner |
+| Machine-readable decisions; one standard tool per site; a deadline with a defined answer; a reason on a negative answer; outcome reported | R 3.2; R 11 decision 1 | 5.8 | Covered on rapd3's side. The exchange needs the collection software's owner |
 | Dataset groups with a running summary | R 3.3; R 11 decision 6 | 5.9 | Covered for the standard tool's results. Depends on sample identity |
 | Samples and projects in the Authenticator's shapes | R 3.5; R 11 decisions 7 to 9 | 5.9 | Covered. How the Authenticator is read is open |
 | Provenance on every result | R 3.4 | 5.1, 5.2 | Covered |
@@ -808,7 +808,7 @@ Both are ports of small pipelines into the tool shape. They are not calls to RAP
 - Adding a machine is pip install plus one command with the hub's addresses and the machine's credentials, with no edit to a central file.
 - Each timing target is measured on the actual pool before it is promised to the collection software.
 
-**What follows for the pool (inference).** Jobs are subprocesses lasting from under half a minute to, with a time limit, some tens of minutes. RAPD 2 produces about 80,000 results a year (R 6.2), and RAPD3 adds group summaries, extra integrations and structure-solution jobs to that. The pool must provide: routing by kind and by what a machine has; an order within a kind; a job that waits for another; cancellation of a running job; a record of which worker has which job; and recovery when a worker disappears. It must work on one laptop with nothing else installed. Deadlines for the collection software are the hub's business (section 5.8), not the queue's: the queue does not make a job finish sooner.
+**What follows for the pool (inference).** Jobs are subprocesses lasting from under half a minute to, with a time limit, some tens of minutes. RAPD 2 produces about 80,000 results a year (R 6.2), and rapd3 adds group summaries, extra integrations and structure-solution jobs to that. The pool must provide: routing by kind and by what a machine has; an order within a kind; a job that waits for another; cancellation of a running job; a record of which worker has which job; and recovery when a worker disappears. It must work on one laptop with nothing else installed. Deadlines for the collection software are the hub's business (section 5.8), not the queue's: the queue does not make a job finish sooner.
 
 Routing by kind is what replaces RAPD 2's separate Slurm partition for indexing (`src/sites/cluster/necat.py:65-92`). It removes one cause of a late snapshot answer, a snapshot queued behind integrations. It does not remove the others: a machine of the right kind may still be busy, and the programs take the time they take.
 
@@ -891,7 +891,7 @@ On SQLite the claim is an ordinary transaction, and it is safe because the hub i
 
 *The pattern the HTTP design followed (before 2026-11-30).* GitLab Runner requests jobs from the server with `POST /api/v4/jobs/request` using a token obtained at registration (<https://docs.gitlab.com/runner/>), and NE-CAT has such runners on Linux and macOS (`docs/ci_runners.md:12-41`).
 
-*What it costs.* The lease logic must be right, so it needs tests that kill workers on purpose: kill the worker process, kill the machine's network, restart the hub mid-job, restart Redis mid-job, cancel mid-job. This is the part of RAPD3 that deserves the most careful testing.
+*What it costs.* The lease logic must be right, so it needs tests that kill workers on purpose: kill the worker process, kill the machine's network, restart the hub mid-job, restart Redis mid-job, cancel mid-job. This is the part of rapd3 that deserves the most careful testing.
 
 *Joining and leaving.* Join: `pip install`, then run the worker with the addresses of the hub and its Redis, its Redis user and the kinds it takes (section 5.4), ideally as a systemd service so that the operating system stops the job's processes with it. Leave gracefully: a drain command lets the current job finish and takes no more. Leave abruptly: the lease expires and the job is handled as above. The pool view on the web page shows every machine, the kinds it takes, what it has and what it is running.
 
@@ -918,7 +918,7 @@ On SQLite the claim is an ordinary transaction, and it is safe because the hub i
 
 One change since RAPD 2 was designed: XDS executables no longer expire each year. DECTRIS states there is no time limitation, and the XDS wiki confirms it for the latest builds (<https://dectris.com/en/detectors/XDS/>; <https://wiki.uni-konstanz.de/xds/index.php/Installation>).
 
-Inference: only RAPD's own code and the DIALS family could lawfully be shipped as one thing, and pip cannot install the DIALS family (R 5.3.1). So RAPD3 ships its own code only, and every engine must already be on the machine under that institution's licence.
+Inference: only RAPD's own code and the DIALS family could lawfully be shipped as one thing, and pip cannot install the DIALS family (R 5.3.1). So rapd3 ships its own code only, and every engine must already be on the machine under that institution's licence.
 
 **Mechanisms (verified).**
 
@@ -927,12 +927,12 @@ Inference: only RAPD's own code and the DIALS family could lawfully be shipped a
 - **Docker** normally needs a root daemon; rootless mode has extra requirements (<https://docs.docker.com/engine/security/rootless/>).
 - **A shared software tree** over NFS is what an SBGrid site installation is (<https://docs.sbgrid.org/installation/installing_sbgrid/>).
 
-**Recommendation (revised 2026-11-28).** The first version proposed one pixi-locked environment holding RAPD3 with DIALS, xia2, dxtbx and fast_dp. None of those can be installed with pip (R 5.3.1), and the first ease-of-use target requires the core to need no conda. The revised arrangement has two layers and RAPD3 ships only the first.
+**Recommendation (revised 2026-11-28).** The first version proposed one pixi-locked environment holding rapd3 with DIALS, xia2, dxtbx and fast_dp. None of those can be installed with pip (R 5.3.1), and the first ease-of-use target requires the core to need no conda. The revised arrangement has two layers and rapd3 ships only the first.
 
-1. *RAPD3 itself, from PyPI.* The core and the tool packages are pure Python with wheel-only dependencies (section 5.0). mxi can be installed the same way by whoever wants it. A note for the maintainer to check, not legal advice: mxi's PyPI record declares a licence expression that includes GPL-2.0-or-later (read 2026-11-28), which R 5.3.1 attributes to the released builds linking FFTW. RAPD3 runs mxi as a separate program and does not redistribute it.
+1. *rapd3 itself, from PyPI.* The core and the tool packages are pure Python with wheel-only dependencies (section 5.0). mxi can be installed the same way by whoever wants it. A note for the maintainer to check, not legal advice: mxi's PyPI record declares a licence expression that includes GPL-2.0-or-later (read 2026-11-28), which R 5.3.1 attributes to the released builds linking FFTW. rapd3 runs mxi as a separate program and does not redistribute it.
 2. *Every other program, found on the machine.* XDS, CCP4, Phaser, Labelit, BEST, DIALS, xia2, fast_dp and autoPROC are installed by the site under its own licences, by whatever means it uses: SBGrid, environment modules, the DIALS installer, a conda environment. The worker's configuration may name a set-up snippet that puts them on the path. At start the worker runs each tool's probes and reports what it found, with versions. The hub sends a job only to a worker that has what the job needs, and a tool whose programs are missing is shown as unavailable with the reason. A machine with nothing but Python and mxi is still a useful worker.
 
-pixi and conda-lock remain good ways for a site to put the same DIALS, xia2 and fast_dp on several workers. That is the site's choice of tooling, not part of RAPD3. Containers are likewise an option for Linux sites that want them, following SBGrid's bind-mount pattern; they are not needed and they exclude the macOS machines.
+pixi and conda-lock remain good ways for a site to put the same DIALS, xia2 and fast_dp on several workers. That is the site's choice of tooling, not part of rapd3. Containers are likewise an option for Linux sites that want them, following SBGrid's bind-mount pattern; they are not needed and they exclude the macOS machines.
 
 Inference: reporting versions is not a nicety. autoPROC's release notes name XDS builds that give poor results (<https://www.globalphasing.com/autoproc/ReleaseNotes/ReleaseNotes-autoPROC_snapshot_20260424.txt>), and CCP4 9 bundles its own DIALS 3.29 (<https://www.ccp4.ac.uk/licensing/third_party_licences.html>), so two machines with "the same" software can differ. The probed versions are also what each result's provenance records (section 5.1).
 
@@ -964,7 +964,7 @@ Inference: reporting versions is not a nicety. autoPROC's release notes name XDS
 - **What is built new.** The platform of section 5: contract, hub, worker, runner, wrappers, web page, the sender, and the records RAPD 2 never had (decisions, dataset groups, sample and project copies, provenance).
 - **Tools.** Thin wrappers on maintained programs for everything that has one: mxi and fast_dp for `reduce`, xia2 as a third, `mxi` for `combine`, Phaser for `solve`, DIMPLE for `fit-ligand`. One real port: index-plus-strategy for `characterise`. One part-port: `assess`.
 - **What is carried over from RAPD 2.** Section 7.4.
-- **What RAPD 2 is used for.** The reference. It runs in production until cut-over, and every dataset RAPD3 shadows already has a RAPD 2 result to compare with.
+- **What RAPD 2 is used for.** The reference. It runs in production until cut-over, and every dataset rapd3 shadows already has a RAPD 2 result to compare with.
 - **Buys.** Every pain point of section 3 is addressed at once, with no period in which workers need a RAPD 2 install. The ease-of-use targets hold from the first milestone. No code is written to be thrown away. The largest single port of the first version, `integrate`, is not done.
 - **Gives up.** RAPD 2's hand-tuned XDS recovery behaviour, unless shadow comparison shows that fast_dp needs it (section 5.2). The custom Angular result pages. Day-one parity for pipelines that are not yet wrapped: until `solve` and `fit-ligand` exist, requests for them go to RAPD 2, which is why cut-over waits for them.
 - **Risks.** mxi is eight weeks old with 19 production results at NE-CAT (R 5.3.7); the fall-back is that `fastdp` is the standard tool until mxi has earned it, which costs the 2-minute target (section 9.2). The index-plus-strategy port is where the schedule is most likely to slip, because it is the largest piece of old code to move and its target, 30 seconds, has no margin today (R 6.3).
@@ -975,14 +975,14 @@ Inference: reporting versions is not a nicety. autoPROC's release notes name XDS
 
 1. The default integrator is expected to be mxi, which does in one program what `integrate` orchestrates across XDS, Pointless and Aimless. `integrate` is 3,056 lines; RAPD 2's own mxi pipeline is 940, including the life-cycle code that every RAPD 2 pipeline carries and the shared runner replaces.
 2. The feature that made `integrate` look distinctive, integration during collection, does not run at NE-CAT (`src/pipelines/integrate/pipeline.py:469-517`) and is no longer a requirement (R 11, decision 2).
-3. Much of `integrate` exists to cope with RAPD 2's own surroundings: waiting for frames (`:743-769`), the cluster switch (`:254-297`), and XDS input built from per-site templates (`src/sites/detectors/necat_dectris_eiger2_16m.py:71-95`). None of that survives into RAPD3.
+3. Much of `integrate` exists to cope with RAPD 2's own surroundings: waiting for frames (`:743-769`), the cluster switch (`:254-297`), and XDS input built from per-site templates (`src/sites/detectors/necat_dectris_eiger2_16m.py:71-95`). None of that survives into rapd3.
 4. The requirement for XDS-based reduction as a second tool is met more cheaply by a maintained program that already drives XDS (section 5.2).
 
 What is worth taking from `integrate` is knowledge, not code: the resolution rule (`:2159-2185`), which becomes the judgement module; and the list of XDS failures it recovers from (`:1736-1904`), which becomes test cases and the checklist against which fast_dp is judged.
 
 ### 7.4 What of RAPD 2 is still worth carrying over
 
-| From RAPD 2 | Where | Becomes in RAPD3 |
+| From RAPD 2 | Where | Becomes in rapd3 |
 |---|---|---|
 | Index-plus-strategy: Labelit, Dozor, RADDOSE, BEST, Mosflm fallback | `src/pipelines/index/pipeline.py` (2,068 lines); `src/plugins/labelit.py`, `best.py`, `raddose.py`, `mosflm.py`, `dozor.py` | The `index-strategy` tool. The one port |
 | The resolution rule and the catalogue of XDS failures | `src/pipelines/integrate/pipeline.py:2159-2185`, `:1736-1904` | The judgement module; test cases |
@@ -1028,7 +1028,7 @@ The first version gave a "rough effort" row of four to six, six to nine and thre
 
 Each step has a test for "done". Durations are in section 8.3. Steps 4 and 5 can overlap with step 3 where a second person is available, because they depend on the contract and the hub, not on each other.
 
-**Step 0. Measure before building (about two weeks, alongside step 1).** The two tightest targets depend on program run times that nobody has measured on the machines RAPD3 will use (R 5.3.6). On one candidate machine of each kind, with NE-CAT's own NXmx data:
+**Step 0. Measure before building (about two weeks, alongside step 1).** The two tightest targets depend on program run times that nobody has measured on the machines rapd3 will use (R 5.3.6). On one candidate machine of each kind, with NE-CAT's own NXmx data:
 
 - mxi from images to scaled data, on a typical dataset and on a large or dense one;
 - fast_dp on the same datasets;
@@ -1040,7 +1040,7 @@ And ask the beamline how a completed file is announced. *Done when:* there is a 
 
 **Step 2. The pool, and a second tool for the same question.** A second and third machine. Kinds. A job that waits for another. Cancel. Leases, and the kill tests of section 6.4. The `fastdp` tool. The comparison table. *Done when:* pulling the plug on a worker mid-job produces a visibly lost job that is re-run elsewhere; a machine started for snapshots is never offered an integration; and two reductions of one run by two tools sit in one table.
 
-**Step 3. Snapshots and decisions; shadow running begins.** The `index-strategy` port. The judgement module. Decisions with deadlines and reasons. The NE-CAT sender. Sign-in through an OpenID Connect provider (at NE-CAT the Authenticator's, ADR 0010; Auth0 when this was written) and the access policy moved from `src/agent/ops/authz.py`. *Done when:* for a week of beamtime every snapshot and run at NE-CAT has a RAPD3 result and decision beside RAPD 2's, with a comparison report and the distribution of answer times on the pool. Section 8.2 describes the arrangement.
+**Step 3. Snapshots and decisions; shadow running begins.** The `index-strategy` port. The judgement module. Decisions with deadlines and reasons. The NE-CAT sender. Sign-in through an OpenID Connect provider (at NE-CAT the Authenticator's, ADR 0010; Auth0 when this was written) and the access policy moved from `src/agent/ops/authz.py`. *Done when:* for a week of beamtime every snapshot and run at NE-CAT has a rapd3 result and decision beside RAPD 2's, with a comparison report and the distribution of answer times on the pool. Section 8.2 describes the arrangement.
 
 **Step 4. Samples, projects, groups and the after-run checks.** The sample and project copies and their adapters. Crystals. Dataset groups, the three ways they form, and the `combine-mxi` tool. The `assess` tool. *Done when:* a group's summary updates by itself when a member arrives, and each dataset on the session page shows its sample and project.
 
@@ -1056,18 +1056,18 @@ Later, and not holding up cut-over (R 3.6): serial data, fragment-screening proj
 
 ### 8.2 Running alongside RAPD 2 at NE-CAT
 
-**Settled.** RAPD3 is built alongside RAPD 2 as a separate project.
+**Settled.** rapd3 is built alongside RAPD 2 as a separate project.
 
-- **Same inputs, read separately.** A Redis stream can have several consumer groups, each with its own position and pending list (<https://redis.io/docs/latest/develop/data-types/streams/>). RAPD 2's monitors use named groups (`src/sites/necat.yaml:185`, `:196`). RAPD3's sender can therefore read the same image and run streams under its own group name without disturbing RAPD 2, or read a parallel stream, as the commented-out `rapd_test` stream names in that file suggest has been done before (`:182`, `:193`). This should be confirmed on NE-CAT's Redis before relying on it.
-- **Both systems must be able to read what the beamline writes.** RAPD3 reads NXmx only. RAPD 2's NE-CAT detector module expects CBF image names (`src/sites/detectors/necat_dectris_eiger2_16m.py:60-62`). When the beamlines change to NXmx, and what RAPD 2 reads during the overlap, decides when shadow running can start. That is not stated in the requirements (section 9.1).
+- **Same inputs, read separately.** A Redis stream can have several consumer groups, each with its own position and pending list (<https://redis.io/docs/latest/develop/data-types/streams/>). RAPD 2's monitors use named groups (`src/sites/necat.yaml:185`, `:196`). rapd3's sender can therefore read the same image and run streams under its own group name without disturbing RAPD 2, or read a parallel stream, as the commented-out `rapd_test` stream names in that file suggest has been done before (`:182`, `:193`). This should be confirmed on NE-CAT's Redis before relying on it.
+- **Both systems must be able to read what the beamline writes.** rapd3 reads NXmx only. RAPD 2's NE-CAT detector module expects CBF image names (`src/sites/detectors/necat_dectris_eiger2_16m.py:60-62`). When the beamlines change to NXmx, and what RAPD 2 reads during the overlap, decides when shadow running can start. That is not stated in the requirements (section 9.1).
 - **Images are read-only**, so both systems can process the same data.
-- **Separate outputs.** RAPD3 writes work directories under its own root and results into its own database. Nothing in RAPD 2's MongoDB or Redis queues is written.
-- **Separate compute.** Start with two or three machines taken out of Slurm, or never in it, running RAPD3 workers: at least one that takes snapshots and one that takes integrations. Move machines over as confidence grows. Because a worker is one process, moving a machine is draining it in Slurm and starting the worker.
-- **Invisible to users at first.** Staff-only sign-in on the RAPD3 page during shadow running.
-- **Decisions are recorded, not acted on.** During shadow running RAPD3 writes its decisions to its own record. Nothing is sent to the live collection software until the exchange has been agreed.
-- **RAPD 2 is the reference, and RAPD3 never runs it.** For every dataset both systems processed, a script reads RAPD 2's result from RAPD 2's own record, read-only, and compares cell, space group, resolution limit, completeness, CC½ and R-merge with RAPD3's, listing disagreements. This replaces the first version's plan to call RAPD 2's pipelines from RAPD3 workers. The same comparison between two RAPD3 tools on one dataset, mxi against fast_dp, is the evidence for choosing the standard tool. This is what "trusted" can be measured by.
-- **Users, groups, sessions, samples and projects.** Both systems must agree on who may see what. At NE-CAT a separate service, the Authenticator, keeps users, groups, projects and sessions, and RAPD calls it for them (`docs/adr/0006-sign-in-through-auth0-access-stays-in-rapd.md`). RAPD3's hub does the same through its identity and sample adapters, so both systems read one source. A site without such a service, or a laptop, uses the adapters in which the hub keeps a minimal list of its own.
-- **Requests.** Until cut-over, requests from users go to RAPD 2 only. Staff can issue the same requests to RAPD3 to exercise it. At cut-over all requests move to RAPD3, and RAPD 2 is not kept for structure solution (R 11, decision 4). One consequence (inference): the five groups that used SAD in 2026 (R 3.6) have none between cut-over and the later SAD work.
+- **Separate outputs.** rapd3 writes work directories under its own root and results into its own database. Nothing in RAPD 2's MongoDB or Redis queues is written.
+- **Separate compute.** Start with two or three machines taken out of Slurm, or never in it, running rapd3 workers: at least one that takes snapshots and one that takes integrations. Move machines over as confidence grows. Because a worker is one process, moving a machine is draining it in Slurm and starting the worker.
+- **Invisible to users at first.** Staff-only sign-in on the rapd3 page during shadow running.
+- **Decisions are recorded, not acted on.** During shadow running rapd3 writes its decisions to its own record. Nothing is sent to the live collection software until the exchange has been agreed.
+- **RAPD 2 is the reference, and rapd3 never runs it.** For every dataset both systems processed, a script reads RAPD 2's result from RAPD 2's own record, read-only, and compares cell, space group, resolution limit, completeness, CC½ and R-merge with rapd3's, listing disagreements. This replaces the first version's plan to call RAPD 2's pipelines from rapd3 workers. The same comparison between two rapd3 tools on one dataset, mxi against fast_dp, is the evidence for choosing the standard tool. This is what "trusted" can be measured by.
+- **Users, groups, sessions, samples and projects.** Both systems must agree on who may see what. At NE-CAT a separate service, the Authenticator, keeps users, groups, projects and sessions, and RAPD calls it for them (`docs/adr/0006-sign-in-through-auth0-access-stays-in-rapd.md`). rapd3's hub does the same through its identity and sample adapters, so both systems read one source. A site without such a service, or a laptop, uses the adapters in which the hub keeps a minimal list of its own.
+- **Requests.** Until cut-over, requests from users go to RAPD 2 only. Staff can issue the same requests to rapd3 to exercise it. At cut-over all requests move to rapd3, and RAPD 2 is not kept for structure solution (R 11, decision 4). One consequence (inference): the five groups that used SAD in 2026 (R 3.6) have none between cut-over and the later SAD work.
 - **Going back.** Cut-over is a change of which page address users are given and which system's answers the beamline uses. RAPD 2 keeps running untouched until the legacy import, so returning to it is the same change in reverse.
 
 ### 8.3 Effort
@@ -1123,7 +1123,7 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 **What would shorten the path to cut-over.** These are levers, not recommendations; each changes something the maintainer has decided or accepted.
 
 - Defer the `xia2` tool until after cut-over (about 1 to 2 weeks).
-- Let search across sessions, bundles and image display follow cut-over (about 5 to 7 weeks). They are new in RAPD3, so no user would lose anything at cut-over, but they are marked first release.
+- Let search across sessions, bundles and image display follow cut-over (about 5 to 7 weeks). They are new in rapd3, so no user would lose anything at cut-over, but they are marked first release.
 - Keep RAPD 2's page for old results for longer, and do the legacy import later (2 to 3 weeks moved, not saved). *Moot from 2026-12-02:* there is no import.
 
 ---
@@ -1142,13 +1142,13 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 4. **Users, groups and sessions away from NE-CAT.** For other sites and for a personal system, is a minimal built-in list of users and groups acceptable, and are sessions optional there?
 5. **Old results.** How large is the MongoDB data, how much is in GridFS, and do the file paths that results reference still exist? How far back must old results stay fully rendered, as opposed to listed with their summary and files? The answer sets the size of the SQLite file after the import. *Revised 2026-12-02:* there is no import; what remains is how long RAPD 2's database is kept.
 6. **The web framework.** Keep Angular with one renderer per question, as recommended, or take the opportunity to move to something smaller?
-7. **Other beamlines.** Is there a second site willing to try RAPD3 early? One real outside deployment is the best test of "simple to deploy anywhere".
+7. **Other beamlines.** Is there a second site willing to try rapd3 early? One real outside deployment is the best test of "simple to deploy anywhere".
 
 **New, arising from this design.**
 
 8. **How is a completed file announced?** The NE-CAT sender needs something to tell it that a snapshot's or a run's NXmx file is complete (section 5.5; R 9.1, question 3).
 9. **When do the beamlines change to NXmx, and what does RAPD 2 read in the overlap?** Shadow running needs both systems to read the same data (section 8.2).
-10. **How does RAPD3 read the Authenticator?** Through an interface it offers, which I recommend, or from its database (section 5.9; R 9.1, question 6).
+10. **How does rapd3 read the Authenticator?** Through an interface it offers, which I recommend, or from its database (section 5.9; R 9.1, question 6).
 11. **Which XDS-based second tool?** The design chooses fast_dp, with xia2 as a third tool, and keeps a direct XDS tool as a contingency (section 5.2). The maintainer may prefer a different order.
 12. **Is PostgreSQL wanted at all for NE-CAT?** The design uses SQLite there and does not build a second back end until a site asks (section 5.3).
 13. **May a group's summary use only the standard tool's results at first?** Combining members reduced by different programs is left for later (section 5.9).
@@ -1166,21 +1166,21 @@ Each line is inference unless marked.
 | Final data within 2 min of the last frame (R 3.1) | Processing starts only when the file is complete, on one machine. mxi's stated times are its authors', on their hardware (R 5.3.6). If mxi is not ready and `fastdp` is the standard tool, the target is unlikely to be met on one machine | Step 0; shadow running |
 | Group summary within 2 min (R 3.1) | Scaling cost grows with the number of members, and no timings for many crystals are published for mxi (R 5.3.6) | A target stated for a group size; measurement |
 | A response time the collection software can rely on (R 3.2) | The design guarantees an answer at the deadline, which may be "no answer in time". It cannot guarantee that the real answer arrives by then: each kind of machine is finite | Pool sizing and measurement (R 9.1, question 1) |
-| The decision exchange (R 3.2) | RAPD3's half is designed. The field list, the channel, the deadlines and the outcome report need the owner of the collection software | R 9.1, question 2 |
+| The decision exchange (R 3.2) | rapd3's half is designed. The field list, the channel, the deadlines and the outcome report need the owner of the collection software | R 9.1, question 2 |
 | A negative answer that says why (R 3.1; a recommendation the maintainer has not confirmed) | The rules that choose a reason are new and untested | Tuning against RAPD 2's recorded snapshots |
 | Groups by "same sample" (R 3.3) | A sample is a puck position; several crystals on one loop share it (verified in the schema, R 3.5) | R 9.1, question 5 |
 | A group name and a ligand per sample (R 3.5) | Both depend on additions to the Authenticator's schema that nobody has been named to approve | R 9.1, question 4 |
 | Automatic test of a predicted model (R 3.6) | Verified absent: the project has no field for the identifier RAPD 2 uses to fetch one (R 3.5) | R 9.1, question 15 |
 | "It solves" (R 3.6) | No rule and no target time have been set | R 9.1, question 14 |
 | Radiation-damage analysis (R 3.1) | Not designed. No measure has been chosen. A first version could be a rule on the per-image scale figures that the scaling step already produces (mxi's report plots the scale by image: its `docs/commands.md`, read 2026-11-28) | R 9.1, question 18 |
-| Unit-cell lookup as first-release feedback (R 3.1) | RAPD 2's lookup calls an outside web service (`src/plugins/pdbquery.py:64`, `:381-427`), so the compute machines would need that access, or RAPD3 a local table | R 9.1, question 17 |
+| Unit-cell lookup as first-release feedback (R 3.1) | RAPD 2's lookup calls an outside web service (`src/plugins/pdbquery.py:64`, `:381-427`), so the compute machines would need that access, or rapd3 a local table | R 9.1, question 17 |
 | mxi as the standard tool (R 1) | Eight weeks old; 19 production results at NE-CAT (R 5.3.7). The design contains the risk by making the standard tool a setting, not by removing it | Shadow comparison against RAPD 2 and `fastdp` |
 
 ### 9.3 Things I could not verify
 
 **Added in the revision of 2026-11-28.**
 
-- Timings of any program on a single machine of the kind RAPD3 will use.
+- Timings of any program on a single machine of the kind rapd3 will use.
 - Whether Labelit, Mosflm and BEST can read NE-CAT's NXmx snapshots without conversion, and which plug-in library XDS, and so fast_dp, would use to read NE-CAT's NXmx runs.
 - Whether fast_dp handles the XDS failures that RAPD 2's `integrate` recovers from.
 - The encoding of the `summary` group in mxi's output file. I read that it exists and that `mxi show --summary` prints it.

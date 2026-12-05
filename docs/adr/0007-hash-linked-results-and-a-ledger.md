@@ -17,13 +17,13 @@ _Amended 2026-12-05:_ two additions after a review of the idea.
 
 Provenance listed beside a result shows how it was made, but not that the result, or anything it was built on, is unchanged since. A record hash that covers its inputs' hashes shows both: changing any earlier result breaks every hash after it. The ledger adds what the hashes cannot: that no result was removed, reordered or slipped in later. An anchor published outside the hub extends that to the hub's own operator.
 
-What a blockchain adds beyond these two properties is agreement among parties who do not trust each other. RAPD3 has one hub and one writer of its record (ADR 0001), so that part would add cost and machinery and buy nothing.
+What a blockchain adds beyond these two properties is agreement among parties who do not trust each other. rapd3 has one hub and one writer of its record (ADR 0001), so that part would add cost and machinery and buy nothing.
 
 ## Considered Options
 
 - **Provenance as listed facts only** (D 5.1 as written). Rejected: it cannot show that a result or its lineage has not changed.
 - **Record hashes without a ledger.** Rejected: a removed or back-dated result would leave no trace.
-- **A public or permissioned blockchain.** Rejected: consensus among several parties solves a problem RAPD3 does not have, at the cost of a network to run and slower writes.
+- **A public or permissioned blockchain.** Rejected: consensus among several parties solves a problem rapd3 does not have, at the cost of a network to run and slower writes.
 - **Signing each result with a key per worker.** Deferred until a site asks. It would show which machine made a result, but needs keys on every worker and a way to revoke them.
 
 ## Consequences

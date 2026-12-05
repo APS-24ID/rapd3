@@ -1,4 +1,4 @@
-# RAPD3: what a result holds
+# rapd3: what a result holds
 
 *Written 2026-12-02 in an interview with the maintainer. It fills in the contract's result (`rapd3-rebuild.md` section 5.1, "D 5.1" below): the summary for each question phase 1 builds, file roles and their hand-over formats, results in progress, display blocks and provenance. Two decisions have their own ADRs: hash-linked provenance and the ledger (ADR 0007), and hand-over formats (ADR 0008). P4 of `rapd3-phase1-components.md` is decided here (section 1).*
 
@@ -115,7 +115,7 @@ DIMPLE places the project's model in the new data, refines it and lists the dens
 ## 5. Files and hand-over formats
 
 - **A file is referenced by role.** `files` is a list of `{role, name, sha256, size, format, where}`, where `where` is the hub and a URL, or a storage location and a path (P 3.2). Consumers ask by role, never by name: DIMPLE's input is "job <mxi>, role `merged`", and `job.offer`'s artefacts carry the role.
-- **One hand-over format per role** (ADR 0008). RAPD3 funnels the less common formats programs write into a few well-defined types, and only where a file fills a role:
+- **One hand-over format per role** (ADR 0008). rapd3 funnels the less common formats programs write into a few well-defined types, and only where a file fills a role:
 
   | Role | Format |
   |---|---|
@@ -161,7 +161,7 @@ A small, fixed, versioned set of block types, defined in the contract:
 
 D 5.1's four parts stay: the request, the execution, the lineage and the inputs. They gain:
 
-- **Execution: conversions.** For each hand-over file made from a native one, the native file's name, sha256 and format, and the conversion: program and command line, or `internal` with RAPD3's function name.
+- **Execution: conversions.** For each hand-over file made from a native one, the native file's name, sha256 and format, and the conversion: program and command line, or `internal` with rapd3's function name.
 - **Execution: natives.** What was left in the work directory, each with name, size and sha256, and the work directory's host and path. Enough to ask for one by hand, and to know it existed after the directory is cleaned.
 - **Inputs.** An input from another job is `{job_id, role, sha256}`, not a path; lineage is taken from those job ids, so the two cannot disagree. Diffraction images stay as master file and image range. A project file, such as DIMPLE's model, is `{project_id, file name, sha256}`.
 - **Settings.** The request records the settings as given and the complete settings after site and pipeline defaults. A rerun with the second set repeats the job; the page shows only what differs from the defaults.
@@ -170,7 +170,7 @@ D 5.1's four parts stay: the request, the execution, the lineage and the inputs.
 
 ## 9. Hash-linked results and the ledger
 
-Decided with ADR 0007. The maintainer asked for a blockchain-like approach to provenance; RAPD3 takes the two properties that matter and leaves out distributed consensus, which a single hub does not need.
+Decided with ADR 0007. The maintainer asked for a blockchain-like approach to provenance; rapd3 takes the two properties that matter and leaves out distributed consensus, which a single hub does not need.
 
 - **`record_hash`.** sha256 over the canonical JSON (RFC 8785) of the summary, the file references with their sha256, the provenance, and the `record_hash` of every input result. Diffraction inputs enter through checksums of their master file and image range. Results form a Merkle DAG: a DIMPLE result's hash covers the mxi result it used, and through it the data.
 - **`input_hash` (2026-12-05).** sha256, by the same canonical JSON, over what the job was asked to do: the pipeline and its version, the complete settings after defaults, the `record_hash` of each input result, the checksums of the diffraction inputs and of any project file, and the program versions the worker reported. It leaves out where, when and for whom the job ran. Two jobs with the same `input_hash` were asked the same thing, so:
@@ -184,11 +184,11 @@ Decided with ADR 0007. The maintainer asked for a blockchain-like approach to pr
 - **`rapd3 verify <result>`** recomputes hashes back through the lineage to the data, checks the files still on storage against their sha256, and checks the result's place in the ledger.
 - **What it does not promise.** A deleted file cannot be recovered, only shown to be missing. A matching hash shows a result is unchanged, not that it is right. A rerun will not reproduce a `record_hash`, because outputs are not byte-identical between runs; "reproduced" means the same `input_hash` with a summary within tolerance. Signatures by individual workers wait until a site asks for them.
 
-## 10. RAPD3's results only
+## 10. rapd3's results only
 
-The record holds only results RAPD3 made, each with full provenance and in the ledger. RAPD 2's results are not imported. This amends ADR 0001 and decision 5 of the phase 1 plan.
+The record holds only results rapd3 made, each with full provenance and in the ledger. RAPD 2's results are not imported. This amends ADR 0001 and decision 5 of the phase 1 plan.
 
 - When RAPD 2 is retired, its processing stops and its MongoDB database becomes read-only and is kept. A small read-only viewer serves the old results (RAPD 2's present result pages, cut down, or remote's display); their files stay where they are. This is how requirement C14, "old results stay viewable", is met.
-- Remote and other consumers resolve a result id by looking in RAPD3's record first and then in RAPD 2's database. That code lives in remote. The ids cannot collide: both are fresh MongoDB object ids.
-- A person who wants an old dataset in RAPD3 asks RAPD3 to process it again, if the images still exist. The new result is an ordinary RAPD3 result.
+- Remote and other consumers resolve a result id by looking in rapd3's record first and then in RAPD 2's database. That code lives in remote. The ids cannot collide: both are fresh MongoDB object ids.
+- A person who wants an old dataset in rapd3 asks rapd3 to process it again, if the images still exist. The new result is an ordinary rapd3 result.
 - `rapd3-legacy`, the import step and its effort are dropped from D 5.3, D 7 and D 8.3.

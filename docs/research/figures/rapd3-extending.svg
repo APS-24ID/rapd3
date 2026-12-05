@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="1223" viewBox="0 0 680 1223" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif">
-<title>Extending RAPD3: where things plug in, xia2.multiplex, and later workflows</title>
+<title>Extending rapd3: where things plug in, xia2.multiplex, and later workflows</title>
 <rect width="680" height="1223" fill="#FFFFFF"/>
 <defs>
 <marker id="a-job" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
 <marker id="a-add" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
 <marker id="a-prop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#BA7517" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
 </defs>
-<text x="20" y="26" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">1. Where RAPD3 is extended</text>
+<text x="20" y="26" dominant-baseline="central" font-size="15" fill="#2C2C2A" font-weight="600">1. Where rapd3 is extended</text>
 <text x="20" y="52" dominant-baseline="central" font-size="12" fill="#5F5E5A">Fixed: a change needs a core release</text>
 <text x="260" y="52" dominant-baseline="central" font-size="12" fill="#5F5E5A">Added as a folder or package, no core release</text>
 <rect x="20" y="64" width="220" height="252" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.75"/>

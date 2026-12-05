@@ -1,4 +1,4 @@
-# RAPD3 phase 1: components and how they connect
+# rapd3 phase 1: components and how they connect
 
 *Written 2026-11-30 from `rapd3-phase1-plan.md` (cited as P), `rapd3-rebuild.md` (cited as D) and ADR 0003 (revised the same day for Redis messaging, which replaced ADR 0002), with RAPD 2's current behaviour read from its repository. It adds no decisions. Where it finds a gap in the plan, section 4 says so.*
 
@@ -24,7 +24,7 @@ flowchart TB
   sender["NE-CAT sender<br/>signals data ready"]:::site
   adapter["NE-CAT adapter<br/>feeds records"]:::site
   cli["rapd3 process / watch<br/>command line"]:::core
-  bus[("RAPD3 Redis<br/>signals, records, jobs,<br/>worker events, events")]:::core
+  bus[("rapd3 Redis<br/>signals, records, jobs,<br/>worker events, events")]:::core
 
   subgraph hub["Hub: HTTP API, private SQLite store"]
     records["Records<br/>people, samples"]
@@ -74,17 +74,17 @@ flowchart TB
   linkStyle 10,17 stroke:#888780,stroke-width:2px,stroke-dasharray:3 3
 ```
 
-This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Lines are coloured by connection type: coral for a Redis stream, blue for HTTP (including Server-Sent Events), dashed amber for OIDC sign-in, green for MongoDB, and dashed grey for file access. Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the NE-CAT site package (`rapd3-necat`, public under `sites/necat/` since 2026-12-05), grey is outside RAPD3.
+This is NE-CAT's pool. On a single machine the rapd3 Redis node is replaced by the core's local back end, a SQLite file with the same streams, and there is no site package (ADR 0003). Lines are coloured by connection type: coral for a Redis stream, blue for HTTP (including Server-Sent Events), dashed amber for OIDC sign-in, green for MongoDB, and dashed grey for file access. Purple is the public core (`APS-24ID/rapd3`), including its Redis server, green is the NE-CAT site package (`rapd3-necat`, public under `sites/necat/` since 2026-12-05), grey is outside rapd3.
 
 ## 2. Connections
 
 | From → to | Method | Source |
 |---|---|---|
 | Beamline Redis → sender | Redis streams read under the sender's own consumer group, so RAPD 2's monitors keep their messages | D 5.5, D 8.2; `src/sites/necat.yaml` stream settings |
-| Sender → RAPD3 Redis → hub | An entry on the `signals` stream: "this dataset is complete". The hub reads it through its consumer group | P 3.3; ADR 0003 |
+| Sender → rapd3 Redis → hub | An entry on the `signals` stream: "this dataset is complete". The hub reads it through its consumer group | P 3.3; ADR 0003 |
 | Command line → hub | `rapd3 process` and `rapd3 watch` are a person's commands, so they go over HTTP with sign-in; the hub turns `process` into the same signal | P 3.3; ADR 0003 |
 | Authenticator → adapter | The `remote` database, read directly by a read-only role limited to six collections, with change streams and a nightly full comparison; nothing written back. *Decided 2026-12-03* (P 8.1, decision 19; ADR 0009); before, the HTTP interface on a timer was the leading option | P 3.1 |
-| Adapter → RAPD3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
+| Adapter → rapd3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
 | Authenticator → hub (sign-in) | OpenID Connect sign-in for people, through the Authenticator's own provider (ADR 0010; before 2026-12-03, Auth0, which stays possible by configuration). This is the only OAuth in the picture; service-to-service calls use tokens or API keys | P 3.1 |
 | Hub ↔ workers | Through Redis. An idle worker says so on `worker-events`; the hub assigns it a job on the worker's own stream, which it reads with a blocking `XREADGROUP` (revised 2026-12-02). Claims, progress, the result summary and failures go back on `worker-events`; a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
 | Workers → hub (files) | HTTP upload of the small output files; Redis carries only messages | ADR 0003 |
@@ -103,11 +103,11 @@ This is NE-CAT's pool. On a single machine the RAPD3 Redis node is replaced by t
 
 Separately, the controller publishes every result on RAPD's own Redis channel `RAPD:RESULT:GENERIC` for RAPD 2's web backend.
 
-**In RAPD3.**
+**In rapd3.**
 
-| RAPD 2 | RAPD3 |
+| RAPD 2 | rapd3 |
 |---|---|
-| Redis pub/sub from inside `rapd.control` | Outside systems follow RAPD3's `events` stream directly with their own consumer group (ADR 0013). A publisher in a site package is kept for a system that cannot read a stream; phase 1 has none |
+| Redis pub/sub from inside `rapd.control` | Outside systems follow rapd3's `events` stream directly with their own consumer group (ADR 0013). A publisher in a site package is kept for a system that cannot read a stream; phase 1 has none |
 | Writes to remote's MongoDB | The shared record, which remote reads (ADR 0001) |
 | `RAPD:RESULT:GENERIC` for the web page | Server-Sent Events from the hub, which follows its own event log |
 | Archive copy into the user's process directory | The NE-CAT copier in `rapd3-necat`, which follows the `events` stream and copies each finished result's files with checksums (decided 2026-11-30; P 3.4, built in M4) |
@@ -116,7 +116,7 @@ A stream rather than pub/sub lets each consumer keep its own position and catch 
 
 ## 4. Gaps this exposes in the plan
 
-1. **Today's listeners use pub/sub.** Whatever consumes `image_stats_*` and `run_stats_*` subscribes to channels. *Resolved 2026-12-05 (ADR 0013):* a search of NE-CAT's repositories found the readers are remote (which reads RAPD 2's MongoDB for its cards; its live re-emit is unused by its page), the older remote1_ui (deployment unknown) and necat-stats; no collection software reads RAPD output. RAPD3 writes nothing in RAPD 2's shapes. remote and necat-stats read RAPD3's events and shared record from M6; remote1_ui is not a receiver in phase 1.
+1. **Today's listeners use pub/sub.** Whatever consumes `image_stats_*` and `run_stats_*` subscribes to channels. *Resolved 2026-12-05 (ADR 0013):* a search of NE-CAT's repositories found the readers are remote (which reads RAPD 2's MongoDB for its cards; its live re-emit is unused by its page), the older remote1_ui (deployment unknown) and necat-stats; no collection software reads RAPD output. rapd3 writes nothing in RAPD 2's shapes. remote and necat-stats read rapd3's events and shared record from M6; remote1_ui is not a receiver in phase 1.
 2. **The archive copy had no home.** *Resolved 2026-11-30:* a copier in `rapd3-necat`, a second consumer of the event stream, does it, and is the only component with write access to users' file space (P 3.4).
 
 ## 5. How new and more complex workflows fit
@@ -141,9 +141,9 @@ Where the design is thin:
 3. **One job per machine** bounds fan-out. A screening campaign's many DIMPLE runs go only as fast as there are machines taking `fit-ligand`.
 4. **Display.** A new pipeline gets a page from generic display blocks. Anything richer is web-page work.
 
-### 5.1 Extending RAPD3, with xia2.multiplex as the worked example
+### 5.1 Extending rapd3, with xia2.multiplex as the worked example
 
-![Where RAPD3 is extended, xia2.multiplex on a dataset group, what later workflows add, and four decisions](figures/rapd3-extending.png)
+![Where rapd3 is extended, xia2.multiplex on a dataset group, what later workflows add, and four decisions](figures/rapd3-extending.png)
 
 The figure is drawn by `figures/make_extending_figure.py`.
 

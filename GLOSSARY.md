@@ -1,6 +1,6 @@
-# RAPD3
+# rapd3
 
-RAPD3 processes macromolecular crystallography data when it is told the data are ready, and tells people and other systems what it found. It is a rebuild of RAPD as a set of smaller packages.
+rapd3 processes macromolecular crystallography data when it is told the data are ready, and tells people and other systems what it found. It is a rebuild of RAPD as a set of smaller packages.
 
 ## Language
 
@@ -39,7 +39,7 @@ What a file in a result is for, from a fixed list for its question, such as the 
 _Avoid_: File type, output name
 
 **Hand-over format**:
-The one format RAPD3 uses for a file role, such as MTZ for merged data. A program's own format is converted to it only when the file fills a role; the original stays in the work directory.
+The one format rapd3 uses for a file role, such as MTZ for merged data. A program's own format is converted to it only when the file fills a role; the original stays in the work directory.
 _Avoid_: Native format, canonical format, standard format
 
 **Provenance**:
@@ -65,7 +65,7 @@ _Avoid_: Replace, overwrite, update
 ### Running work
 
 **Hub**:
-The one service that holds RAPD3's records and its queue of jobs, and decides what runs.
+The one service that holds rapd3's records and its queue of jobs, and decides what runs.
 _Avoid_: Server, controller, control, backend
 
 **Worker**:
@@ -81,7 +81,7 @@ A worker's place in the order of preference among the workers that take the same
 _Avoid_: Tier, weight
 
 **Benchmark**:
-A worker's measured time for each pipeline it takes, on RAPD3's reference data, with what the machine had when measured. It is how machines are compared and which one is preferred when their ranks are equal.
+A worker's measured time for each pipeline it takes, on rapd3's reference data, with what the machine had when measured. It is how machines are compared and which one is preferred when their ranks are equal.
 _Avoid_: Speed test, score, rating
 
 **Job**:
@@ -107,11 +107,11 @@ The message that tells the hub data are ready to process. The hub waits for it a
 _Avoid_: Announcement, trigger, watch
 
 **Sender**:
-A program outside RAPD3's core that sends signals, such as the one at a beamline. The command line can send a signal too.
+A program outside rapd3's core that sends signals, such as the one at a beamline. The command line can send a signal too.
 _Avoid_: Watcher, monitor
 
 **Message**:
-Anything one RAPD3 process sends another through the message layer: a signal, a record change, a job, a worker's report, a cancel or an event.
+Anything one rapd3 process sends another through the message layer: a signal, a record change, a job, a worker's report, a cancel or an event.
 _Avoid_: Packet, payload
 
 **Event**:
@@ -119,17 +119,17 @@ A record that something happened to a job, kept in order, so that anyone listeni
 _Avoid_: Notification, update
 
 **Publisher**:
-A program in a site package that passes RAPD3's events on to systems that listen somewhere other than the hub.
+A program in a site package that passes rapd3's events on to systems that listen somewhere other than the hub.
 _Avoid_: Forwarder, bridge, relay
 
 **Consumer**:
-Any person or system that receives RAPD3's events and results, including systems outside RAPD3 that display them.
+Any person or system that receives rapd3's events and results, including systems outside rapd3 that display them.
 _Avoid_: Subscriber, client, listener
 
 ### The record
 
 **Shared record**:
-RAPD3's permanent record of sessions, datasets, results, projects and samples, which other systems may read but only RAPD3 writes.
+rapd3's permanent record of sessions, datasets, results, projects and samples, which other systems may read but only rapd3 writes.
 _Avoid_: Shared database, public database, export, mirror
 
 **Working store**:
@@ -141,7 +141,7 @@ The number on each shared record that names the shape it is written in. Systems 
 _Avoid_: Schema version, revision
 
 **Record id**:
-A record's id, kept unchanged in every system that refers to it. RAPD3 makes it, or takes it from the feed the record came from.
+A record's id, kept unchanged in every system that refers to it. rapd3 makes it, or takes it from the feed the record came from.
 _Avoid_: Key, uuid, result id (for any record)
 
 ### Data
@@ -155,7 +155,7 @@ One continuous sweep of images collected from one crystal.
 _Avoid_: Sweep, scan, collection
 
 **Dataset**:
-A snapshot or a run once it is complete, as RAPD3 records it for processing.
+A snapshot or a run once it is complete, as rapd3 records it for processing.
 _Avoid_: Data collection, image set
 
 **Dataset group**:
@@ -185,7 +185,7 @@ One crystal within a sample, when the collection software tells them apart.
 _Avoid_: Sample (for a single crystal)
 
 **Feed**:
-An outside system that supplies records of people, sessions, projects or samples to RAPD3, and keeps up to date the fields it supplies.
+An outside system that supplies records of people, sessions, projects or samples to rapd3, and keeps up to date the fields it supplies.
 _Avoid_: Sync, import, source of truth
 
 **Retired**:
@@ -195,11 +195,11 @@ _Avoid_: Deleted, archived, inactive
 ### Places
 
 **Site**:
-A RAPD3 installation's facility: its beamlines, its senders, its feeds and its pool.
+A rapd3 installation's facility: its beamlines, its senders, its feeds and its pool.
 _Avoid_: Beamline (a site can have several), facility, deployment
 
 **Site package**:
-The separately installed code that connects RAPD3 to one site's systems, such as its sender and its feeds.
+The separately installed code that connects rapd3 to one site's systems, such as its sender and its feeds.
 _Avoid_: Site file, site adapter, plugin
 
 **Storage location**:

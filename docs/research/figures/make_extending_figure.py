@@ -1,4 +1,4 @@
-"""Draw the figure on extending RAPD3 as SVG.
+"""Draw the figure on extending rapd3 as SVG.
 
 Usage: python3 make_extending_figure.py rapd3-extending.svg
 Then:  rsvg-convert -z 2 -o rapd3-extending.png rapd3-extending.svg
@@ -15,7 +15,7 @@ R = {'purple': ('#EEEDFE', '#534AB7', '#3C3489', '#534AB7'),
      'gray': ('#F1EFE8', '#5F5E5A', '#444441', '#5F5E5A')}
 INK, MUTED = '#2C2C2A', '#5F5E5A'
 o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" style="{F}">',
-     '<title>Extending RAPD3: where things plug in, xia2.multiplex, and later workflows</title>',
+     '<title>Extending rapd3: where things plug in, xia2.multiplex, and later workflows</title>',
      f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>', '<defs>']
 for k, col in [('job', '#534AB7'), ('add', '#0F6E56'), ('prop', '#BA7517')]:
     o.append(f'<marker id="a-{k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="{col}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>')
@@ -54,8 +54,8 @@ def heading(y, t):
     text(20, y, t, 15, INK, 600)
 
 
-# 1. Where RAPD3 is extended
-heading(26, '1. Where RAPD3 is extended')
+# 1. Where rapd3 is extended
+heading(26, '1. Where rapd3 is extended')
 text(20, 52, 'Fixed: a change needs a core release')
 text(260, 52, 'Added as a folder or package, no core release')
 fill, stroke, tc, sc = R['purple']

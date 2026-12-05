@@ -1,8 +1,8 @@
-# Redis carries the messages between RAPD3's own processes
+# Redis carries the messages between rapd3's own processes
 
 *Decided by the maintainer on 2026-11-30. Supersedes ADR 0002. Amended 2026-12-01: the hub assigns each job to an idle worker through that worker's own stream, instead of workers pulling from a stream per kind and label (see `docs/research/rapd3-redis-signalling.md`, section 6). Amended 2026-12-02: workers take named pipelines and are chosen by rank, with no kinds or labels, and get their Redis users from the hub (ADR 0006).*
 
-RAPD3's own processes pass messages to each other through Redis (or Valkey, which accepts the same commands). These processes are the hub, the workers, the senders, the record adapter and the publisher. Redis carries:
+rapd3's own processes pass messages to each other through Redis (or Valkey, which accepts the same commands). These processes are the hub, the workers, the senders, the record adapter and the publisher. Redis carries:
 
 - the signal that data are ready;
 - jobs from the hub to workers;
@@ -11,7 +11,7 @@ RAPD3's own processes pass messages to each other through Redis (or Valkey, whic
 
 ## Why
 
-The maintainer's reasons: NE-CAT already runs Redis, and RAPD3 should have one way of passing messages everywhere, not one for workers and another for site systems. Running on a single laptop must not need Redis.
+The maintainer's reasons: NE-CAT already runs Redis, and rapd3 should have one way of passing messages everywhere, not one for workers and another for site systems. Running on a single laptop must not need Redis.
 
 ## The decision
 
@@ -64,7 +64,7 @@ The hub creates and removes workers' Redis users itself (`rapd3 pool add-worker`
 
 - **HTTP between workers and the hub, no Redis in the core (ADR 0002).** Superseded, for the reasons above. It also had the HTTP claim for workers and Redis only at NE-CAT's edges, which is two ways of passing messages. Further points in favour of Redis: RAPD 2's beamline feeds are already Redis streams, so the sender passes messages from one Redis to another in the same form, and workers are handed jobs at once instead of polling.
 - **Redis lists as in RAPD 2.** Rejected. A popped entry leaves no trace that it was taken, which is how 4 to 7% of RAPD 2's integrations could start and never finish with nothing recording it. Streams with consumer groups, plus the hub's job record, close that gap.
-- **Redis pub/sub for events.** Rejected inside RAPD3. A listener misses whatever is sent while it is away. A site can still publish on pub/sub channels through its own publisher where old listeners need it.
+- **Redis pub/sub for events.** Rejected inside rapd3. A listener misses whatever is sent while it is away. A site can still publish on pub/sub channels through its own publisher where old listeners need it.
 - **Redis on every installation, a laptop included.** Rejected: a single machine must work after `pip install` alone. Hence the local back end.
 - **Redis as the job record itself (RQ, Celery).** Rejected. The job record stays in the hub's store next to the results it produces, where people search and are shown it.
 
@@ -76,6 +76,6 @@ The hub creates and removes workers' Redis users itself (`rapd3 pool add-worker`
 - A worker reaches Redis, and reaches the hub over HTTP only to upload files. A machine behind a firewall needs both, or a TLS-terminating proxy.
 - The hub needs no long-polling claim endpoint and workers need no polling: a worker waits on its own stream with a blocked `XREADGROUP` and receives a job as soon as the hub assigns it.
 - The publisher in a site package reads the `events` stream directly. At NE-CAT it reshapes the events for remote and the collection software, including the old pub/sub channels where their listeners still need them. Systems that can read a stream may follow `events` with their own read-only user and consumer group.
-- At NE-CAT RAPD3 should use its own Redis server, or at least its own key prefix and users, so that RAPD 2's queues and the beamline's streams are untouched while the two run side by side.
+- At NE-CAT rapd3 should use its own Redis server, or at least its own key prefix and users, so that RAPD 2's queues and the beamline's streams are untouched while the two run side by side.
 - Redis's licence, which changed in 2024, now matters to every installation. Valkey (BSD) can stand in, and the core uses only streams, consumer groups, expiring keys and ACLs, which both support.
 - The lease logic still needs the kill tests of the design note (section 6.4): kill the worker, cut the network, restart the hub, restart Redis, cancel mid-job. Restarting Redis without persistence loses stream entries, so Redis must run with append-only persistence, or the hub must re-add every queued job it holds after Redis restarts. The hub does the second in either case.

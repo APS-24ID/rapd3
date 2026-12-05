@@ -1,4 +1,4 @@
-"""Draw the RAPD3 Redis signalling figure as SVG.
+"""Draw the rapd3 Redis signalling figure as SVG.
 
 Usage: python3 make_signalling_figure.py rapd3-redis-signalling.svg
 Then:  rsvg-convert -z 2 -o rapd3-redis-signalling.png rapd3-redis-signalling.svg
@@ -13,7 +13,7 @@ R = {'purple': ('#EEEDFE', '#534AB7', '#3C3489'), 'teal': ('#E1F5EE', '#0F6E56',
      'gray': ('#F1EFE8', '#5F5E5A', '#444441')}
 W, H = 900, 1075
 o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" style="{F}">',
-     '<title>RAPD3 Redis signalling</title>', f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>', '<defs>']
+     '<title>rapd3 Redis signalling</title>', f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>', '<defs>']
 for k, c in [('r', REDIS), ('h', HTTP), ('m', MUTED)]:
     o.append(f'<marker id="a{k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
              f'<path d="M2 1L8 5L2 9" fill="none" stroke="{c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>')
@@ -39,7 +39,7 @@ def pill(x, y, w, name, types, key=False):
     text(x+10, y+13, name, 12, 700, '#712B13', mono=True)
     text(x+10, y+29, types, 10.5, 400, '#993C1D')
 
-text(24, 30, 'RAPD3 Redis signalling', 19, 600)
+text(24, 30, 'rapd3 Redis signalling', 19, 600)
 text(24, 52, 'Every message: type, v, msg_id, at, from, and a JSON body. Coral is a Redis stream or key; blue is HTTP.', 12.5, 400, MUTED)
 
 # ---------- Panel A: who writes and reads each stream ----------

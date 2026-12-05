@@ -1,14 +1,14 @@
-# RAPD3 Redis signalling: initial design
+# rapd3 Redis signalling: initial design
 
 *Written 2026-12-01 and 2026-12-02 in an interview with the maintainer; the initial design is complete. It fills in what ADR 0003 left open: what each message carries and how the streams behave. Decisions are dated as they are made.*
 
-![RAPD3's Redis signalling: who writes and reads each stream, and one dataset from signal to answer](figures/rapd3-redis-signalling.png)
+![rapd3's Redis signalling: who writes and reads each stream, and one dataset from signal to answer](figures/rapd3-redis-signalling.png)
 
 *Drawn by `figures/make_signalling_figure.py`.*
 
 ## 1. The envelope (decided 2026-12-01)
 
-Every entry on every RAPD3 stream (`signals`, `records`, `jobs:*`, `worker-events`, `control:*`, `events`) has the same top-level fields:
+Every entry on every rapd3 stream (`signals`, `records`, `jobs:*`, `worker-events`, `control:*`, `events`) has the same top-level fields:
 
 | Field | Meaning |
 |---|---|
@@ -57,7 +57,7 @@ Paths are relative to the named storage location, so a worker that mounts it els
 | `complete` | All frames are written and the file is closed | `frames_written`, `modified` |
 | `aborted` | Collection stopped early and the file was closed short | `frames_written`, `modified`, `reason?` |
 
-For one dataset the order is `started`, any number of `progress`, then one of `complete` or `aborted`. Only the last is required: a sender may go straight to `complete`, as phase 1's senders will. Files deleted or moved after collection are not signalled; that is about storage, which RAPD3 does not watch.
+For one dataset the order is `started`, any number of `progress`, then one of `complete` or `aborted`. Only the last is required: a sender may go straight to `complete`, as phase 1's senders will. Files deleted or moved after collection are not signalled; that is about storage, which rapd3 does not watch.
 
 **Anticipated and withdrawn (decided 2026-12-02).** Before collection, a sender may say what is coming:
 
@@ -68,7 +68,7 @@ For one dataset the order is `started`, any number of `progress`, then one of `c
 
 The full order is therefore: optionally `anticipated`, then `started`, any number of `progress`, and `complete` or `aborted`; or `anticipated` then `withdrawn`.
 
-- *Why.* Everything RAPD3 can prepare otherwise falls in the timed path to the 30-second mxi result: fetching and checking the project's model for DIMPLE, the free-R flags, choosing a GPU machine and keeping it free.
+- *Why.* Everything rapd3 can prepare otherwise falls in the timed path to the 30-second mxi result: fetching and checking the project's model for DIMPLE, the free-R flags, choosing a GPU machine and keeping it free.
 - *The hub only prepares.* It may fetch the model, check the project and hold an mxi worker free (section 6 makes that possible, since the hub assigns jobs). It never starts a job on an anticipated dataset, and makes no dataset record that a consumer or the shared record would show as data.
 - *It may not happen.* `withdrawn` cancels it; without one, it expires if no `started` follows within a site-set time, 30 minutes by default. Either way a held worker is released.
 - *Matching.* By the planned path when the sender knows it; otherwise `sender_ref` links the anticipated signal to the later ones, the one place `sender_ref` is used for matching.
@@ -199,7 +199,7 @@ body:
 
 Redis holds everything in memory, so each stream has a rule. Both periods below are site settings.
 
-- **Streams the hub reads** (`signals`, `records`, `worker-events`). The hub trims each up to the last entry it has acknowledged, never further. If the hub is down for a day, signals wait. A length cap (`MAXLEN`) is not used here: it could drop signals nobody has read, which is the kind of silent loss RAPD3 is built to end.
+- **Streams the hub reads** (`signals`, `records`, `worker-events`). The hub trims each up to the last entry it has acknowledged, never further. If the hub is down for a day, signals wait. A length cap (`MAXLEN`) is not used here: it could drop signals nobody has read, which is the kind of silent loss rapd3 is built to end.
 - **A worker's `jobs:<worker>` and `control:<worker>`.** The hub trims them up to what the worker has acknowledged, and deletes both, with the heartbeat key, once the worker has been gone for a set period (7 days by default).
 - **`events`.** Trimmed by age, 7 days by default. The hub's table stays the complete log. A consumer whose last-seen id is older than the stream's oldest entry has missed something: it catches up from the hub over HTTP (`GET /events?after=<seq>`, the feed the hub's Server-Sent Events use), with its own service credentials, then returns to the stream.
 
@@ -211,7 +211,7 @@ On the `records` stream, from a site's feed adapter to the hub.
 type: record.upsert    v: 1    from: feed:<name>
 body:
   kind:        "user" | "group" | "membership" | "session" | "project" | "sample"
-  record_id:   "<the feed's ObjectId>"   # kept as RAPD3's record id (ADR 0001)
+  record_id:   "<the feed's ObjectId>"   # kept as rapd3's record id (ADR 0001)
   feed_updated_at: "<when the feed last changed it>"
   fields:      { ...only the fields this feed owns }
 
@@ -219,7 +219,7 @@ type: record.retire    v: 1    from: feed:<name>
 body:  kind, record_id, feed_updated_at
 ```
 
-- **The feed owns the fields it sends** (decided 2026-11-28). The hub overwrites those and keeps what RAPD3's users added.
+- **The feed owns the fields it sends** (decided 2026-11-28). The hub overwrites those and keeps what rapd3's users added.
 - **The newest wins.** An upsert older than the recorded `feed_updated_at` is dropped, so a replayed or late message cannot undo a newer change.
 - **Retired, never deleted.** A record the feed removes is marked retired: offered for no new work, but kept for the results that refer to it. A retired membership takes away the person's access.
 - **A full resend is harmless.** The adapter may send everything again, for instance when it starts; the two rules above make that safe.
