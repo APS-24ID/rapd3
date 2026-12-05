@@ -203,5 +203,5 @@ The separately installed code that connects RAPD3 to one site's systems, such as
 _Avoid_: Site file, site adapter, plugin
 
 **Storage location**:
-A named place where datasets and work directories are kept, such as a beamline's storage. A dataset is found by its storage location and a path within it, and each machine may mount the location somewhere different. A job runs only on a worker that can read its dataset's storage location.
+A named place where datasets and work directories are kept, such as a beamline's storage. A dataset is found by its storage location and a path within it, and each machine may mount the location somewhere different. A job runs only on a worker that can read its dataset's storage location. A location may be a directory or another kind of store, such as object storage, and a dataset may be kept in more than one location.
 _Avoid_: Volume, mount, disk, tier
