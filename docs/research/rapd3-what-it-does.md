@@ -1265,3 +1265,7 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 
 31. **Real-data tests run on a GitHub self-hosted runner at NE-CAT,** limited to pushes, the merge queue and manual runs, in a fresh container per job. A fast set must pass to merge; the full set runs nightly and gates releases. The datasets are public NXmx data and NE-CAT staff datasets on test crystals, never users' data (`docs/adr/0011-real-data-tests-on-a-self-hosted-runner.md`).
 32. **Site packages are public, site configuration private.** `rapd3-necat` is published under `sites/necat/` so other sites can follow it; NE-CAT's configuration and anything from its production data stay in NE-CAT's GitLab (`docs/adr/0012-site-packages-public-site-configuration-private.md`).
+
+### 11.7 Decisions of 2026-12-05
+
+33. **Hashed provenance holds no personal data, and each result has an input hash.** Who asked is a record id; names, emails and free text stay outside what any hash covers, so they can be removed without breaking a chain. The input hash covers the pipeline, settings, inputs and program versions, so the same request can be found again and differing results noticed (ADR 0007 as amended).

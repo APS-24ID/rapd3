@@ -8,6 +8,11 @@ The hub appends each accepted result's record hash to a **ledger**, an append-on
 
 There is no distributed consensus, proof of work or second party that must agree.
 
+_Amended 2026-12-05:_ two additions after a review of the idea.
+
+- **No personal data in hashed content.** Provenance names who asked by record id only. Names, emails and free text are kept outside what any hash covers, in the people records or as annotations on the result, so they can be corrected or removed without breaking a chain. Immutability applies to ids, settings, figures and checksums, never to personal data.
+- **An input hash beside the record hash.** Each result also carries an `input_hash` over the pipeline and its version, the complete settings, the input results' record hashes, the data and project-file checksums and the program versions, leaving out where, when and for whom it ran. It finds an earlier result for the same request, and it shows when the same request gave different results. It sits inside the provenance, so the record hash covers it. A rerun matches the input hash, not the record hash, because outputs are not byte-identical between runs.
+
 ## Why
 
 Provenance listed beside a result shows how it was made, but not that the result, or anything it was built on, is unchanged since. A record hash that covers its inputs' hashes shows both: changing any earlier result breaks every hash after it. The ledger adds what the hashes cannot: that no result was removed, reordered or slipped in later. An anchor published outside the hub extends that to the hub's own operator.
@@ -27,4 +32,6 @@ What a blockchain adds beyond these two properties is agreement among parties wh
 - Every field that enters the hash must serialise the same way everywhere, so the contract fixes canonical JSON and the hub computes the hash, not the worker.
 - Imported results would sit outside the chain, which is one reason RAPD 2's results are not imported (ADR 0001 as amended 2026-12-02).
 - A deleted file can be shown to be missing, not recovered. Keeping files is a matter for storage and backups, not for the ledger.
+- A request to remove someone's personal data is met by editing people records and annotations, never results (amended 2026-12-05).
+- Reusing an earlier result with the same input hash is possible but not yet a policy; it is decided with the planner rules that would use it.
 - `rapd3 verify` needs the files and the lineage to be reachable; a result whose inputs live on storage it cannot read is reported as partly verified.

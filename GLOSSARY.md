@@ -50,6 +50,10 @@ _Avoid_: Metadata, history
 The checksum of a result's content together with the record hashes of the results it was built on. Changing any earlier result changes every record hash that depends on it.
 _Avoid_: Checksum (that is for a single file), fingerprint
 
+**Input hash**:
+The checksum of what a job was asked to do: its pipeline, settings, inputs and program versions, but not where, when or for whom it ran. Two jobs with the same input hash were asked the same thing, though their results may differ slightly.
+_Avoid_: Cache key, job hash
+
 **Ledger**:
 The append-only list of every accepted result's record hash, each entry linked to the one before it, so that a result removed, reordered or added later shows.
 _Avoid_: Blockchain, audit log

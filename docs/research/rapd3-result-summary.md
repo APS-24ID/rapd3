@@ -165,6 +165,7 @@ D 5.1's four parts stay: the request, the execution, the lineage and the inputs.
 - **Execution: natives.** What was left in the work directory, each with name, size and sha256, and the work directory's host and path. Enough to ask for one by hand, and to know it existed after the directory is cleaned.
 - **Inputs.** An input from another job is `{job_id, role, sha256}`, not a path; lineage is taken from those job ids, so the two cannot disagree. Diffraction images stay as master file and image range. A project file, such as DIMPLE's model, is `{project_id, file name, sha256}`.
 - **Settings.** The request records the settings as given and the complete settings after site and pipeline defaults. A rerun with the second set repeats the job; the page shows only what differs from the defaults.
+- **Who asked, by id only (2026-12-05).** The request names the person or system by record id (`requester_id`) and never by name or email. Free text a person adds, such as a note on the request, is kept beside the result as an annotation, outside the hashed content (section 9).
 - **Checks.** The hub refuses a result whose provenance lacks a part, whose input sha256 does not match the file it handed out, or whose converted role file has no conversion record. Each is `failed` with the reason.
 
 ## 9. Hash-linked results and the ledger
@@ -172,11 +173,16 @@ D 5.1's four parts stay: the request, the execution, the lineage and the inputs.
 Decided with ADR 0007. The maintainer asked for a blockchain-like approach to provenance; RAPD3 takes the two properties that matter and leaves out distributed consensus, which a single hub does not need.
 
 - **`record_hash`.** sha256 over the canonical JSON (RFC 8785) of the summary, the file references with their sha256, the provenance, and the `record_hash` of every input result. Diffraction inputs enter through checksums of their master file and image range. Results form a Merkle DAG: a DIMPLE result's hash covers the mxi result it used, and through it the data.
+- **`input_hash` (2026-12-05).** sha256, by the same canonical JSON, over what the job was asked to do: the pipeline and its version, the complete settings after defaults, the `record_hash` of each input result, the checksums of the diffraction inputs and of any project file, and the program versions the worker reported. It leaves out where, when and for whom the job ran. Two jobs with the same `input_hash` were asked the same thing, so:
+  - **it is a cache key.** The hub can find an earlier result for the same request. Whether a planner rule or a person may take that result instead of running the job again is a policy for later; the hash only makes it possible.
+  - **it shows non-determinism.** Results with the same `input_hash` but different summaries are expected (GPU arithmetic and thread order differ between runs), but they are listed for staff with the fields that differ, so that a large difference is noticed.
+  - It is part of the provenance, so the `record_hash` covers it.
+- **No personal data in hashed content (2026-12-05).** What a hash covers can never be changed without breaking every hash after it, so it holds ids, settings, figures and checksums only. Names, emails and free text are kept outside it: in the people records, or as annotations on the result, which can be corrected or removed when a person asks or when data were taken in by mistake. An annotation's change is recorded, but it touches no hash.
 - **The ledger.** The hub appends each accepted result's `record_hash` to an append-only ledger of `{seq, record_hash, prev_entry_hash, time}`, kept in its store and copied to the shared record.
 - **Anchoring.** The hub publishes the ledger's head (seq and hash) as an event daily and on demand. A site may copy it somewhere it does not control (remote, a mailing list, a public timestamp service), so that not even the hub's operator can rewrite history unnoticed. Optional, per site.
 - **Corrections** never edit a result. A newer result supersedes the older with a `supersedes` link; both stay in the chain.
 - **`rapd3 verify <result>`** recomputes hashes back through the lineage to the data, checks the files still on storage against their sha256, and checks the result's place in the ledger.
-- **What it does not promise.** A deleted file cannot be recovered, only shown to be missing. Signatures by individual workers wait until a site asks for them.
+- **What it does not promise.** A deleted file cannot be recovered, only shown to be missing. A matching hash shows a result is unchanged, not that it is right. A rerun will not reproduce a `record_hash`, because outputs are not byte-identical between runs; "reproduced" means the same `input_hash` with a summary within tolerance. Signatures by individual workers wait until a site asks for them.
 
 ## 10. RAPD3's results only
 
