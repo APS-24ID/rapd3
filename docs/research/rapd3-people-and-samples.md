@@ -238,9 +238,9 @@ Groups, sessions, projects, project files, samples and crystals are written to t
 | 3. Records, create and edit, history, access by group in the hub | As in M2 |
 | 4. NE-CAT adapter | Every group, session, project and sample in a copy of the `remote` database maps without loss of a kept field; a change made in the copy arrives through its change stream; no read of `users` returns a hash |
 | 5. Signal placement | A run from 24-ID-E lands on the right session, sample and project |
-| 6. Shared record writer for these kinds | remote can show a project and its samples from the shared record |
+| 6. Shared record writer for these kinds | An outside program with read-only access can show a project and its samples from the shared record (remote itself reads it from M6) |
 
-Steps 1 to 4 fit within the 4 to 6 person-weeks the phase 1 plan gives M2. *Revised 2026-11-30:* steps 5 and 6 need the sender and the shared-record writer, which the plan builds in M4, so they are done and checked there.
+Steps 1 to 4 fit within the 5 to 9 person-weeks the phase 1 plan gives M2. *Revised 2026-11-30:* steps 5 and 6 need the sender and the shared-record writer, which the plan builds in M4, so they are done and checked there.
 
 ---
 
@@ -280,6 +280,6 @@ They answer three things: whether runs' sample ids resolve, so the "same sample"
 ## 6. Open questions
 
 1. **POSIX group.** If rapd3 writes results into a group's file space it may need the group's `gid_number`. Recommendation: leave it out of phase 1, where results are written by the hub's own account.
-2. ~~**Who stops RAPD 2 writing `project.result_ids`.**~~ *Decided 2026-12-03:* the shared record offers results of a project and of a sample from the start. remote reads rapd3's results there, RAPD 2's from `project.result_ids` while RAPD 2 runs, and from RAPD 2's frozen database after that; that is a remote change on M4's list. rapd3 never writes to the Authenticator.
+2. ~~**Who stops RAPD 2 writing `project.result_ids`.**~~ *Decided 2026-12-03:* the shared record offers results of a project and of a sample from the start. remote reads rapd3's results there, RAPD 2's from `project.result_ids` while RAPD 2 runs, and from RAPD 2's frozen database after that; that is a remote change in M6 (ADR 0013). rapd3 never writes to the Authenticator.
 
 The design note's section 5.9 says rapd3 "never writes to the source" and stores corrections beside the copied values. The phase 1 plan's later decision (8.1, item 3) is that the feed keeps the fields it sends and rapd3 edits the rest. This document follows the later decision.

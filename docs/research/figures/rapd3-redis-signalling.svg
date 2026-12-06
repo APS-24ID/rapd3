@@ -23,7 +23,7 @@
 <text x="465.0" y="154" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#534AB7">store, planner, log</text>
 <rect x="760" y="112" width="130" height="240" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.9"/>
 <text x="825.0" y="136" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="#3C3489">Worker</text>
-<text x="825.0" y="154" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#534AB7">one per machine</text>
+<text x="825.0" y="154" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#534AB7">can share a machine</text>
 <text x="465" y="190" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#534AB7">decides what</text>
 <text x="465" y="206" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#534AB7">runs and where</text>
 <text x="825" y="190" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#534AB7">runs one job</text>
@@ -66,9 +66,9 @@
 <text x="395" y="397" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="700" fill="#712B13" style="font-family:Menlo,'DejaVu Sans Mono',monospace">events</text>
 <text x="395" y="413" text-anchor="start" dominant-baseline="central" font-size="10.5" font-weight="400" fill="#993C1D">event.&lt;kind&gt;, kept 7 days</text>
 <path d="M465 352 V382" fill="none" stroke="#D85A30" stroke-width="1.6" marker-end="url(#ar)"/>
-<rect x="200" y="462" width="130" height="46" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.9"/>
-<text x="265.0" y="477.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="#085041">Publisher</text>
-<text x="265.0" y="495.0" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#0F6E56">NE-CAT's systems</text>
+<rect x="200" y="462" width="130" height="46" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.9"/>
+<text x="265.0" y="477.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="#444441">remote</text>
+<text x="265.0" y="495.0" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#5F5E5A">necat-stats; from M6</text>
 <rect x="345" y="462" width="130" height="46" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.9"/>
 <text x="410.0" y="477.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600" fill="#085041">Copier</text>
 <text x="410.0" y="495.0" text-anchor="middle" dominant-baseline="central" font-size="11.5" font-weight="400" fill="#0F6E56">users' directories</text>

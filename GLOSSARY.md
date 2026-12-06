@@ -73,7 +73,7 @@ The program on a compute machine that takes jobs from the hub one at a time and 
 _Avoid_: Launcher, node, agent, runner
 
 **Pool**:
-The machines whose workers are currently connected to a hub. A machine joins by starting a worker and leaves by stopping it.
+The workers a hub has admitted, and the machines they run on. Staff add a worker, which then joins with a one-time token, and remove it, which revokes its credentials. On a single machine, with no Redis, the pool is the one local worker.
 _Avoid_: Cluster, farm
 
 **Rank**:
@@ -129,7 +129,7 @@ _Avoid_: Subscriber, client, listener
 ### The record
 
 **Shared record**:
-rapd3's permanent record of sessions, datasets, results, projects and samples, which other systems may read but only rapd3 writes.
+rapd3's permanent record of sessions, datasets, results, projects, samples, users, groups and memberships, and of the ledger of results, which other systems may read but only rapd3 writes.
 _Avoid_: Shared database, public database, export, mirror
 
 **Working store**:

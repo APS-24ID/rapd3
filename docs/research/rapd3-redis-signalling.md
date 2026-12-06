@@ -193,7 +193,7 @@ body:
 
 `dataset_id` and the people fields are absent on `pool.*` events, which only staff receive. They are absent on `ledger.head` too, which carries nothing private.
 
-`standard` marks the job whose result is the answer for the collection software, so a consumer that wants only answers watches for that. `group_id` is on every event so that the publisher and the hub's filter for Server-Sent Events can decide who may see it without a lookup. Events carry summaries, never whole files.
+`standard` marks the job whose result is the answer for the collection software, so a consumer that wants only answers watches for that. `group_id` is on every event so that consumers such as remote and the hub's filter for Server-Sent Events can decide who may see it without a lookup. Events carry summaries, never whole files.
 
 ## 11. How long streams keep entries (decided 2026-12-01)
 
@@ -264,7 +264,7 @@ The core defines no outward message beyond the events of section 10.
 | `control:<worker>` | Hub | That worker | `job.cancel` |
 | `worker-events` | Workers | Hub | `worker.ready`, `worker.stopping`, `job.claimed`, `job.refused`, `job.progress`, `job.finished` |
 | `hb:<worker>` (key) | That worker | Hub | `idle` or `<job_id>:<attempt>` |
-| `events` | Hub | Publishers, copier, read-only consumers | `event.<kind>` (section 10) |
+| `events` | Hub | Copier, read-only consumers (remote and necat-stats from M6) | `event.<kind>` (section 10) |
 | `hub-lock` (key) | Hub | Hub | Lock holder |
 
 ## 16. Left open

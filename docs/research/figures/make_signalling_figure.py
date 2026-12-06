@@ -48,7 +48,7 @@ box('teal', 20, 112, 140, 56, 'Sender', 'at the beamline')
 box('teal', 20, 192, 140, 56, 'Feed adapter', 'people, samples')
 box('purple', 20, 272, 140, 56, 'rapd3 process', 'command line')
 box('purple', 400, 112, 130, 240, 'Hub', 'store, planner, log')
-box('purple', 760, 112, 130, 240, 'Worker', 'one per machine')
+box('purple', 760, 112, 130, 240, 'Worker', 'can share a machine')
 text(465, 190, 'decides what', 11.5, 400, '#534AB7', 'middle'); text(465, 206, 'runs and where', 11.5, 400, '#534AB7', 'middle')
 text(825, 190, 'runs one job', 11.5, 400, '#534AB7', 'middle'); text(825, 206, 'at a time', 11.5, 400, '#534AB7', 'middle')
 
@@ -70,7 +70,7 @@ line('M758 338 H532', HTTP, 'h'); text(645, 328, 'HTTP: result files', 11, 400, 
 
 pill(385, 384, 160, 'events', 'event.<kind>, kept 7 days')
 line('M465 352 V382', REDIS, 'r')
-box('teal', 200, 462, 130, 46, 'Publisher', "NE-CAT's systems")
+box('gray', 200, 462, 130, 46, 'remote', 'necat-stats; from M6')
 box('teal', 345, 462, 130, 46, 'Copier', "users' directories")
 box('gray', 490, 462, 150, 46, 'Read-only readers', 'their own group')
 line('M465 424 V440 H265 V460', REDIS, 'r'); line('M410 440 V460', REDIS, 'r'); line('M465 440 H565 V460', REDIS, 'r')

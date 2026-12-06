@@ -2,7 +2,7 @@
 
 *Decided by the maintainer on 2026-12-01.*
 
-The hub's planner decides what runs. It does so by asking planner rules. A planner rule is a small piece of Python, installed the way a pipeline is: found by a Python entry point when it comes in a package, or from a rules folder the hub is pointed at. A rule is told that something happened and answers with the jobs it wants created, or with nothing. The rules that start phase 1's chain (the standard `characterise` and `reduce` jobs, `assess`, the group's `combine`, and DIMPLE once mxi's merged file exists) ship in the core as rules like any other.
+The hub's planner decides what runs. It does so by asking planner rules. A planner rule is a small piece of Python, installed the way a pipeline is: found by a Python entry point when it comes in a package, or from a rules folder the hub is pointed at. A rule is told that something happened and answers with the jobs it wants created, or with nothing. The rules that start rapd3's chains ship in the core as rules like any other: in phase 1, DIMPLE once mxi's merged file exists; later, the standard `characterise` job, `assess` and a group's `combine`.
 
 ## Why
 
@@ -18,7 +18,7 @@ A data format that could say all of this would become a small programming langua
 
 - A rule declares its name, its version and the kinds of happening it listens for: a signal arrived, a job ended (with its question, pipeline and outcome), a dataset joined a group, a record changed.
 - When one of those happens, the hub calls each rule that listens for it. The rule is given the happening and a read-only view of the records it needs (the dataset, its group, sample and project, the jobs already made for them). It returns the jobs to create, each with its question, pipeline, settings, priority, the job it waits for and its deadline.
-- A rule only proposes. The hub creates the jobs, records them, and keeps every other rule of the queue: kinds and labels, waiting, the standard job first, one job per machine. A rule never starts a program, writes a record, sends a message or calls another system.
+- A rule only proposes. The hub creates the jobs, records them, and keeps every other rule of the queue: which workers take which pipelines (ADR 0006), waiting, the standard job first, one job per worker. A rule never starts a program, writes a record, sends a message or calls another system.
 - A rule must answer quickly and must not keep state of its own: whatever it needs to remember is in the records it is shown. The same happening and the same records give the same answer, so a rule is tested with recorded sequences of happenings, without a hub, a worker or data.
 - Every job a rule creates records the rule's name and version, so a result's provenance says why it was run.
 - Settings stay data. Which extra pipelines a group has chosen, a project's model, or a site's standard pipelines are records and site settings that rules read. A site turns a rule on or off, and sets its options, in its settings.

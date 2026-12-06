@@ -34,7 +34,7 @@ flowchart TB
   end
   class hub core
 
-  subgraph pool["Worker pool: one job per machine"]
+  subgraph pool["Worker pool: one job per worker"]
     reduce["Worker · reduce<br/>mxi-reduce → mxi"]:::core
     ligand["Worker · fit-ligand<br/>dimple-refine → dimple"]:::core
   end
