@@ -1,6 +1,6 @@
 # Redis carries the messages between rapd3's own processes
 
-*Decided by the maintainer on 2026-11-30. Supersedes ADR 0002. Amended 2026-12-01: the hub assigns each job to an idle worker through that worker's own stream, instead of workers pulling from a stream per kind and label (see `docs/research/rapd3-redis-signalling.md`, section 6). Amended 2026-12-02: workers take named pipelines and are chosen by rank, with no kinds or labels, and get their Redis users from the hub (ADR 0006).*
+*Decided by the maintainer on 2026-11-30. Supersedes ADR 0002. Amended 2026-12-01: the hub assigns each job to an idle worker through that worker's own stream, instead of workers pulling from a stream per kind and label (see `docs/research/rapd3-redis-signalling.md`, section 6). Amended 2026-12-02: workers take named pipelines and are chosen by rank, with no kinds or labels, and get their Redis users from the hub (ADR 0006). Amended 2026-12-06: each worker reports on its own stream, and acknowledges a job only once the hub confirms it has recorded the result (ADR 0014).*
 
 rapd3's own processes pass messages to each other through Redis (or Valkey, which accepts the same commands). These processes are the hub, the workers, the senders, the record adapter and the publisher. Redis carries:
 
@@ -33,9 +33,9 @@ People do not talk to Redis. The web page, the command line's person-facing comm
 |---|---|
 | Data ready (from a sender) | Stream `signals`, consumer group `hub` |
 | Record changes from a site's adapter | Stream `records`, consumer group `hub` |
-| A worker ready for work | `worker.ready` on `worker-events`, with the pipelines the worker takes, what it has, the storage locations it reads, its rank and its minimum priority, sent when it starts, after each job and when its programs change |
+| A worker ready for work | `worker.ready` on the worker's own `worker-events:<worker>`, with the pipelines the worker takes, what it has, the storage locations it reads, its rank and its minimum priority, sent when it starts, after each job and when its programs change |
 | A job assigned to a worker | Stream `jobs:<worker>`, read by that worker alone. The hub picks the most important job the idle worker can run and adds it there, so priority, the standard-first rule, waiting for another job, limits such as ADR 0005's and matching by pipeline, programs, storage and rank (ADR 0006) all stay in the hub. *Before 2026-12-01:* one stream for each kind and label, such as `jobs:reduce:gpu`, pulled by idle workers, with a second stream for urgent work. |
-| Claim, progress, result summary, failure | Stream `worker-events`, consumer group `hub`. A worker acknowledges its job entry only after it has sent the job's last message. |
+| Claim, progress, result summary, failure | Stream `worker-events:<worker>`, one per worker, consumer group `hub`. A worker acknowledges its job entry only after the hub answers its `job.finished` with `job.recorded` on `control:<worker>` (ADR 0014). *Before 2026-12-06:* one shared `worker-events` stream, and the entry acknowledged straight after the last message. |
 | Heartbeat | Key `hb:<worker>` with a short expiry, renewed every few seconds |
 | Cancel | Stream `control:<worker>`, read by that worker alone |
 | Events for consumers | Stream `events`, written by the hub only and trimmed by length. The full ordered log stays in the working store. |
@@ -54,7 +54,7 @@ Result files are not sent through Redis. Messages are small JSON documents. File
 
 Each kind of process gets its own Redis user, defined with ACLs and limited to its keys:
 
-- a worker reads its own job stream and its control stream, and writes `worker-events` and its heartbeat key;
+- a worker reads its own job stream and its control stream, and writes its own `worker-events:<worker>` and its heartbeat key, and no other worker's;
 - a sender writes only `signals`;
 - the publisher reads only `events`.
 

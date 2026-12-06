@@ -13,7 +13,7 @@ A file in a result is referenced by its **role**, from a fixed list for its ques
 | `log` | UTF-8 text |
 | `report` | Self-contained HTML |
 
-The wrapper of the program that wrote a file converts it to the hand-over format, and only when the file fills a role. The conversion is recorded in provenance. The program's own files stay in the work directory, listed in provenance and not uploaded. Each role's definition includes its required columns and labels, and the hub checks them when a job finishes. Phase 1 adds no convenience formats beside these.
+The wrapper of the program that wrote a file converts it to the hand-over format, and only when the file fills a role. The conversion is recorded in provenance. The program's own files are kept on the site's results location for a set time, listed in provenance and not uploaded (amended 2026-12-06; before, they stayed in the job's work directory). Each role's definition includes its required columns and labels, and the hub checks them when a job finishes. Phase 1 adds no convenience formats beside these.
 
 ## Why
 
@@ -31,4 +31,4 @@ The maintainer's aim is that later steps, by programs and by people, are simpler
 - Every wrapper whose output fills a role carries its conversion and a test that the result passes the role's check.
 - A role's format is part of the contract. Changing it is a new version of every summary that uses the role.
 - The hub checks columns and labels, so a malformed file fails the job rather than a later step.
-- Native files are only as permanent as the work directory; provenance records that they existed, with checksums.
+- Native files are kept for a site-set time, 30 days by default; provenance records that they existed, with checksums.

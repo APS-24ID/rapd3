@@ -22,7 +22,7 @@ Only `reduce/1` (mxi) and `fit-ligand/1` (DIMPLE). The other four questions, `ch
 
 ## 3. `reduce/1`
 
-A reduction ends with merged data. `mxi-reduce` runs mxi and then `mxi merge`, with a CCP4 step after it if M0 shows DIMPLE needs one; there is no separate merge job. Free-R flags are made fresh in phase 1.
+A reduction ends with merged data. `mxi-reduce` runs mxi and then `mxi merge`; there is no separate merge job. It runs no CCP4 program: if `mxi merge` writes no `FreeR_flag` column, `mxi-reduce` adds one with gemmi, and anything else DIMPLE needs is prepared in the DIMPLE job (*revised 2026-12-06*, P 8.1 decision 31; before, a CCP4 step here was allowed). Free-R flags in `reduce/1` are made fresh.
 
 ### 3.1 Statistics
 
@@ -106,6 +106,7 @@ DIMPLE places the project's model in the new data, refines it and lists the dens
 |---|---|
 | `model` | Which project model was used (sha256 and the project file it came from), and how it was placed: `rigid_body` or `molecular_replacement`, naming the program |
 | `refinement` | `r_work` and `r_free`, each `before` and `after`; RMS deviations of bonds and angles; `d_high` used; number of cycles; program and version |
+| `free_set` | `reference`, with the sha256 and project file of the reference free set whose flags were copied and extended, or `fresh`, the flags from the reduction. With `fresh`, R-free is shown as "free set not matched to the model", because the model was refined against another free set (*added 2026-12-06*, P 8.1 decision 31) |
 | `blobs` | Ordered by score, largest first, up to a site limit (default 10). Each: `position` (orthogonal Å), `peak_sigma` (mFo–DFc), `volume` (Å³), `score`, and `nearest`: up to three residues as chain, number and name, with distance in Å. An empty list is a valid success |
 
 - **No verdict on binding.** A rule that decides whether a ligand or fragment bound belongs later, to planner rules (ADR 0004) or the fragment-screening phase, where it can be tested against known hits. Until then people and later steps judge from `blobs`.
@@ -127,7 +128,7 @@ DIMPLE places the project's model in the new data, refines it and lists the dens
   | `report` | Self-contained HTML |
 
 - **Conversion lives in the wrapper** of the program that produced the file, and is recorded in provenance (section 8).
-- **Native files are not uploaded.** They stay in the work directory and are listed in provenance.
+- **Native files are not uploaded.** They are copied to the site's results location, kept for a site-set time (30 days by default), and listed in provenance (P 3.2, decision 30).
 - **Each role's definition includes its required columns and labels,** and the hub checks them when the job finishes. A missing column makes the job `failed`.
 - **No extra convenience formats** in phase 1.
 
@@ -162,7 +163,7 @@ A small, fixed, versioned set of block types, defined in the contract:
 D 5.1's four parts stay: the request, the execution, the lineage and the inputs. They gain:
 
 - **Execution: conversions.** For each hand-over file made from a native one, the native file's name, sha256 and format, and the conversion: program and command line, or `internal` with rapd3's function name.
-- **Execution: natives.** What was left in the work directory, each with name, size and sha256, and the work directory's host and path. Enough to ask for one by hand, and to know it existed after the directory is cleaned.
+- **Execution: natives.** What the program left, each with name, size and sha256, and its storage location and key on the results location. Enough to fetch one while it is kept, and to know it existed after it is cleaned.
 - **Inputs.** An input from another job is `{job_id, role, sha256}`, not a path; lineage is taken from those job ids, so the two cannot disagree. Diffraction images stay as master file and image range. A project file, such as DIMPLE's model, is `{project_id, file name, sha256}`.
 - **Settings.** The request records the settings as given and the complete settings after site and pipeline defaults. A rerun with the second set repeats the job; the page shows only what differs from the defaults.
 - **Who asked, by id only (2026-12-05).** The request names the person or system by record id (`requester_id`) and never by name or email. Free text a person adds, such as a note on the request, is kept beside the result as an annotation, outside the hashed content (section 9).
@@ -172,7 +173,8 @@ D 5.1's four parts stay: the request, the execution, the lineage and the inputs.
 
 Decided with ADR 0007. The maintainer asked for a blockchain-like approach to provenance; rapd3 takes the two properties that matter and leaves out distributed consensus, which a single hub does not need.
 
-- **`record_hash`.** sha256 over the canonical JSON (RFC 8785) of the summary, the file references with their sha256, the provenance, and the `record_hash` of every input result. Diffraction inputs enter through checksums of their master file and image range. Results form a Merkle DAG: a DIMPLE result's hash covers the mxi result it used, and through it the data.
+- **`record_hash`.** sha256 over the canonical JSON (RFC 8785) of the summary, the file references with their sha256, the provenance, and the `record_hash` of every input result. Diffraction inputs enter through the sha256 of every file of the dataset, master and data files alike, with the image range used. *Made definite 2026-12-06 (P 8.1 decision 33):* the first worker to read a dataset hashes its files alongside the job, so the answer is not delayed; the record hash and the ledger entry follow when hashing is done, and the dataset keeps the checksums for later jobs. M0(a) measures the cost.
+- **What the hash is computed over (2026-12-06).** The stored document as written, in canonical JSON. It is never recomputed by passing a stored result through a newer summary model, which would add fields as `null` and change the hash; `rapd3 verify` recomputes from the stored bytes. Annotations, copied display values such as names, and any copy of a record written in a second shape version during a transition are outside the hash. Results form a Merkle DAG: a DIMPLE result's hash covers the mxi result it used, and through it the data.
 - **`input_hash` (2026-12-05).** sha256, by the same canonical JSON, over what the job was asked to do: the pipeline and its version, the complete settings after defaults, the `record_hash` of each input result, the checksums of the diffraction inputs and of any project file, and the program versions the worker reported. It leaves out where, when and for whom the job ran. Two jobs with the same `input_hash` were asked the same thing, so:
   - **it is a cache key.** The hub can find an earlier result for the same request. Whether a planner rule or a person may take that result instead of running the job again is a policy for later; the hash only makes it possible.
   - **it shows non-determinism.** Results with the same `input_hash` but different summaries are expected (GPU arithmetic and thread order differ between runs), but they are listed for staff with the fields that differ, so that a large difference is noticed.
@@ -181,7 +183,7 @@ Decided with ADR 0007. The maintainer asked for a blockchain-like approach to pr
 - **The ledger.** The hub appends each accepted result's `record_hash` to an append-only ledger of `{seq, record_hash, prev_entry_hash, time}`, kept in its store and copied to the shared record.
 - **Anchoring.** The hub publishes the ledger's head (seq and hash) as an event daily and on demand. A site may copy it somewhere it does not control (remote, a mailing list, a public timestamp service), so that not even the hub's operator can rewrite history unnoticed. Optional, per site.
 - **Corrections** never edit a result. A newer result supersedes the older with a `supersedes` link; both stay in the chain.
-- **`rapd3 verify <result>`** recomputes hashes back through the lineage to the data, checks the files still on storage against their sha256, and checks the result's place in the ledger.
+- **`rapd3 verify <result>`** recomputes hashes back through the lineage to the data, checks the files still on storage against their sha256, from a machine that can read their location, and checks the result's place in the ledger. The hub records the sha256 a worker reports for a file on storage but does not claim to have checked a file it cannot read; the copier checks each file's sha256 as it copies.
 - **What it does not promise.** A deleted file cannot be recovered, only shown to be missing. A matching hash shows a result is unchanged, not that it is right. A rerun will not reproduce a `record_hash`, because outputs are not byte-identical between runs; "reproduced" means the same `input_hash` with a summary within tolerance. Signatures by individual workers wait until a site asks for them.
 
 ## 10. rapd3's results only

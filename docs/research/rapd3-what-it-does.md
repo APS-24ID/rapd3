@@ -1273,3 +1273,14 @@ The maintainer read sections 1 to 10 and gave these on 2026-11-29. Sections 1, 3
 35. **The broadcast reaches NE-CAT's systems in phase 1b.** After the trial beside RAPD 2, remote shows rapd3's results live and on demand beside RAPD 2's, necat-stats counts them, and users get rapd3's files. Outside systems read rapd3's events and shared record; nothing is written in RAPD 2's shapes (`docs/adr/0013-outside-systems-read-rapd3s-published-outputs.md`).
 36. **Snapshots are the next phase after phase 1.** Indexing and strategy come before the storage-and-pipelines goal, because RAPD 2 cannot be retired without them; that goal and those after it move one phase later.
 37. **Where data are kept later is left open on purpose.** A storage location may be a directory or another kind of store, a dataset may be kept in several, and a worker needs only outbound connections to the hub, so the phase 3 storage can be whatever NE-CAT chooses.
+
+### 11.8 Decisions of 2026-12-06
+
+After a review of the phase 1 plan (P 8.1, decisions 28 to 37).
+
+38. **A finished job is never lost silently, and a worker speaks only for itself.** A worker lets go of a job only when the hub confirms it has recorded the result, and the hub checks every heartbeat against what it thinks each worker is doing. Each worker reports on its own stream, which no other can write, and its HTTP credential reaches only the job it holds (ADR 0014).
+39. **A dataset is one thing wherever its files are.** It has its own id and may be kept in several places (P 3.2).
+40. **What a result names is kept as long as the result.** Large files go to a site's results location; other files a program leaves are kept for a set time and stay listed after they go (P 3.2).
+41. **Every file of a dataset is checksummed, without slowing the answer** (ADR 0007 as amended).
+42. **R-free is honest about its free set.** DIMPLE uses the free set a project's model was refined against when the project has one, and says so when it does not (P 3.3).
+43. **No unauthenticated hub on a network.** Until sign-in is configured the hub listens only on its own machine (P 5).

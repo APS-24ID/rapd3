@@ -20,5 +20,6 @@ The HTTP interface could not do the job safely. It has no way to ask for records
 
 - rapd3 depends on the Authenticator's collection shapes. The adapter's mapping is tested against a copy of the `remote` database, unknown fields are logged and skipped, and the nightly comparison reports what it could not map.
 - NE-CAT's database administrators create the role and user. The credential is kept in `~/.config/rapd3/`, mode 600.
-- The hashes are kept out by rapd3's own code until `remote/authenticator#57` moves them into a collection the role cannot read. The test stays after that.
+- The hashes are kept out by rapd3's own code until `remote/authenticator#57` moves them into a collection the role cannot read. The test stays after that. Until then the role itself can read `users.pass`: the stripping is a projection the adapter asks for, not something the server enforces, and a view that hides the field cannot carry a change stream. Anyone holding the credential could read the hashes, which is recorded as a risk in the plan's section 9 (*amended 2026-12-06*).
+- Change streams need a replica set; `remote` already runs as one (confirmed 2026-12-06). How long the adapter can be down and still resume depends on the oplog's window, which NE-CAT states in M0(f); beyond it, the adapter runs a full comparison.
 - remote finds rapd3's results by searching the shared record on project or sample id. rapd3 never adds `result_ids` to the Authenticator's records, as RAPD 2 does.

@@ -16,6 +16,8 @@ NE-CAT's users already have Authenticator accounts, and the feed already gives r
 
 ## Consequences
 
-- M2 cannot finish sign-in until the `oauth` branch is merged and deployed and rapd3's client is registered with it. Auth0 by configuration is the fallback.
+- M2 starts without the provider, testing sign-in against a local test provider, and cannot finish until the `oauth` branch is merged and deployed and rapd3's client is registered with it. If it is late, M3 and M4 go ahead and that one check waits. Auth0 is not used at NE-CAT even as a stopgap, since it would bring back matching by email (*amended 2026-12-06*, P 8.1 decision 36; before, Auth0 by configuration was the fallback).
+- Until sign-in is configured, the hub listens only on localhost and refuses to start on another address.
+- The command line signs in through the same provider with the device flow, falling back to a loopback redirect; tokens are kept in `~/.config/rapd3/`, mode 600.
 - A person can sign in only once the feed has their user record. Access follows from the fed memberships, so a membership removed in the Authenticator takes effect as soon as the change stream delivers it, without waiting for the token to expire.
 - The Authenticator's provider must accept a confidential client. Its branch was read with public clients in mind, so this is checked when rapd3's client is registered; if it cannot, rapd3 registers as a public client with PKCE.

@@ -51,9 +51,9 @@ flowchart TB
   authn -- "change streams,<br/>read-only role" --> adapter
   sender -- "XADD signals" --> bus
   adapter -- "XADD records" --> bus
-  bus -- "XREADGROUP signals, records,<br/>worker-events" --> hub
+  bus -- "XREADGROUP signals, records,<br/>worker-events:*" --> hub
   hub -- "XADD jobs, events;<br/>reads heartbeat keys" --> bus
-  bus <-- "XREADGROUP own jobs stream;<br/>XADD worker-events;<br/>heartbeat key" --> pool
+  bus <-- "XREADGROUP own jobs stream;<br/>XADD own worker-events;<br/>heartbeat key" --> pool
   pool -- "HTTP: result files" --> hub
   cli -- "HTTP; SSE for watch" --> hub
   authn -- "OIDC sign-in" --> hub
@@ -86,7 +86,7 @@ This is NE-CAT's pool. On a single machine the rapd3 Redis node is replaced by t
 | Authenticator → adapter | The `remote` database, read directly by a read-only role limited to six collections, with change streams and a nightly full comparison; nothing written back. *Decided 2026-12-03* (P 8.1, decision 19; ADR 0009); before, the HTTP interface on a timer was the leading option | P 3.1 |
 | Adapter → rapd3 Redis → hub | A "create or bring up to date" message per record on the `records` stream | P 3.1; ADR 0003 |
 | Authenticator → hub (sign-in) | OpenID Connect sign-in for people, through the Authenticator's own provider (ADR 0010; before 2026-12-03, Auth0, which stays possible by configuration). This is the only OAuth in the picture; service-to-service calls use tokens or API keys | P 3.1 |
-| Hub ↔ workers | Through Redis. An idle worker says so on `worker-events`; the hub assigns it a job on the worker's own stream, which it reads with a blocking `XREADGROUP` (revised 2026-12-02). Claims, progress, the result summary and failures go back on `worker-events`; a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
+| Hub ↔ workers | Through Redis. An idle worker says so on its own `worker-events:<worker>`; the hub assigns it a job on the worker's own stream, which it reads with a blocking `XREADGROUP` (revised 2026-12-02). Claims, progress, the result summary and failures go back on that stream, and the worker acknowledges a job only when the hub confirms the result is recorded (ADR 0014); a heartbeat key with a short expiry shows the worker is alive; a cancel arrives on the worker's own control stream. Each worker has its own Redis user limited by ACL to those keys, and no database credentials | P 3.2; ADR 0003 |
 | Workers → hub (files) | HTTP upload of the small output files; Redis carries only messages | ADR 0003 |
 | Image files → workers | Read in place from a named storage location | P 3.2 |
 | Hub → web page, `rapd3 watch`, agents | Server-Sent Events, which the hub serves from its ordered event log; a client resumes with the last event id it saw. People never connect to Redis | P 3.4; ADR 0003 |

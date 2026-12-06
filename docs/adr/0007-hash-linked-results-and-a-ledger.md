@@ -13,6 +13,12 @@ _Amended 2026-12-05:_ two additions after a review of the idea.
 - **No personal data in hashed content.** Provenance names who asked by record id only. Names, emails and free text are kept outside what any hash covers, in the people records or as annotations on the result, so they can be corrected or removed without breaking a chain. Immutability applies to ids, settings, figures and checksums, never to personal data.
 - **An input hash beside the record hash.** Each result also carries an `input_hash` over the pipeline and its version, the complete settings, the input results' record hashes, the data and project-file checksums and the program versions, leaving out where, when and for whom it ran. It finds an earlier result for the same request, and it shows when the same request gave different results. It sits inside the provenance, so the record hash covers it. A rerun matches the input hash, not the record hash, because outputs are not byte-identical between runs.
 
+_Amended 2026-12-06:_ what is hashed, made definite after a review of the phase 1 plan (P 8.1 decision 33).
+
+- **Every file of a dataset is hashed**, master and data files, with sha256. The first worker to read the dataset does it alongside the job, so the answer is not delayed; the record hash and the ledger entry follow when it is done, and the dataset keeps the checksums for later jobs.
+- **A record hash is computed over the stored document as written**, in canonical JSON, never by re-serialising a stored result through a newer summary model. Copied display values and any second-version copy of a record are outside the hash, like annotations.
+- **Files on storage are checked by whatever can read them**: `rapd3 verify` from a machine that reads the location, and the copier as it copies. The hub records the checksums workers report but does not claim to have checked files it cannot read.
+
 ## Why
 
 Provenance listed beside a result shows how it was made, but not that the result, or anything it was built on, is unchanged since. A record hash that covers its inputs' hashes shows both: changing any earlier result breaks every hash after it. The ledger adds what the hashes cannot: that no result was removed, reordered or slipped in later. An anchor published outside the hub extends that to the hub's own operator.

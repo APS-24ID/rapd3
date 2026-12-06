@@ -39,7 +39,7 @@ What a file in a result is for, from a fixed list for its question, such as the 
 _Avoid_: File type, output name
 
 **Hand-over format**:
-The one format rapd3 uses for a file role, such as MTZ for merged data. A program's own format is converted to it only when the file fills a role; the original stays in the work directory.
+The one format rapd3 uses for a file role, such as MTZ for merged data. A program's own format is converted to it only when the file fills a role; the original is kept for a time on the results location.
 _Avoid_: Native format, canonical format, standard format
 
 **Provenance**:
@@ -57,6 +57,10 @@ _Avoid_: Cache key, job hash
 **Ledger**:
 The append-only list of every accepted result's record hash, each entry linked to the one before it, so that a result removed, reordered or added later shows.
 _Avoid_: Blockchain, audit log
+
+**Reference free set**:
+The free-R flags a project's model was refined against, kept with the project so that later refinements against new data test the model on the same reflections.
+_Avoid_: Test set, free flags file
 
 **Supersede**:
 What a newer result does to an older one it corrects. Both stay, and the older is never edited.
@@ -155,7 +159,7 @@ One continuous sweep of images collected from one crystal.
 _Avoid_: Sweep, scan, collection
 
 **Dataset**:
-A snapshot or a run once it is complete, as rapd3 records it for processing.
+A snapshot or a run once it is complete, as rapd3 records it for processing. It has its own id, which stays the same wherever its files are kept and however many copies exist.
 _Avoid_: Data collection, image set
 
 **Dataset group**:
@@ -202,6 +206,14 @@ _Avoid_: Beamline (a site can have several), facility, deployment
 The separately installed code that connects rapd3 to one site's systems, such as its sender and its feeds.
 _Avoid_: Site file, site adapter, plugin
 
+**Results location**:
+The storage location where a site keeps the large files a job leaves, under the dataset and the job. Files a result names are kept as long as the result; other files a program leaves are kept for a set time.
+_Avoid_: Work directory, output directory, archive
+
+**Scratch area**:
+The worker's own fast disk where a job runs. It is emptied when the job ends.
+_Avoid_: Work directory, temp
+
 **Storage location**:
-A named place where datasets and work directories are kept, such as a beamline's storage. A dataset is found by its storage location and a path within it, and each machine may mount the location somewhere different. A job runs only on a worker that can read its dataset's storage location. A location may be a directory or another kind of store, such as object storage, and a dataset may be kept in more than one location.
+A named place where datasets and kept job outputs are, such as a beamline's storage or a site's results location. A dataset is found by its storage location and a key within it, and each machine may mount the location somewhere different. A job runs only on a worker that can read its dataset's storage location. A location may be a directory or another kind of store, such as object storage, and a dataset may be kept in more than one location.
 _Avoid_: Volume, mount, disk, tier

@@ -1,6 +1,6 @@
 # rapd3 Redis signalling: initial design
 
-*Written 2026-12-01 and 2026-12-02 in an interview with the maintainer; the initial design is complete. It fills in what ADR 0003 left open: what each message carries and how the streams behave. Decisions are dated as they are made.*
+*Written 2026-12-01 and 2026-12-02 in an interview with the maintainer; the initial design is complete. Revised 2026-12-06 after a review of the phase 1 plan: per-worker report streams and confirmed finishes (ADR 0014), dataset identity (section 4), and inputs fetched by job and role (section 5). It fills in what ADR 0003 left open: what each message carries and how the streams behave. Decisions are dated as they are made.*
 
 ![rapd3's Redis signalling: who writes and reads each stream, and one dataset from signal to answer](figures/rapd3-redis-signalling.png)
 
@@ -8,7 +8,7 @@
 
 ## 1. The envelope (decided 2026-12-01)
 
-Every entry on every rapd3 stream (`signals`, `records`, `jobs:*`, `worker-events`, `control:*`, `events`) has the same top-level fields:
+Every entry on every rapd3 stream (`signals`, `records`, `feed:*`, `jobs:*`, `worker-events:*`, `control:*`, `events`) has the same top-level fields:
 
 | Field | Meaning |
 |---|---|
@@ -19,11 +19,13 @@ Every entry on every rapd3 stream (`signals`, `records`, `jobs:*`, `worker-event
 | `from` | Who sent it, such as `sender:<beamline>` or `worker:<name>` |
 | `body` | Everything else, as one JSON document |
 
-The header fields are plain stream fields, so `XRANGE` shows what a message is without parsing, and a reader can skip a type or version it does not know before parsing `body`. Nested data such as statistics stays in JSON. Redis does not record which user added a stream entry, so `from` is a claim, not a proof. What the access rules enforce is which streams each Redis user may write (ADR 0003), so a sender, which may write only `signals`, cannot pose as a worker. The local back end stores the same fields.
+The header fields are plain stream fields, so `XRANGE` shows what a message is without parsing, and a reader can skip a type or version it does not know before parsing `body`. Nested data such as statistics stays in JSON. Redis does not record which user added a stream entry, so `from` is a claim, not a proof, kept for logs and display. What the access rules enforce is which streams each Redis user may write (ADR 0003), so a sender, which may write only `signals`, cannot pose as a worker, and a worker, which may write only its own report stream, cannot pose as another (section 2). The local back end stores the same fields.
 
-## 2. Which worker sent a report (decided 2026-12-01)
+## 2. Which worker sent a report (decided 2026-12-01, revised 2026-12-06)
 
-All workers write one shared `worker-events` stream. The hub accepts a report about a job only from the worker its claim names, and drops any other with a logged warning. A worker can still report falsely about its own jobs, which no layout would prevent. A stream per worker, which Redis would hold to its owner, and signed messages were considered and not taken for phase 1: the pool is machines staff set up, reached over TLS.
+Each worker writes its reports to its own stream, `worker-events:<worker>`, which only its Redis user may append to (ADR 0014). The hub reads all of them in one blocking `XREADGROUP`, adding a worker's stream when the worker is added and dropping it when the worker is removed. Which worker sent a report is the stream it arrived on, not `from`. The hub accepts a report about a job only from the stream of the worker holding it, and drops any other with a logged warning. A worker can still report falsely about its own jobs, which no layout would prevent.
+
+*Revised 2026-12-06:* the first design had one shared `worker-events` stream and checked a report against the worker "its claim names". That check could only read `from`, which any worker can set, so one compromised worker could have reported for another. Signed messages were again not taken: the access rules give the same proof without keys on every worker.
 
 ## 3. The data-ready signal (decided 2026-12-01)
 
@@ -39,6 +41,8 @@ body:
   modified:     "<the master file's modification time, UTC>"
   sender_ref:   "<the sender's own id for this dataset>"
   beamline:     "<beamline>"
+  source_ids?:  {"<system>": "<id>", ...}  # the beamline's own ids, such as its run id (section 4)
+  run_number?, puck?, sample_position?      # copied as the beamline gives them (ADR 0013)
   session_id?:  "<record id>"              # if the sender knows it
   sample_id?:   "<record id>"
   crystal?:     "<crystal label>"
@@ -96,9 +100,13 @@ The page can show "collecting, 1,200 of 3,600 frames" with nothing processing ye
 - A `progress` whose frame count is lower than the last one is dropped as stale.
 - Section 4 still holds: a later modification time on a complete dataset makes a new dataset.
 
-## 4. A dataset signalled twice (decided 2026-12-01)
+## 4. Which dataset a signal is about (decided 2026-12-01, revised 2026-12-06)
 
-The hub knows a dataset by its storage location and the path of its master file. A second `complete` signal for a dataset it already holds makes no new dataset and no new standard jobs; the hub logs it and acknowledges the message. This covers a sender that restarts and sends again what it had not had confirmed, a beamline that sends twice, and `rapd3 process` on a file already processed.
+A dataset has its own rapd3 id, given when its first signal arrives; jobs, results and the ledger refer to that id. Where its files are is a list of **locations**, each `{storage, key, original | copy, added}`; in phase 1 there is only the original, and phase 3's copy step adds entries (P 3.2, decision 27). A signal reports one location, the one the sender sees.
+
+The hub matches a signal to a dataset it already holds by the sender's source and its own id when it has one (`beamline` with `source_ids`), and otherwise by the original location and master path. *Revised 2026-12-06:* before, location and path were the dataset's identity, so a copy in a second location would have looked like a second dataset.
+
+A second `complete` signal for a dataset it already holds makes no new dataset and no new standard jobs; the hub logs it and acknowledges the message. This covers a sender that restarts and sends again what it had not had confirmed, a beamline that sends twice, and `rapd3 process` on a file already processed.
 
 - *A file collected again under the same name.* If the signal's `modified` is later than the one recorded, the hub treats it as a new dataset. The sender reads the time, because the hub may not see the storage.
 - *Processing again on purpose.* That is a job with chosen settings (`rapd3 rerun <dataset>`, or the page), which P 3.3 already covers. `rapd3 process` on a known file says so and points there.
@@ -116,27 +124,28 @@ body:
   question, pipeline, pipeline_version?   # such as reduce, mxi-reduce
   settings: { ... }        # checked by the hub against the pipeline's input schema
   inputs:
-    dataset: {storage, files}               # read in place
-    artefacts: [{job_id, role, name, url, sha256}] # earlier jobs' outputs by file role, fetched over HTTP (P 3.2)
+    dataset: {dataset_id, storage, files}   # the one location this worker reads, chosen by the hub (section 4)
+    artefacts: [{job_id, role, name, sha256, size,
+                 fetch | {storage, key}}]   # small: fetched by job and role over HTTP; large: read from the results location (P 3.2)
   time_limit_s, deadline?
   priority                 # as the hub ranked it
 ```
 
-The hub's store stays the record of the job; the offer is a copy. Every report a worker sends names `job_id` and `attempt`, so the hub can drop reports from a worker that was marked lost and came back after the job was queued again. A worker that takes an offer it cannot run, because it lacks the pipeline, a program at the minimum version or the storage location, reports `job.refused` rather than running it or leaving it pending.
+The hub's store stays the record of the job; the offer is a copy. Every report a worker sends names `job_id` and `attempt`, so the hub can drop reports from a worker that was marked lost and came back after the job was queued again. A worker fetches a small input with `GET /jobs/<job_id>/inputs/<role>`, and its HTTP credential reaches only the job it holds (ADR 0014). A worker that takes an offer it cannot run, because it lacks the pipeline, a program at the minimum version or the storage location, reports `job.refused` rather than running it or leaving it pending.
 
 ## 6. How a job reaches a worker (decided 2026-12-01, revised 2026-12-02; amends ADR 0003)
 
 The hub assigns jobs; workers do not pull from shared streams.
 
-1. A worker sends `worker.ready` on `worker-events` when it starts, after each job and when a probe finds its programs changed. It carries the pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), the storage locations it reads with where it mounts each, its rank and its minimum priority, and its latest benchmark per pipeline with the program versions it was measured with (added 2026-12-05; ADR 0006 as amended).
+1. A worker sends `worker.ready` on its `worker-events:<worker>` stream when it starts, after each job and when a probe finds its programs changed. It carries the pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), the storage locations it reads with where it mounts each, its rank and its minimum priority, and its latest benchmark per pipeline with the program versions it was measured with (added 2026-12-05; ADR 0006 as amended).
 2. Whenever a worker becomes idle, a job is queued or a hold runs out, the hub takes waiting jobs in priority order and offers each to the best qualifying idle worker, adding a `job.offer` to `jobs:<worker>`, which only that worker's Redis user can read. Which workers qualify, the rank order and the hold are in ADR 0006 and the phase 1 plan, section 3.2.
 3. The worker, waiting on its stream with a blocked `XREADGROUP`, receives it at once.
 
 This puts every scheduling choice in one place, the hub, which already decides what runs: priority at any number of levels, the standard-first rule, waiting for another job, ADR 0005's limit on combine jobs, and matching on pipeline, programs, storage and rank (ADR 0006). ADR 0003's stream for each kind and label, pulled by idle workers, is dropped, with its separate urgent streams: a job needing several labels would have needed a stream for each combination, and a worker reading several streams at once gets whichever entry is there, not the most important. The cost is one more message before a job starts, a few milliseconds. A worker never receives a job it cannot run; `job.refused` stays as a safety check.
 
-## 7. What a worker reports (decided 2026-12-01)
+## 7. What a worker reports (decided 2026-12-01, revised 2026-12-06)
 
-On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
+On its own `worker-events:<worker>` (section 2). Every `job.*` message names `job_id` and `attempt`.
 
 | Type | When | Body |
 |---|---|---|
@@ -147,12 +156,14 @@ On `worker-events`. Every `job.*` message names `job_id` and `attempt`.
 | `job.finished` | Once, at the end | Outcome (`succeeded`, `negative`, `failed` or `cancelled`), the summary with its `summary_version`, display blocks, the files by role (`{role, name, sha256, size, format, where}`), provenance, and the reason if it failed. The hub validates all of it and computes the record hash (`rapd3-result-summary.md`; ADR 0007) |
 | `worker.stopping` | On a clean shutdown | Whether it is giving up a job |
 
-At the end of a job the worker uploads its files over HTTP, then sends `job.finished` naming them, then acknowledges the offer on `jobs:<worker>`, then sends `worker.ready`. A job therefore counts as done only once its result and files are with the hub. *Lost* is not a message: the hub concludes it from the heartbeat (section 8).
+The hub answers a `job.finished` with `job.recorded {job_id, attempt}` on `control:<worker>` once it has validated and recorded the result.
+
+At the end of a job the worker uploads its small files over HTTP and copies its large ones to the results location (P 3.2), then sends `job.finished` naming them, then waits for `job.recorded`. Only then does it acknowledge the offer on `jobs:<worker>` and send `worker.ready`. Until it is confirmed, it sends `job.finished` again every 30 seconds and on reconnecting; the hub treats a repeat with the same job and attempt as the same report. A job therefore counts as done only once the hub has recorded its result and files (ADR 0014, *revised 2026-12-06*; before, the worker acknowledged straight after sending, and a `job.finished` lost in a Redis restart left the job running for ever). *Lost* is not a message: the hub concludes it from the heartbeat (section 8).
 
 ## 8. Heartbeats and lost jobs (decided 2026-12-01)
 
 - **The key.** `hb:<worker>` holds `idle` or `<job_id>:<attempt>`. The worker renews it every 5 seconds with a 15-second expiry, so three missed renewals make it vanish. Both are defaults a site can change.
-- **Lost.** The hub checks every few seconds. When a worker's key has gone and its offer is still unacknowledged, the job is *lost*, and the pipeline's rule decides whether it is queued once more, as a new attempt, or failed. After the hub itself restarts it waits one expiry period before judging any worker (ADR 0003).
+- **Lost.** The hub checks every few seconds. When a worker's key has gone and its offer is still unacknowledged, the job is *lost*. So is a job the hub holds as running on a worker whose key names another job or `idle` (*added 2026-12-06*, ADR 0014): the hub's records and the worker disagree, whatever the cause. In either case the pipeline's rule decides whether it is queued once more, as a new attempt, or failed. After the hub itself restarts it waits one expiry period before judging any worker (ADR 0003).
 - **A worker that restarts.** On start it looks for offers it had not acknowledged. It does not run them: it acknowledges them and lists them as `abandoned` in its `worker.ready`, and the hub marks those jobs lost at once rather than waiting for the key to expire.
 - **A worker that was cut off and comes back.** If the job was marked lost and queued again meanwhile, the old worker's reports name the old attempt. The hub drops them and sends `job.cancel` on that worker's `control:<worker>` stream; the worker stops the job and reports ready.
 - **Time limit.** A job past its `time_limit_s` is cancelled the same way and marked *failed* with the reason "time limit". It is not *lost*: its worker was still answering.
@@ -160,7 +171,7 @@ At the end of a job the worker uploads its files over HTTP, then sends `job.fini
 ## 9. Cancelling (decided 2026-12-01)
 
 - **Not yet given to a worker.** The hub marks the job *cancelled*; no message is sent.
-- **Given to a worker.** The hub sends `job.cancel` {job_id, attempt, reason} on `control:<worker>`, which the worker reads alongside its job stream. The worker stops the pipeline, ending the program's whole process group so no child program is left running, uploads the logs so far, sends `job.finished` with outcome `cancelled`, acknowledges the offer and sends `worker.ready`.
+- **Given to a worker.** The hub sends `job.cancel` {job_id, attempt, reason} on `control:<worker>`, which the worker reads alongside its job stream. The worker stops the pipeline, ending the program's whole process group so no child program is left running, uploads the logs so far, sends `job.finished` with outcome `cancelled`, and on `job.recorded` acknowledges the offer and sends `worker.ready`.
 - **No answer in 30 seconds.** The hub marks the job cancelled anyway and gives that worker nothing new until it sends `worker.ready` again.
 - **Jobs waiting on it**, such as a DIMPLE waiting for its mxi, are cancelled too, since they cannot run without it. A cancel for a time limit is recorded as *failed* (section 8), and the jobs waiting on it are cancelled.
 
@@ -199,7 +210,7 @@ body:
 
 Redis holds everything in memory, so each stream has a rule. Both periods below are site settings.
 
-- **Streams the hub reads** (`signals`, `records`, `worker-events`). The hub trims each up to the last entry it has acknowledged, never further. If the hub is down for a day, signals wait. A length cap (`MAXLEN`) is not used here: it could drop signals nobody has read, which is the kind of silent loss rapd3 is built to end.
+- **Streams the hub reads** (`signals`, `records`, each `worker-events:<worker>`). The hub trims each up to the last entry it has acknowledged, never further. If the hub is down for a day, signals wait. A length cap (`MAXLEN`) is not used here: it could drop signals nobody has read, which is the kind of silent loss rapd3 is built to end.
 - **A worker's `jobs:<worker>` and `control:<worker>`.** The hub trims them up to what the worker has acknowledged, and deletes both, with the heartbeat key, once the worker has been gone for a set period (7 days by default).
 - **`events`.** Trimmed by age, 7 days by default. The hub's table stays the complete log. A consumer whose last-seen id is older than the stream's oldest entry has missed something: it catches up from the hub over HTTP (`GET /events?after=<seq>`, the feed the hub's Server-Sent Events use), with its own service credentials, then returns to the stream.
 
@@ -249,7 +260,7 @@ The core defines no outward message beyond the events of section 10.
 
 1. **One hub per installation.** It reads its streams through consumer group `hub` as consumer `hub`. A second hub on the same prefix refuses to start: the hub holds a lock key, `hub-lock`, with an expiry it renews. A standby hub for failover is out of phase 1.
 2. **A crash between saving an event and sending it.** The hub writes an event to its table first. On restart it compares the newest `seq` on the `events` stream with its table and adds what is missing, in order. A consumer may see an event twice but never misses one, and drops repeats by `seq`.
-3. **A crash after acting on a message but before acknowledging it.** The message is delivered again, and every handler is safe to repeat: signals by storage and path (section 4), upserts by `feed_updated_at` (section 12), worker reports by job, attempt and the job's current condition.
+3. **A crash after acting on a message but before acknowledging it.** The message is delivered again, and every handler is safe to repeat: signals by source id or by original location and path (section 4), upserts by `feed_updated_at` (section 12), worker reports by job, attempt and the job's current condition.
 4. **The local back end**, a SQLite file on one machine, implements the same operations: add, read through a group, acknowledge, list pending, trim, expiring keys. One test suite, the kill tests included, runs against both back ends.
 5. **Names.** Every key carries the installation's prefix (ADR 0003): `rapd3:<site>:signals`, `rapd3:<site>:jobs:<worker>`, `rapd3:<site>:hb:<worker>` and so on.
 
@@ -261,8 +272,8 @@ The core defines no outward message beyond the events of section 10.
 | `records` | Feed adapters | Hub | `record.upsert`, `record.retire` |
 | `feed:<name>` | Hub | That feed's adapter | `feed.fetch` |
 | `jobs:<worker>` | Hub | That worker | `job.offer` |
-| `control:<worker>` | Hub | That worker | `job.cancel` |
-| `worker-events` | Workers | Hub | `worker.ready`, `worker.stopping`, `job.claimed`, `job.refused`, `job.progress`, `job.finished` |
+| `control:<worker>` | Hub | That worker | `job.cancel`, `job.recorded` |
+| `worker-events:<worker>` | That worker | Hub | `worker.ready`, `worker.stopping`, `job.claimed`, `job.refused`, `job.progress`, `job.finished` |
 | `hb:<worker>` (key) | That worker | Hub | `idle` or `<job_id>:<attempt>` |
 | `events` | Hub | Copier, read-only consumers (remote and necat-stats from M6) | `event.<kind>` (section 10) |
 | `hub-lock` (key) | Hub | Hub | Lock holder |

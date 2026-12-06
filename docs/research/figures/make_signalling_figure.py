@@ -11,7 +11,7 @@ INK, MUTED = '#2C2C2A', '#5F5E5A'
 REDIS, HTTP = '#D85A30', '#378ADD'
 R = {'purple': ('#EEEDFE', '#534AB7', '#3C3489'), 'teal': ('#E1F5EE', '#0F6E56', '#085041'),
      'gray': ('#F1EFE8', '#5F5E5A', '#444441')}
-W, H = 900, 1075
+W, H = 900, 1100
 o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" style="{F}">',
      '<title>rapd3 Redis signalling</title>', f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>', '<defs>']
 for k, c in [('r', REDIS), ('h', HTTP), ('m', MUTED)]:
@@ -59,8 +59,8 @@ line('M160 220 H203', REDIS, 'r'); line('M365 220 H398', REDIS, 'r')
 line('M160 300 H398', HTTP, 'h'); text(280, 290, 'HTTP, signed in', 11, 400, HTTP, 'middle')
 
 pill(560, 120, 170, 'jobs:<worker>', 'job.offer')
-pill(560, 172, 170, 'control:<worker>', 'job.cancel')
-pill(560, 224, 170, 'worker-events', 'ready, claimed, progress, finished')
+pill(560, 172, 170, 'control:<worker>', 'job.cancel, job.recorded')
+pill(560, 224, 170, 'worker-events:<w>', 'ready, claimed, progress, finished')
 pill(560, 276, 170, 'hb:<worker>  key', 'renewed 5 s, expires 15 s', key=True)
 line('M530 140 H558', REDIS, 'r'); line('M730 140 H758', REDIS, 'r')
 line('M530 192 H558', REDIS, 'r'); line('M730 192 H758', REDIS, 'r')
@@ -86,7 +86,7 @@ for n, x in L.items():
     f, s, t = R[ramps[n]]
     o.append(f'<rect x="{x-65}" y="574" width="130" height="30" rx="6" fill="{f}" stroke="{s}" stroke-width="0.9"/>')
     text(x, 589, n, 13, 600, t, 'middle')
-    o.append(f'<line x1="{x}" y1="604" x2="{x}" y2="1030" stroke="#B4B2A9" stroke-dasharray="2 3"/>')
+    o.append(f'<line x1="{x}" y1="604" x2="{x}" y2="1055" stroke="#B4B2A9" stroke-dasharray="2 3"/>')
 y0, dy = 628, 27
 rows = [
     ('Sender', 'Hub', 'signal.dataset  anticipated', REDIS, '5 3', 'optional: the hub prepares'),
@@ -101,7 +101,8 @@ rows = [
     ('Hub', 'Consumers', 'event job.step', REDIS, '', None),
     ('Worker', 'Hub', 'upload result files', HTTP, '', None),
     ('Worker', 'Hub', 'job.finished', REDIS, '', None),
-    ('Worker', 'Worker', 'acknowledge the offer', MUTED, '', None),
+    ('Hub', 'Worker', 'job.recorded', REDIS, '', None),
+    ('Worker', 'Worker', 'then acknowledge the offer', MUTED, '', None),
     ('Hub', 'Consumers', 'event job.finished (answer)', REDIS, '', None),
     ('Worker', 'Hub', 'worker.ready', REDIS, '', None),
 ]
@@ -123,11 +124,11 @@ for i, (a, b, lab, col, dash, note) in enumerate(rows):
     if note:
         text(L['Hub']+12, y+5, note, 11, 400, MUTED)
 # the job's run on the worker, and the heartbeat alongside it
-ys, ye = y0 + 5*dy + 5, y0 + 12*dy + 6
+ys, ye = y0 + 5*dy + 5, y0 + 13*dy + 6
 o.append(f'<rect x="{L["Worker"]-5}" y="{ys}" width="10" height="{ye-ys}" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.8"/>')
-hb1, hb2 = y0 + 4*dy, y0 + 14*dy + 8
+hb1, hb2 = y0 + 4*dy, y0 + 15*dy + 8
 o.append(f'<line x1="{L["Worker"]+13}" y1="{hb1}" x2="{L["Worker"]+13}" y2="{hb2}" stroke="{REDIS}" stroke-width="2" stroke-dasharray="1 4" stroke-linecap="round"/>')
-yb = y0 + 15*dy + 6
+yb = y0 + 16*dy + 6
 text(L['Worker'], yb, 'hb:<worker> renewed every 5 s throughout; if it lapses the job is lost', 11, 400, '#993C1D', 'middle')
 text(24, H-14, 'Lost and cancelled jobs, retention and the rules for repeated or late messages are in rapd3-redis-signalling.md.', 11, 400, MUTED)
 o.append('</svg>')
