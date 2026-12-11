@@ -13,6 +13,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "gemmi>=0.7.5",
     "pytest>=8",
     "ruff>=0.14",
 ]

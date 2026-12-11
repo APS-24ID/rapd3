@@ -1,0 +1,90 @@
+import os
+import stat
+import sys
+from pathlib import Path
+
+import h5py
+import numpy as np
+import pytest
+
+FAKE_MXI = """#!{python}
+import pathlib, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("mxi 9.9.9")
+elif args[0] == "process":
+    if "{fail}" == "process":
+        print("mxi index: no lattice found in 12 spots")
+        print("mxi process: stopped at step 3 of 8, mxi index, which failed (exit 3)")
+        sys.exit(3)
+    print("mxi 9.9.9 (Fake, cc 1) on host: test")
+    pathlib.Path("scaled.rflx").write_text("scaled")
+    print("Timing")
+    print("  mxi find         1.500 s  50.0%  peak    100 MB")
+    print("  mxi integrate    1.000 s  33.3%  peak    400 MB")
+    print("  total            3.000 s")
+elif args[0] == "merge":
+    import gemmi, numpy
+    out = args[args.index("-o") + 1]
+    mtz = gemmi.Mtz(with_base=True)
+    mtz.spacegroup = gemmi.find_spacegroup_by_name("P 1")
+    mtz.set_cell_for_all(gemmi.UnitCell(10, 10, 10, 90, 90, 90))
+    mtz.add_dataset("x")
+    mtz.add_column("IMEAN", "J")
+    mtz.add_column("FreeR_flag", "I")
+    hkl = [(h, k, l) for h in range(1, 5) for k in range(5) for l in range(5)]
+    rows = [[h, k, l, 1.0, 0.0 if h == 1 else 1.0] for h, k, l in hkl]
+    mtz.set_data(numpy.array(rows, dtype=numpy.float32))
+    mtz.write_to_file(out)
+"""
+
+FAKE_DIMPLE = """#!{python}
+import sys
+if sys.argv[1:] == ["--version"]:
+    print("dimple 2.6.2")
+else:
+    print("refmac5 restr 0.2501/0.2803 -> 0.1802/0.2104")
+    print("final R/Rfree 0.1802/0.2104")
+"""
+
+
+def _write_program(folder: Path, name: str, text: str) -> None:
+    path = folder / name
+    path.write_text(text.replace("{python}", sys.executable))
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+@pytest.fixture
+def fake_programs(tmp_path, monkeypatch):
+    """Fake mxi and dimple first on the PATH; returns a function to add them."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    def install(*, dimple: bool = True, fail: str = "") -> Path:
+        _write_program(bin_dir, "mxi", FAKE_MXI.replace("{fail}", fail))
+        if dimple:
+            _write_program(bin_dir, "dimple", FAKE_DIMPLE)
+        return bin_dir
+
+    return install
+
+
+@pytest.fixture
+def nxmx(tmp_path) -> Path:
+    """A master file with one external data file and one virtual dataset over it."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    with h5py.File(folder / "x_000001.h5", "w") as f:
+        f["data"] = np.zeros((5, 4, 4), dtype=np.uint16)
+    with h5py.File(folder / "x_meta.h5", "w") as f:
+        f["mask"] = np.zeros((4, 4), dtype=np.uint8)
+    master = folder / "x_master.h5"
+    with h5py.File(master, "w") as f:
+        layout = h5py.VirtualLayout(shape=(5, 4, 4), dtype=np.uint16)
+        layout[:] = h5py.VirtualSource("x_000001.h5", "data", shape=(5, 4, 4))
+        data = f.create_group("entry/data")
+        data.create_virtual_dataset("data", layout)
+        data["data_000001"] = h5py.ExternalLink("x_000001.h5", "/data")
+        f["entry/instrument/detector/pixel_mask"] = h5py.ExternalLink("x_meta.h5", "/mask")
+    return master

@@ -3,13 +3,27 @@
 import argparse
 
 from rapd3 import __version__
+from rapd3.benchmark import command as benchmark
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="rapd3", description="Automatic processing of crystallography data."
     )
     parser.add_argument("--version", action="version", version=f"rapd3 {__version__}")
-    parser.parse_args(argv)
-    parser.print_help()
-    return 0
+    commands = parser.add_subparsers(title="commands", metavar="COMMAND")
+
+    worker = commands.add_parser("worker", help="run and measure a worker")
+    worker_commands = worker.add_subparsers(title="commands", metavar="COMMAND")
+    benchmark.add_parser(worker_commands)
+    worker.set_defaults(func=lambda _args: worker.print_help() or 0)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not hasattr(args, "func"):
+        parser.print_help()
+        return 0
+    return args.func(args)
