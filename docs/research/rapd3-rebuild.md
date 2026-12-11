@@ -432,7 +432,7 @@ Four points about this split.
 - *A machine that only runs jobs installs the same core as the hub.* That keeps "pip install plus one command" to one package name.
 - *A finer split is possible without changing the design.* The web page could be its own wheel of static files, and the worker with the runner its own package, with `rapd3` depending on both so that one name still gives a working system. I suggest starting with the fewer packages above and splitting when a reason appears, for example a hub that must run without the page, because each package is one more release to keep in step.
 - *The hub does not need the tools installed.* Each worker sends the hub the description of every tool it has (section 5.4), so a new tool appears on the web page when a worker that has it joins. That is what makes "adding a pipeline: one folder of Python, no web-page code, no database change" hold without a hub restart.
-- *One repository with several packages* is what I suggest to start with, because the contract changes often at first and every package follows it. The first version of this note left this open and the maintainer has not answered it; it stays in section 9.1.
+- *One repository with several packages* is what I suggest to start with, because the contract changes often at first and every package follows it. The first version of this note left this open and the maintainer has not answered it; it stays in section 9.1. *Decided 2026-12-11 (P 8.1, decision 38):* one repository, laid out as a uv workspace with each package under `packages/` and the site package under `sites/necat/`, under the MIT licence.
 
 ### 5.1 Contract
 

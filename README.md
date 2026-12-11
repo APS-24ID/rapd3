@@ -2,7 +2,7 @@
 
 rapd3 is a planned rebuild of RAPD, the software that processes macromolecular crystallography data automatically as it is collected. rapd3 is built as a set of smaller packages that install with `pip`. Adding a computer to the processing pool takes one command, with no cluster manager.
 
-**Status:** planning. There is no code yet. RAPD 2 stays in production at NE-CAT while rapd3 is built alongside it.
+**Status:** the plan is settled and building has begun; nothing is usable yet. RAPD 2 stays in production at NE-CAT while rapd3 is built alongside it.
 
 ## Phase 1 goals
 
@@ -11,6 +11,29 @@ rapd3 is a planned rebuild of RAPD, the software that processes macromolecular c
 - Reduction with [mxi](https://github.com/APS-24ID/mxi), aiming for a result within 30 seconds of the data being ready, followed by a full DIMPLE run as fast as possible.
 - Results broadcast to whatever is listening, while processing runs and when it finishes.
 - Processing tools rebuilt from RAPD 2's wrapping of crystallography programs, made robust and fast.
+
+## Packages
+
+| Package | Path | What it holds |
+| --- | --- | --- |
+| `rapd3` | [packages/rapd3](packages/rapd3) | The contract, hub, worker, shared runner, command line and web page |
+| `rapd3-pipelines` | [packages/rapd3-pipelines](packages/rapd3-pipelines) | Wrappers around crystallography programs, and the pipelines built from them |
+| `rapd3-mongo` | [packages/rapd3-mongo](packages/rapd3-mongo) | The writer of the shared record to MongoDB |
+| `rapd3-agent` | [packages/rapd3-agent](packages/rapd3-agent) | The MCP server and JSON command line for AI agents |
+| `rapd3-necat` | [sites/necat](sites/necat) | NE-CAT's site package: sender, Authenticator adapter, copier and reference consumer |
+
+## Development
+
+The repository is a [uv](https://docs.astral.sh/uv/) workspace. With uv installed:
+
+```bash
+uv sync
+uv run pytest
+uv run ruff check
+uv run ruff format --check
+```
+
+`uv build --all-packages` builds a wheel and source archive for every package. Python 3.11 or later is required.
 
 ## Planning documents
 
@@ -23,3 +46,7 @@ rapd3 is a planned rebuild of RAPD, the software that processes macromolecular c
 | [People and samples](docs/research/rapd3-people-and-samples.md) | How the Authenticator, remote and RAPD 2 keep groups, sessions, projects and samples today, and rapd3's records of them |
 
 Code paths cited as `src/...` in these documents refer to the RAPD 2 repository.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

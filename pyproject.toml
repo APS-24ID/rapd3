@@ -1,0 +1,46 @@
+# Workspace root: not a package. Each package lives under packages/ or sites/.
+[project]
+name = "rapd3-workspace"
+version = "0"
+requires-python = ">=3.11"
+dependencies = [
+    "rapd3",
+    "rapd3-pipelines",
+    "rapd3-mongo",
+    "rapd3-agent",
+    "rapd3-necat",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.14",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "sites/*"]
+
+[tool.uv.sources]
+rapd3 = { workspace = true }
+rapd3-pipelines = { workspace = true }
+rapd3-mongo = { workspace = true }
+rapd3-agent = { workspace = true }
+rapd3-necat = { workspace = true }
+
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
+testpaths = ["tests", "packages", "sites"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["rapd3", "rapd3_pipelines", "rapd3_mongo", "rapd3_agent", "rapd3_necat"]

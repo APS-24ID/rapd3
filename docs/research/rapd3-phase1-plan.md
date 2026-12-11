@@ -340,6 +340,7 @@ Outlines only. Each needs its own plan when it is next.
 35. **The milestones run in order, and the Redis back end moves to M3 (2026-12-06).** M3 becomes "the chain, across two machines". New work placed: the data-test CI in M1 and M3, command-line sign-in in M2, the agent package in M4, and the hub's side of `anticipated` and `withdrawn` in M3 and M4 (section 5).
 36. **Sign-in timing, and a hub on localhost until then (2026-12-06).** M2 starts without the Authenticator's provider and cannot finish without it; no Auth0 at NE-CAT as a stopgap. Until sign-in is configured the hub listens only on localhost and refuses another address (section 5).
 37. **Done-when tests, the M6 gate, the estimate and risks (2026-12-06).** Checks added to M0, M1 and M4; M5's report signed off on stated criteria before M6; 61 to 89 person-weeks, 70 to 102 with 15% contingency; six risks added (sections 5, 6 and 9).
+38. **Licence and repository layout (2026-12-11).** rapd3 is released under the MIT licence, copyright Cornell University as for mxi. The repository is a uv workspace: `packages/rapd3`, `packages/rapd3-pipelines`, `packages/rapd3-mongo` and `packages/rapd3-agent`, with `rapd3-necat` under `sites/necat/` (decision 23). Each package has its own `pyproject.toml`, built with hatchling, its code under `src/` and its tests beside it, and ships a copy of the licence. Python 3.11 is the floor (D 5.0). `rapd3-structure` is added when phase 5 starts. GitHub Actions runs ruff, pytest and a build of every package on Linux and macOS.
 
 ### 8.2 Still open
 
