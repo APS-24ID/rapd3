@@ -44,13 +44,14 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class StreamConfig:
     name: str
+    beamline: str = ""  # whose stream it is; the site file's default if not given
     kind: str | None = None  # every entry is this kind
     state: str | None = None  # every entry is this state
 
 
 @dataclass(frozen=True)
 class SenderConfig:
-    beamline: str
+    beamline: str | None  # the default for streams that name none
     redis_url: str
     streams: tuple[StreamConfig, ...]
     log_directory: Path
@@ -110,9 +111,13 @@ def parse(site: dict) -> SenderConfig:
     storage = site["storage"]
     fields_table = dict(site.get("fields", {}))
 
+    default_beamline = site.get("beamline")
     streams = []
     for entry in site["streams"]:
-        stream = StreamConfig(entry["name"], entry.get("kind"), entry.get("state"))
+        beamline = entry.get("beamline", default_beamline)
+        if not beamline:
+            raise ConfigError(f"stream {entry['name']}: no beamline, and no default beamline")
+        stream = StreamConfig(entry["name"], beamline, entry.get("kind"), entry.get("state"))
         if stream.kind is not None and stream.kind not in KINDS:
             raise ConfigError(f"stream {stream.name}: kind {stream.kind!r} not one of {KINDS}")
         if stream.state is not None and stream.state not in STATES:
@@ -135,7 +140,7 @@ def parse(site: dict) -> SenderConfig:
     password_file = redis.get("password_file")
     root = storage.get("root")
     return SenderConfig(
-        beamline=site["beamline"],
+        beamline=default_beamline,
         redis_url=redis["url"],
         redis_username=redis.get("username"),
         password_file=_path(password_file) if password_file else None,

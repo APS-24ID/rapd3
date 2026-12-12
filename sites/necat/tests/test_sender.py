@@ -93,6 +93,23 @@ def test_example_site_file_loads():
     assert config.start == "new"
 
 
+def test_each_stream_can_name_its_beamline(tmp_path):
+    data = example(tmp_path)
+    data["streams"] = [{"name": "a"}, {"name": "b", "beamline": "beamline-b"}]
+    config = parse(data)
+    assert [s.beamline for s in config.streams] == ["beamline-a", "beamline-b"]
+    reading = interpret(config, config.streams[1], "1-0", flat("running"))
+    assert reading.signal["from"] == "sender:beamline-b"
+    assert reading.signal["body"]["beamline"] == "beamline-b"
+
+
+def test_a_stream_with_no_beamline_is_refused(tmp_path):
+    data = example(tmp_path)
+    del data["beamline"]
+    with pytest.raises(ConfigError, match="no beamline"):
+        parse(data)
+
+
 def test_unknown_state_name_is_refused(tmp_path):
     data = site(tmp_path)
     data["states"]["queued"] = "waiting"

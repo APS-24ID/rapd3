@@ -198,7 +198,7 @@ def interpret(
         reading.problems.append("no modification time")
 
     body["sender_ref"] = str(record_id) if record_id is not None else f"{stream.name}/{entry_id}"
-    body["beamline"] = config.beamline
+    body["beamline"] = stream.beamline
     if record_id is not None:
         body["source_ids"] = {config.record_system: str(record_id)}
 
@@ -222,7 +222,7 @@ def interpret(
         "v": SIGNAL_VERSION,
         "msg_id": message_id(stream.name, entry_id),
         "at": (now or datetime.now(UTC)).isoformat(),
-        "from": f"sender:{config.beamline}",
+        "from": f"sender:{stream.beamline}",
         "body": body,
     }
     return reading

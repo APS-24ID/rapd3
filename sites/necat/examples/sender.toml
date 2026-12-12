@@ -1,7 +1,7 @@
 # The sender's part of a site file, with placeholder values (ADR 0012).
 # NE-CAT's real file is in the private rapd3-necat-config repository.
 
-beamline = "beamline-a"
+beamline = "beamline-a"   # the default for streams that name no beamline
 
 [redis]
 url = "redis://beamline-redis.example.org:6379/0"
@@ -29,6 +29,11 @@ stat_files = false          # true: read a master file's modification time when 
 # a collection's status changes; its record in MongoDB has the same record_id.
 [[streams]]
 name = "beamline-a:collections"
+
+# A site with several beamlines follows each one's stream in the same sender.
+# [[streams]]
+# name = "beamline-b:collections"
+# beamline = "beamline-b"
 
 # Where each value is found in an entry. Leave out what the beamline does not give.
 # A value missing from an entry is taken from the same record's earlier entries:
