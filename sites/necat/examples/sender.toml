@@ -1,0 +1,66 @@
+# The sender's part of a site file, with placeholder values (ADR 0012).
+# NE-CAT's real file is in the private rapd3-necat-config repository.
+
+beamline = "beamline-a"
+
+[redis]
+url = "redis://beamline-redis.example.org:6379/0"
+# username = "rapd3_sender"
+# A file of mode 600 holding only the password.
+# password_file = "~/.config/rapd3/beamline-redis-password"
+
+[reader]
+group = "rapd3-sender"      # the sender's own consumer group
+# consumer = "my-host"      # default: this machine's name
+start = "new"               # where a new group starts: "new" entries only, or "all" the stream holds
+block_ms = 5000
+count = 100
+
+[log]
+directory = "~/rapd3-sender-log"   # one JSON line per entry, one file per UTC day
+
+[storage]
+name = "beamline-a-data"    # the named storage location workers read from
+root = "/data"              # master file paths are made relative to this
+stat_files = false          # true: read a master file's modification time when the entry lacks it
+
+# The streams to follow. A stream may fix the kind or state of every entry in it.
+# At NE-CAT the beamline controls add an entry to one stream per beamline each time
+# a collection's status changes; its record in MongoDB has the same record_id.
+[[streams]]
+name = "beamline-a:collections"
+
+# Where each value is found in an entry. Leave out what the beamline does not give.
+# A value missing from an entry is taken from the same record's earlier entries:
+# only the first (requested) carries the directory, sample name and frame count.
+# If entries hold a JSON document in one field, name it with payload = "<field>",
+# and dotted paths such as "collection.directory" then read into it.
+[fields]
+record_system = "controls"   # the name the record id is kept under in source_ids
+record_id = "record_id"
+state = "status"
+kind = "action"
+master_file = "master_file"  # not sent yet; the template below is used meanwhile
+# Unconfirmed: the detector's name for the master file. With stat_files = true,
+# a wrong guess shows as "master file ... not found" in `check`.
+master_file_template = "{directory}/{sample_name}_master.h5"
+expected_frames = "num_frames"
+frames_written = "frames_written"   # not sent yet
+modified = "modified"               # not sent yet
+session_id = "session_id"           # in the MongoDB record, not yet in the stream
+sample_id = "sample_id"             # in the MongoDB record, not yet in the stream
+reason = "exception"
+
+# The beamline's statuses, as rapd3's states. Unlisted ones (preparing, armed) give
+# no signal. A failure before running is logged as withdrawn, not aborted.
+[states]
+requested = "anticipated"
+running = "started"
+success = "complete"
+failed = "aborted"      # unconfirmed name
+error = "aborted"       # unconfirmed name
+aborted = "aborted"     # unconfirmed name
+
+# The beamline's actions, as rapd3's kinds.
+[kinds]
+run = "run"

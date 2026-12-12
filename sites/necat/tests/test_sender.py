@@ -1,0 +1,526 @@
+"""The read-only sender prototype, against a fake Redis with made-up entries (ADR 0012)."""
+
+import json
+import os
+import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import fakeredis
+import pytest
+
+from rapd3_necat import cli
+from rapd3_necat.sender import check, command, entrylog
+from rapd3_necat.sender.config import ConfigError, load, parse
+from rapd3_necat.sender.entrylog import EntryLog
+from rapd3_necat.sender.follow import Follower
+from rapd3_necat.sender.interpret import interpret, message_id
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "sender.toml"
+STREAM = "beamline-a:collections"
+
+
+# A beamline whose entries hold one JSON document in a payload field.
+JSON_FIELDS = {
+    "payload": "data",
+    "state": "event",
+    "kind": "collection.type",
+    "master_file": "collection.master_file",
+    "modified": "collection.modified",
+    "record_id": "record_id",
+    "run_number": "collection.run_number",
+    "puck": "collection.puck",
+    "sample_position": "collection.position",
+    "expected_frames": "collection.expected_frames",
+    "frames_written": "collection.frames_written",
+}
+JSON_STATES = {
+    "queued": "anticipated",
+    "collection_started": "started",
+    "collection_complete": "complete",
+    "collection_aborted": "aborted",
+}
+
+
+def example(tmp_path) -> dict:
+    """The example site file as a dict, logging under tmp_path."""
+    import tomllib
+
+    data = tomllib.loads(EXAMPLE.read_text())
+    data["log"]["directory"] = str(tmp_path / "log")
+    return data
+
+
+def site(tmp_path) -> dict:
+    """The example site file, set for entries with a JSON payload."""
+    data = example(tmp_path)
+    data["fields"] = dict(JSON_FIELDS)
+    data["states"] = dict(JSON_STATES)
+    return data
+
+
+def entry(event="collection_complete", record_id="rec-1", **collection) -> dict[str, str]:
+    payload = {
+        "type": "run",
+        "master_file": "/data/group/session_7/run_1_master.h5",
+        "modified": "2026-12-12T10:00:00+00:00",
+        "run_number": 1,
+        "puck": "P1",
+        "position": 3,
+        "frames_written": 3600,
+        **collection,
+    }
+    return {"event": event, "record_id": record_id, "data": json.dumps({"collection": payload})}
+
+
+@pytest.fixture
+def server():
+    return fakeredis.FakeServer()
+
+
+def client(server):
+    return fakeredis.FakeRedis(server=server, decode_responses=True)
+
+
+# The site file
+
+
+def test_example_site_file_loads():
+    config = load(EXAMPLE)
+    assert config.streams[0].name == STREAM
+    assert config.states["success"] == "complete"
+    assert config.master_file_template == "{directory}/{sample_name}_master.h5"
+    assert config.start == "new"
+
+
+def test_unknown_state_name_is_refused(tmp_path):
+    data = site(tmp_path)
+    data["states"]["queued"] = "waiting"
+    with pytest.raises(ConfigError, match="waiting"):
+        parse(data)
+
+
+def test_unknown_field_key_is_refused(tmp_path):
+    data = site(tmp_path)
+    data["fields"]["detector"] = "det"
+    with pytest.raises(ConfigError, match="detector"):
+        parse(data)
+
+
+def test_password_file_readable_by_others_is_refused(tmp_path):
+    secret = tmp_path / "password"
+    secret.write_text("s3cret\n")
+    data = site(tmp_path)
+    data["redis"]["password_file"] = str(secret)
+    os.chmod(secret, 0o644)
+    with pytest.raises(ConfigError, match="chmod 600"):
+        parse(data).password()
+    os.chmod(secret, 0o600)
+    assert parse(data).password() == "s3cret"
+
+
+# What an entry would give
+
+
+def test_complete_run_gives_a_signal(tmp_path):
+    config = parse(site(tmp_path))
+    at = datetime(2026, 12, 12, 10, 1, tzinfo=UTC)
+    reading = interpret(config, config.streams[0], "1-0", entry(), now=at)
+    assert reading.no_signal is None and reading.problems == []
+    assert reading.signal == {
+        "type": "signal.dataset",
+        "v": 1,
+        "msg_id": message_id(STREAM, "1-0"),
+        "at": at.isoformat(),
+        "from": "sender:beamline-a",
+        "body": {
+            "state": "complete",
+            "kind": "run",
+            "storage": "beamline-a-data",
+            "files": ["group/session_7/run_1_master.h5"],
+            "modified": "2026-12-12T10:00:00+00:00",
+            "sender_ref": "rec-1",
+            "beamline": "beamline-a",
+            "source_ids": {"controls": "rec-1"},
+            "run_number": 1,
+            "puck": "P1",
+            "sample_position": 3,
+            "frames_written": 3600,
+        },
+    }
+
+
+def test_same_entry_gives_same_message_id():
+    assert message_id(STREAM, "1-0") == message_id(STREAM, "1-0")
+    assert message_id(STREAM, "1-0") != message_id(STREAM, "1-1")
+
+
+def test_unmapped_state_gives_no_signal(tmp_path):
+    config = parse(site(tmp_path))
+    reading = interpret(config, config.streams[0], "1-0", entry(event="shutter_open"))
+    assert reading.signal is None
+    assert reading.no_signal == "state 'shutter_open' not mapped"
+
+
+def test_unreadable_payload_gives_no_signal(tmp_path):
+    config = parse(site(tmp_path))
+    fields = {"event": "collection_complete", "data": "{not json"}
+    reading = interpret(config, config.streams[0], "1-0", fields)
+    assert reading.no_signal.startswith("payload not readable")
+
+
+def test_missing_values_are_listed_as_problems(tmp_path):
+    config = parse(site(tmp_path))
+    fields = entry(master_file="/elsewhere/x_master.h5", modified=None, frames_written=None)
+    reading = interpret(config, config.streams[0], "1-0", fields)
+    assert reading.signal is not None
+    assert reading.problems == [
+        "master file /elsewhere/x_master.h5 is not under the storage root /data",
+        "no modification time",
+        "no frames written",
+    ]
+
+
+def test_modified_time_read_from_disk_when_allowed(tmp_path):
+    master = tmp_path / "data" / "run_1_master.h5"
+    master.parent.mkdir()
+    master.write_bytes(b"")
+    data = site(tmp_path)
+    data["storage"].update(root=str(tmp_path / "data"), stat_files=True)
+    config = parse(data)
+    fields = entry(master_file=str(master), modified=None)
+    reading = interpret(config, config.streams[0], "1-0", fields)
+    assert reading.problems == []
+    assert reading.signal["body"]["files"] == ["run_1_master.h5"]
+    assert reading.signal["body"]["modified"].startswith(str(datetime.now(UTC).year))
+
+
+def test_stream_can_fix_kind_and_state(tmp_path):
+    data = site(tmp_path)
+    data["streams"] = [{"name": "runs", "kind": "run", "state": "complete"}]
+    config = parse(data)
+    reading = interpret(config, config.streams[0], "1-0", entry(event="anything", type=None))
+    assert reading.signal["body"]["state"] == "complete"
+    assert reading.signal["body"]["kind"] == "run"
+
+
+def test_anticipated_needs_no_file_time(tmp_path):
+    config = parse(site(tmp_path))
+    fields = entry(event="queued", modified=None, frames_written=None, expected_frames=1800)
+    reading = interpret(config, config.streams[0], "1-0", fields)
+    assert reading.problems == []
+    assert reading.signal["body"]["state"] == "anticipated"
+    assert reading.signal["body"]["expected_frames"] == 1800
+
+
+# Following the streams
+
+
+def logged(tmp_path) -> list[dict]:
+    files = sorted((tmp_path / "log").glob("*.jsonl"))
+    return [json.loads(line) for f in files for line in f.read_text().splitlines()]
+
+
+def follower(server, tmp_path, start="new"):
+    data = site(tmp_path)
+    data["reader"].update(start=start, block_ms=10, consumer="test")
+    config = parse(data)
+    return Follower(client(server), config, EntryLog(config.log_directory)), config
+
+
+def test_does_not_create_a_missing_stream(server, tmp_path):
+    f, _ = follower(server, tmp_path)
+    f.step()
+    assert not client(server).exists(STREAM)
+    client(server).xadd(STREAM, entry())  # the beamline starts writing
+    f.step()
+    assert STREAM in f.ready
+
+
+def test_stream_that_appears_later_is_read_from_its_first_entry(server, tmp_path):
+    f, _ = follower(server, tmp_path, start="new")
+    f.step()
+    client(server).xadd(STREAM, entry(record_id="first"))
+    f.step()
+    f.step()
+    assert [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)] == ["first"]
+
+
+def test_new_group_starts_at_new_entries(server, tmp_path):
+    r = client(server)
+    r.xadd(STREAM, entry(record_id="old"))
+    f, _ = follower(server, tmp_path, start="new")
+    f.step()
+    r.xadd(STREAM, entry(record_id="new"))
+    f.step()
+    assert [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)] == ["new"]
+
+
+def test_group_can_start_at_the_oldest_entry(server, tmp_path):
+    r = client(server)
+    r.xadd(STREAM, entry(record_id="old"))
+    f, _ = follower(server, tmp_path, start="all")
+    f.step()
+    assert [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)] == ["old"]
+
+
+def test_entries_are_logged_raw_and_acknowledged(server, tmp_path):
+    r = client(server)
+    f, config = follower(server, tmp_path)
+    f.step()
+    fields = entry()
+    entry_id = r.xadd(STREAM, fields)
+    f.step()
+    f.log.close()
+    [record] = logged(tmp_path)
+    assert record["stream"] == STREAM and record["id"] == entry_id
+    assert record["fields"] == fields
+    assert record["signal"]["body"]["state"] == "complete"
+    assert r.xpending(STREAM, config.group)["pending"] == 0
+
+
+def test_other_groups_are_left_alone(server, tmp_path):
+    r = client(server)
+    r.xadd(STREAM, entry(record_id="first"))
+    r.xgroup_create(STREAM, "rapd2-monitor", id="0")
+    before = r.xinfo_groups(STREAM)[0]
+    f, _ = follower(server, tmp_path, start="all")
+    f.step()
+    r.xadd(STREAM, entry(record_id="second"))
+    f.step()
+    after = next(g for g in r.xinfo_groups(STREAM) if g["name"] == "rapd2-monitor")
+    assert after["last-delivered-id"] == before["last-delivered-id"]
+    assert after["pending"] == before["pending"] == 0
+    assert len(logged(tmp_path)) == 2
+
+
+def test_pending_entries_are_read_again_after_a_crash(server, tmp_path):
+    r = client(server)
+    f, config = follower(server, tmp_path)
+    r.xadd(STREAM, entry())
+    f.ensure_groups()
+    r.xadd(STREAM, entry(record_id="lost"))
+    # A sender that read the entry and died before logging it.
+    r.xreadgroup(config.group, config.consumer, {STREAM: ">"})
+    assert r.xpending(STREAM, config.group)["pending"] == 1
+    again, _ = follower(server, tmp_path)
+    again.ensure_groups()
+    again.drain_pending()
+    assert [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)] == ["lost"]
+    assert r.xpending(STREAM, config.group)["pending"] == 0
+
+
+def test_trimmed_pending_entry_is_logged_as_such(server, tmp_path):
+    r = client(server)
+    r.xadd(STREAM, entry())
+    f, config = follower(server, tmp_path, start="all")
+    f.ensure_groups()
+    r.xreadgroup(config.group, config.consumer, {STREAM: ">"})
+    r.xtrim(STREAM, maxlen=0)
+    f.drain_pending()
+    [record] = logged(tmp_path)
+    assert record["fields"] is None
+    assert record["no_signal"] == "entry trimmed from the stream before it was logged"
+
+
+def test_run_stops_when_told(server, tmp_path):
+    r = client(server)
+    r.xadd(STREAM, entry())
+    f, _ = follower(server, tmp_path, start="all")
+    stop = threading.Event()
+    thread = threading.Thread(target=f.run, args=(stop,))
+    thread.start()
+    for _ in range(200):
+        if f.entries_logged:
+            break
+        stop.wait(0.01)
+    stop.set()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert f.entries_logged == 1
+
+
+# Checking the log against the stream
+
+
+def test_check_finds_nothing_missing_then_a_missing_entry(server, tmp_path):
+    r = client(server)
+    f, config = follower(server, tmp_path)
+    before_group = r.xadd(STREAM, entry(record_id="a"))
+    f.ensure_groups()
+    r.xadd(STREAM, entry(record_id="b"))
+    r.xadd(STREAM, entry(event="queued", record_id="c"))
+    r.xadd(STREAM, entry(event="shutter_open", record_id="d"))
+    f.step()
+    f.log.close()
+    since = datetime.now(UTC) - timedelta(hours=1)
+    until = datetime.now(UTC) + timedelta(minutes=1)
+
+    result = check.check(r, config, since, until)
+    [s] = result.streams
+    assert (s.in_stream, s.logged, s.missing) == (4, 3, [before_group])
+    assert result.signals == {("run", "complete"): 1, ("run", "anticipated"): 1}
+    assert result.no_signal == {"state 'shutter_open' not mapped": 1}
+    assert {g["name"] for g in s.groups} == {config.group}
+    assert "1 missing" in check.table(result, config.group)
+
+
+def test_check_reports_logged_entries_trimmed_since(server, tmp_path):
+    r = client(server)
+    f, config = follower(server, tmp_path)
+    r.xadd(STREAM, entry(record_id="a"))
+    f.ensure_groups()
+    r.xadd(STREAM, entry(record_id="b"))
+    f.step()
+    f.log.close()
+    r.xtrim(STREAM, maxlen=0)
+    result = check.check(
+        r, config, datetime.now(UTC) - timedelta(hours=1), datetime.now(UTC) + timedelta(minutes=1)
+    )
+    [s] = result.streams
+    assert s.missing == [] and len(s.gone) == 1
+
+
+def test_stream_ids_cross_batches(server, monkeypatch):
+    r = client(server)
+    monkeypatch.setattr(check, "BATCH", 3)
+    ids = [r.xadd("s", {"n": str(i)}) for i in range(7)]
+    since = datetime.now(UTC) - timedelta(hours=1)
+    until = datetime.now(UTC) + timedelta(minutes=1)
+    assert check.stream_ids(r, "s", since, until) == ids
+
+
+def test_log_read_takes_the_day_either_side(tmp_path):
+    day = datetime(2026, 12, 12, 23, 59, tzinfo=UTC)
+    with EntryLog(tmp_path) as log:
+        log.write({"n": 1}, now=day)
+        log.write({"n": 2}, now=day + timedelta(minutes=2))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["2026-12-12.jsonl", "2026-12-13.jsonl"]
+    records = list(entrylog.read(tmp_path, day, day))
+    assert [r["n"] for r in records] == [1, 2]
+
+
+# The command
+
+
+def test_check_command_exits_1_when_entries_are_missing(server, tmp_path, monkeypatch, capsys):
+    r = client(server)
+    r.xadd(STREAM, entry())
+    path = tmp_path / "site.toml"
+    path.write_text(EXAMPLE.read_text().replace("~/rapd3-sender-log", str(tmp_path / "log")))
+    monkeypatch.setattr(command, "connect", lambda _config: r)
+    code = cli.main(
+        ["sender", "check", "--site", str(path), "--since", "2000-01-01", "--until", "2099-01-01"]
+    )
+    assert code == 1
+    assert "1 in stream, 0 logged, 1 missing" in capsys.readouterr().out
+
+
+def test_bad_site_file_exits_2(tmp_path, capsys):
+    path = tmp_path / "site.toml"
+    path.write_text('beamline = "x"\n')
+    assert cli.main(["sender", "follow", "--site", str(path)]) == 2
+    assert "missing setting" in capsys.readouterr().err
+
+
+# Entries in the shape NE-CAT's beamline controls write: flat fields, and only the
+# first entry for a collection carries where it is written (all values made up).
+
+
+def flat(status, record_id="0123abcd", **extra) -> dict[str, str]:
+    return {"record_id": record_id, "action": "run", "status": status, **extra}
+
+
+REQUESTED = flat("requested", sample_name="xtal_7", directory="/data/project_x", num_frames="900")
+
+
+def test_a_collection_put_together_from_its_entries(server, tmp_path):
+    r = client(server)
+    data = example(tmp_path)
+    data["reader"].update(block_ms=10, consumer="test")
+    config = parse(data)
+    f = Follower(client(server), config, EntryLog(config.log_directory))
+    f.step()  # waiting for the stream
+    r.xadd(STREAM, REQUESTED)
+    f.step()
+    for status, extra in [
+        ("preparing", {}),
+        ("armed", {"series_unique_id": "SERIES1", "arm_index": "0"}),
+        ("running", {"task_id": "42"}),
+        ("success", {}),
+    ]:
+        r.xadd(STREAM, flat(status, **extra))
+    f.step()
+    f.log.close()
+    records = logged(tmp_path)
+    states = [x["signal"]["body"]["state"] if "signal" in x else x["no_signal"] for x in records]
+    assert states == [
+        "anticipated",
+        "state 'preparing' not mapped",
+        "state 'armed' not mapped",
+        "started",
+        "complete",
+    ]
+    done = records[-1]
+    body = done["signal"]["body"]
+    assert body["files"] == ["project_x/xtal_7_master.h5"]
+    assert body["expected_frames"] == 900
+    assert body["kind"] == "run"
+    assert body["source_ids"] == {"controls": "0123abcd"}
+    assert done["carried"] == ["expected_frames"]
+    assert done["problems"] == ["no modification time", "no frames written"]
+    assert len(f.memory) == 0  # forgotten once complete
+
+
+def test_failure_before_running_is_withdrawn(tmp_path):
+    config = parse(example(tmp_path))
+    stream = config.streams[0]
+    earlier = {"directory": "/data/d", "sample_name": "s"}
+    before = interpret(config, stream, "2-0", flat("failed"), earlier=earlier, started=False)
+    during = interpret(config, stream, "2-0", flat("failed"), earlier=earlier, started=True)
+    unknown = interpret(config, stream, "2-0", flat("failed"), earlier=earlier, started=None)
+    assert before.signal["body"]["state"] == "withdrawn"
+    assert during.signal["body"]["state"] == "aborted"
+    assert unknown.signal["body"]["state"] == "aborted"
+
+
+def test_success_with_nothing_earlier_names_what_is_missing(tmp_path):
+    config = parse(example(tmp_path))
+    reading = interpret(config, config.streams[0], "3-0", flat("success"))
+    assert reading.signal["body"]["state"] == "complete"
+    assert reading.problems[0] == "no directory for the master file name"
+
+
+def test_master_file_not_on_disk_is_reported(tmp_path):
+    data = example(tmp_path)
+    data["storage"].update(root=str(tmp_path), stat_files=True)
+    config = parse(data)
+    earlier = {"directory": str(tmp_path), "sample_name": "absent"}
+    reading = interpret(config, config.streams[0], "4-0", flat("success"), earlier=earlier)
+    assert f"master file {tmp_path}/absent_master.h5 not found" in reading.problems
+
+
+def test_restart_mid_collection_remembers_from_the_log(server, tmp_path):
+    r = client(server)
+    data = example(tmp_path)
+    data["reader"].update(block_ms=10, consumer="test")
+    config = parse(data)
+    first = Follower(client(server), config, EntryLog(config.log_directory))
+    first.step()  # waiting for the stream
+    r.xadd(STREAM, REQUESTED)
+    first.step()
+    r.xadd(STREAM, flat("running"))
+    first.step()
+    first.log.close()
+
+    # A new sender process: nothing in memory until it reads its log.
+    again = Follower(client(server), config, EntryLog(config.log_directory))
+    now = datetime.now(UTC)
+    again.recall(entrylog.read(config.log_directory, now - timedelta(days=2), now))
+    assert "0123abcd" in again.memory
+    r.xadd(STREAM, flat("success"))
+    again.step()
+    again.log.close()
+    body = logged(tmp_path)[-1]["signal"]["body"]
+    assert body["state"] == "complete"
+    assert body["files"] == ["project_x/xtal_7_master.h5"]

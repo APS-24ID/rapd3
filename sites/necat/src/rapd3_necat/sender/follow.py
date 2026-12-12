@@ -1,0 +1,219 @@
+"""Follow the beamline's streams under the sender's own consumer group.
+
+The prototype only reads and logs. On the beamline's Redis it does three things
+that change state, all inside its own consumer group, so other readers such as
+RAPD 2's monitors keep their positions and pending lists:
+
+- `XGROUP CREATE` once per stream, never with `MKSTREAM`: a stream that does not
+  exist yet is waited for, not made.
+- `XREADGROUP`, which moves the group's position and records the entry as pending.
+- `XACK`, once the entry's line is safely in the log.
+
+After a restart it first reads its own pending entries, so an entry read but not
+logged is read again rather than lost.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from typing import Any
+
+import redis
+
+from rapd3_necat.sender.config import SenderConfig, StreamConfig
+from rapd3_necat.sender.entrylog import EntryLog
+from rapd3_necat.sender.interpret import entry_values, interpret, record_id_of
+from rapd3_necat.sender.records import RecordMemory
+
+log = logging.getLogger(__name__)
+
+MAX_BACKOFF_S = 60.0
+
+
+def connect(config: SenderConfig) -> redis.Redis:
+    return redis.Redis.from_url(
+        config.redis_url,
+        username=config.redis_username,
+        password=config.password(),
+        decode_responses=True,
+        # Longer than a blocking read, so a quiet stream is not taken for a lost link.
+        socket_timeout=config.block_ms / 1000 + 10,
+        socket_connect_timeout=10,
+    )
+
+
+class Follower:
+    def __init__(
+        self,
+        client: redis.Redis,
+        config: SenderConfig,
+        entry_log: EntryLog,
+        memory: RecordMemory | None = None,
+    ):
+        self.client = client
+        self.config = config
+        self.log = entry_log
+        self.memory = memory if memory is not None else RecordMemory()
+        self.streams = {s.name: s for s in config.streams}
+        self.ready: set[str] = set()  # streams whose group exists
+        self._waiting_logged: set[str] = set()
+        self.entries_logged = 0
+
+    # Groups
+
+    def ensure_groups(self) -> None:
+        """Create the sender's group on each stream that exists and lacks it.
+
+        A stream that did not exist when the sender first looked holds only entries
+        written since, so its group starts at the stream's first entry.
+        """
+        for name in self.streams:
+            if name in self.ready:
+                continue
+            appeared = name in self._waiting_logged
+            start = "0" if self.config.start == "all" or appeared else "$"
+            try:
+                self.client.xgroup_create(name, self.config.group, id=start)
+                log.info("created group %s on %s at %s", self.config.group, name, start)
+            except redis.ResponseError as e:
+                message = str(e)
+                if message.startswith("BUSYGROUP"):
+                    log.info("group %s already on %s", self.config.group, name)
+                elif "requires the key to exist" in message:
+                    if name not in self._waiting_logged:
+                        log.warning("stream %s does not exist yet; waiting for it", name)
+                        self._waiting_logged.add(name)
+                    continue
+                else:
+                    raise
+            self.ready.add(name)
+            self._waiting_logged.discard(name)
+
+    # Reading
+
+    def _read(self, position: str, block: int | None) -> list[tuple[str, list]]:
+        if not self.ready:
+            return []
+        try:
+            return (
+                self.client.xreadgroup(
+                    self.config.group,
+                    self.config.consumer,
+                    {name: position for name in sorted(self.ready)},
+                    count=self.config.count,
+                    block=block,
+                )
+                or []
+            )
+        except redis.ResponseError as e:
+            if str(e).startswith("NOGROUP"):
+                # The group or the stream was deleted; make it again on the next pass.
+                log.warning("group missing (%s); creating it again", e)
+                self.ready.clear()
+                return []
+            raise
+
+    def handle(self, stream: str, entries: list[tuple[str, dict[str, str] | None]]) -> None:
+        """Log each entry, make the log durable, then acknowledge them."""
+        config = self.streams[stream]
+        ids = []
+        for entry_id, fields in entries:
+            self.log.write(self.record(config, entry_id, fields))
+            ids.append(entry_id)
+        self.log.sync()
+        self.client.xack(stream, self.config.group, *ids)
+        self.entries_logged += len(ids)
+
+    def record(
+        self, stream: StreamConfig, entry_id: str, fields: dict[str, str] | None
+    ) -> dict[str, Any]:
+        record: dict[str, Any] = {"stream": stream.name, "id": entry_id}
+        if not fields:
+            # A pending entry whose data the stream has since trimmed away.
+            record["fields"] = None
+            record["no_signal"] = "entry trimmed from the stream before it was logged"
+            log.warning("%s %s was trimmed before it was logged", stream.name, entry_id)
+            return record
+        record["fields"] = fields
+        record_id = record_id_of(self.config, fields)
+        earlier, started = self.memory.earlier(record_id) if record_id else ({}, None)
+        reading = interpret(
+            self.config, stream, entry_id, fields, datetime.now(UTC), earlier, started
+        )
+        if record_id:
+            self.memory.remember(record_id, reading.values, reading.state)
+        if reading.carried:
+            record["carried"] = reading.carried
+        if reading.signal is not None:
+            record["signal"] = reading.signal
+        if reading.no_signal is not None:
+            record["no_signal"] = reading.no_signal
+        if reading.problems:
+            record["problems"] = reading.problems
+        return record
+
+    def recall(self, records: Iterable[dict[str, Any]]) -> None:
+        """Rebuild the record memory from earlier log lines, oldest first.
+
+        Without it, a restart in the middle of a collection would give a `success`
+        with no directory or sample name.
+        """
+        for record in records:
+            fields = record.get("fields")
+            if record.get("stream") not in self.streams or not fields:
+                continue
+            record_id = record_id_of(self.config, fields)
+            if not record_id:
+                continue
+            signal = record.get("signal")
+            state = signal["body"]["state"] if signal else None
+            try:
+                values = entry_values(fields, self.config.payload)
+            except ValueError:
+                continue
+            self.memory.remember(record_id, values, state)
+
+    def drain_pending(self) -> None:
+        """Read this consumer's entries that were delivered but never acknowledged."""
+        while True:
+            batches = self._read("0", block=None)
+            pending = [(stream, entries) for stream, entries in batches if entries]
+            if not pending:
+                return
+            for stream, entries in pending:
+                log.info("re-reading %d pending entries from %s", len(entries), stream)
+                self.handle(stream, entries)
+
+    def step(self) -> None:
+        """One blocking read of new entries."""
+        self.ensure_groups()
+        if not self.ready:
+            return
+        for stream, entries in self._read(">", block=self.config.block_ms):
+            if entries:
+                self.handle(stream, entries)
+
+    def run(self, stop: threading.Event) -> None:
+        """Follow the streams until `stop` is set, riding out lost connections."""
+        backoff = 1.0
+        drained = False
+        while not stop.is_set():
+            try:
+                self.ensure_groups()
+                if not drained:
+                    self.drain_pending()
+                    drained = True
+                if not self.ready:
+                    stop.wait(self.config.block_ms / 1000)
+                    continue
+                self.step()
+                backoff = 1.0
+            except (redis.ConnectionError, redis.TimeoutError) as e:
+                log.warning("lost the beamline's Redis (%s); retrying in %.0f s", e, backoff)
+                stop.wait(backoff)
+                backoff = min(backoff * 2, MAX_BACKOFF_S)
+                drained = False
+                self.ready.clear()

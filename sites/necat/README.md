@@ -2,4 +2,21 @@
 
 NE-CAT's site package: the sender, the Authenticator adapter, the copier and a reference consumer.
 
-Part of [rapd3](https://github.com/APS-24ID/rapd3). Not yet usable: the code is being written.
+Part of [rapd3](https://github.com/APS-24ID/rapd3). Most of it is not written yet.
+
+## `rapd3-necat sender`: the read-only prototype
+
+This is item M0(c) of the [phase 1 plan](../../docs/research/rapd3-phase1-plan.md). It follows the beamline's Redis streams under its own consumer group. For each entry it logs what arrived and the `signal.dataset` it would send ([signalling design](../../docs/research/rapd3-redis-signalling.md), sections 1 and 3). It sends nothing.
+
+```bash
+rapd3-necat sender follow --site sender.toml
+rapd3-necat sender check --site sender.toml --since 2026-12-12T00:00
+```
+
+- **Site file.** [`examples/sender.toml`](examples/sender.toml) shows every setting, with placeholders. NE-CAT's real file stays out of this repository (ADR 0012). The beamline's event format is still being built, so its field and state names are set in the file, not in the code. When the format changes, only the file changes.
+- **One collection, several entries.** At NE-CAT the controls add an entry each time a collection's status changes, and only the first (`requested`) says where it is written. The sender joins a collection's entries by record id and builds the `success` signal from all of them. The master file's path can be made from other values with a template. A failure before `running` is logged as `withdrawn`, not `aborted`. At start-up the sender reads the last two days of its log, so a restart mid-collection loses nothing.
+- **What it changes on the beamline's Redis.** It touches only its own consumer group. It creates that group once per stream, reads with `XREADGROUP` and acknowledges with `XACK`. It never makes a stream: it waits for a missing one. Other groups, such as RAPD 2's, keep their positions and pending entries.
+- **Nothing lost.** A line is written to the log and synced before its entry is acknowledged. After a restart the sender first re-reads its own unacknowledged entries. A stream that appears while the sender runs is read from its first entry. A new group otherwise starts at new entries, or at everything the stream holds with `start = "all"`.
+- **The log.** One JSON line per entry, one file per UTC day. Each line holds the raw fields and either the signal it would send or why it would send none (an unmapped state, a payload it cannot read). It also lists anything missing from that signal, such as no modification time.
+- **`check`.** Reads the streams with `XRANGE` and `XINFO` only, so it changes nothing. For a time window it lists entries the stream holds that are not in the log, and shows every consumer group on each stream with its pending count and lag. It counts the signals by kind and state, which shows whether the stream says what is coming next (`anticipated`). It exits 1 if anything is missing.
+- **Credentials.** `password_file` names a file of mode 600 in `~/.config/rapd3/`. The sender refuses a file others can read.

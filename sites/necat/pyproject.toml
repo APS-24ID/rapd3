@@ -12,6 +12,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "rapd3",
+    "redis>=5",
 ]
 classifiers = [
     "Development Status :: 1 - Planning",
@@ -19,6 +20,9 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Chemistry",
 ]
+
+[project.scripts]
+rapd3-necat = "rapd3_necat.cli:main"
 
 [project.urls]
 Repository = "https://github.com/APS-24ID/rapd3"
