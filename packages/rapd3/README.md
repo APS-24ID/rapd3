@@ -68,10 +68,36 @@ rapd3 describe mxi-reduce # what one declares: question, programs, settings
 The job file stands in for the hub's job record until M1 defines it: a `job_id`, a
 `requester` by id, `settings`, and a `dataset` with its master file and image range.
 
-## The hub: `rapd3.hub` (started)
+## rapd3 on one machine: `rapd3 start` and `rapd3 process`
 
-The hub's record, as a Python layer; its HTTP interface, its message layer and
-the worker come next.
+```bash
+rapd3 start --gpu                                   # the hub and a worker; Ctrl-C stops them
+rapd3 process /data/sample_1_master.h5              # queue mxi-reduce and follow it
+rapd3 process /data/sample_2_master.h5 --set d_min=1.8 --no-follow
+rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this machine
+rapd3 verify result.json --storage results=~/.local/share/rapd3/results \
+    --ledger ~/.local/share/rapd3
+```
+
+`rapd3 process` prints each step as the hub records it:
+
+```
+17:16:29  queued
+17:16:29  started on local (attempt 1)
+17:17:04  index done: 98% indexed
+17:17:23  integrate done: 98% indexed
+17:17:27  scale done: I 2 3, 77.88 77.88 77.88, 1.26 Å, 100.0% complete, CC½ 1.000
+17:17:29  succeeded: I 2 3, 77.88 77.88 77.88, 1.26 Å, 100.0% complete, CC½ 1.000
+          result 6b1f2788984a69bf62d8196b
+```
+
+Everything is kept in one folder (`--data`, default `~/.local/share/rapd3`, or
+`$RAPD3_DATA`): the hub's store, the message layer and the results location. Only
+one hub runs on a folder. Until the hub has its HTTP interface, `rapd3 process`
+and `rapd3 worker start` open the store themselves, so they work only on the
+hub's machine.
+
+## The hub: `rapd3.hub`
 
 - **The store** is SQLite by default, on the hub's own disk, written against
   SQLAlchemy 2 so PostgreSQL stays possible. `open_store(path)` brings its schema up
@@ -83,17 +109,37 @@ the worker come next.
 - **Jobs** are always in one condition: queued, running, succeeded, negative,
   failed, lost or cancelled. Settings are checked against the pipeline's before a
   job is queued. A job may wait for another, and is cancelled if that one ends
-  without an answer. A lost job is queued again as a new attempt, or ended.
+  without an answer. A lost job is queued again once as a new attempt, then ended.
 - **Reports** are taken only from the worker holding that attempt of the job; a
-  repeated final report changes nothing.
+  repeated final report changes nothing, and a late one from a worker that lost
+  the job is answered with a cancel.
 - **A result** is checked as `rapd3 verify` checks it, against every file it
   names, before it is recorded. One that fails the check is not recorded, and its
-  job ends failed at step `result`. An accepted result goes into the ledger, now a
-  table in the store.
+  job ends failed at step `result`. An accepted result goes into the ledger, a
+  table in the store, which `rapd3 verify --ledger` reads.
 - **Every change writes its event** in the same transaction, to the ordered event
-  log that live feeds read by `seq`.
+  log, and then onto the `events` stream.
+- **Giving out jobs** (`rapd3.hub.dispatch`): each job that can start goes to the
+  idle worker with the best rank, then the one idle longest, among those that take
+  its pipeline, read its dataset's storage location and accept its priority.
+  Heartbeats show which workers are alive; a job past its time limit is stopped
+  and fails with "time limit"; a cancel not answered in 30 s ends the job anyway.
 
 Record ids are MongoDB object ids (`rapd3.ids`), made without a MongoDB client.
+
+## The message layer: `rapd3.bus`
+
+Streams with consumer groups and keys that expire, as Redis has them, with
+rapd3's envelope on every entry (`rapd3-redis-signalling.md`). `LocalBus` keeps
+them in one SQLite file for a single machine; the Redis back end comes in M3.
+
+## The worker: `rapd3.worker`
+
+It says what it takes and reads, waits on its own stream, and runs each job as a
+`rapd3 run` child process in its own process group, so a crash cannot take the
+worker with it and a cancel stops every program the job started. It sends each
+step, renews its heartbeat, and acknowledges a job only once the hub has recorded
+its result. Offers left from before a restart are given back, not run.
 
 ## The contract: `rapd3.contract`
 

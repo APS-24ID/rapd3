@@ -1,0 +1,277 @@
+"""A worker: one job at a time, given to it by the hub (signalling note, sections 6 to 9).
+
+It says what it takes and reads with `worker.ready`, waits on its own
+`jobs:<worker>` stream, and runs each job as a child process (`rapd3 run`) in
+its own process group, so a pipeline that crashes cannot take the worker with
+it and a cancel stops every program the job started. While a job runs it sends
+each step from the job's `progress.jsonl`, renews `hb:<worker>` with the job it
+holds, and listens on `control:<worker>` for a cancel.
+
+At the end it sends `job.finished` and waits for the hub's `job.recorded`,
+sending again every 30 s, before acknowledging the offer: a job counts as done
+only once the hub holds its result (ADR 0014).
+
+The job's folder is `<results>/<dataset id>/<job id>.<attempt>`, in the storage
+location `results`, which the hub reads. Uploading small files over HTTP, for a
+worker on another machine, comes with the hub's HTTP interface.
+"""
+
+import json
+import logging
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from rapd3.bus import Bus, Message
+from rapd3.runner.pipeline import installed
+
+log = logging.getLogger(__name__)
+
+RESULTS = "results"
+
+
+class Worker:
+    def __init__(
+        self,
+        name: str,
+        bus: Bus,
+        *,
+        results_root: Path,
+        takes: list[str] | None = None,
+        storage: dict[str, str] | None = None,
+        threads: int = 0,
+        gpu: bool = False,
+        rank: int = 5,
+        min_priority: int | None = None,
+        heartbeat_s: float = 5.0,
+        expiry_s: float = 15.0,
+        resend_s: float = 30.0,
+        stop_grace_s: float = 10.0,
+        command: list[str] | None = None,
+        available: Callable[[], list[str]] = installed,
+    ):
+        self.name, self.bus = name, bus
+        self.results_root = Path(results_root).resolve()
+        self.takes = takes
+        self.storage = storage if storage is not None else {"local": "/"}
+        self.threads, self.gpu, self.rank, self.min_priority = threads, gpu, rank, min_priority
+        self.heartbeat_s, self.expiry_s = heartbeat_s, expiry_s
+        self.resend_s, self.stop_grace_s = resend_s, stop_grace_s
+        self.command = command or [sys.executable, "-m", "rapd3"]
+        self.available = available
+        self.holding: str | None = None
+        self.jobs, self.control = f"jobs:{name}", f"control:{name}"
+
+    # What it says about itself
+
+    def pipelines(self) -> list[str]:
+        here = self.available()
+        if self.takes is None:
+            return here
+        missing = [p for p in self.takes if p not in here]
+        if missing:
+            log.warning("told to take %s, which are not installed", ", ".join(missing))
+        return [p for p in self.takes if p in here]
+
+    def ready_body(self, abandoned: list[dict] | None = None) -> dict:
+        return {
+            "takes": self.pipelines(),
+            "has": {"cores": os.cpu_count(), "gpu": self.gpu},
+            "storage": self.storage,
+            "rank": self.rank,
+            "min_priority": self.min_priority,
+            "abandoned": abandoned or [],
+        }
+
+    def _send(self, type_: str, body: dict) -> None:
+        self.bus.add(f"worker-events:{self.name}", type_, body, sender=f"worker:{self.name}")
+
+    # The loop
+
+    def serve(self, stop: threading.Event) -> None:
+        beating = threading.Thread(target=self._beat, args=(stop,), daemon=True)
+        self._beat_once()
+        beating.start()
+        self._send("worker.ready", self.ready_body(self._abandon()))
+        log.info("worker %s ready for %s", self.name, ", ".join(self.pipelines()) or "nothing")
+        while not stop.is_set():
+            for message in self.bus.read(
+                self.name, self.name, [self.jobs, self.control], block_s=0.5, count=1
+            ):
+                if message.stream == self.jobs:
+                    self.run_offer(message, stop)
+                    self._send("worker.ready", self.ready_body())
+                else:  # a cancel or confirmation for a job no longer here
+                    self.bus.ack(self.name, self.control, message.entry_id)
+        self._send("worker.stopping", {"giving_up": False})
+        self.bus.delete_key(f"hb:{self.name}")
+
+    def _abandon(self) -> list[dict]:
+        """Offers left from before a restart are not run: the hub is told they are lost."""
+        gone = []
+        for message in self.bus.pending(self.name, self.jobs):
+            gone.append({"job_id": message.body["job_id"], "attempt": message.body["attempt"]})
+            self.bus.ack(self.name, self.jobs, message.entry_id)
+        return gone
+
+    def _beat_once(self) -> None:
+        self.bus.set_key(f"hb:{self.name}", self.holding or "idle", self.expiry_s)
+
+    def _beat(self, stop: threading.Event) -> None:
+        while not stop.wait(self.heartbeat_s):
+            try:
+                self._beat_once()
+            except Exception:
+                log.exception("heartbeat failed")
+
+    # One job
+
+    def run_offer(self, message: Message, stop: threading.Event) -> None:
+        offer = message.body
+        job_id, attempt = offer["job_id"], offer["attempt"]
+        ids = {"job_id": job_id, "attempt": attempt}
+        dataset = (offer.get("inputs") or {}).get("dataset")
+        if offer["pipeline"] not in self.pipelines() or (
+            dataset and dataset["storage"] not in self.storage
+        ):
+            self._send("job.refused", ids | {"reason": "cannot run it here"})
+            self.bus.ack(self.name, self.jobs, message.entry_id)
+            return
+        self.holding = f"{job_id}:{attempt}"
+        self._beat_once()
+        self._send("job.claimed", ids)
+        folder = self.results_root / (dataset["dataset_id"] if dataset else "none")
+        workdir = folder / f"{job_id}.{attempt}"
+        finished = self._run(offer, workdir, ids, stop)
+        self._report(finished, ids, stop)
+        self.bus.ack(self.name, self.jobs, message.entry_id)
+        self.holding = None
+        self._beat_once()
+
+    def _run(self, offer: dict, workdir: Path, ids: dict, stop: threading.Event) -> dict:
+        dataset = (offer.get("inputs") or {}).get("dataset")
+        job = {
+            "job_id": ids["job_id"],
+            "requester": offer["requester"],
+            "settings": offer.get("settings") or {},
+        }
+        if dataset:
+            master = Path(self.storage[dataset["storage"]]) / dataset["key"]
+            job["dataset"] = {
+                "dataset_id": dataset["dataset_id"],
+                "master": str(master),
+                "first": dataset.get("first"),
+                "last": dataset.get("last"),
+            }
+        workdir.parent.mkdir(parents=True, exist_ok=True)
+        job_file = workdir.parent / f"{workdir.name}.job.json"
+        job_file.write_text(json.dumps(job, indent=2) + "\n")
+        command = [
+            *self.command,
+            "run",
+            offer["pipeline"],
+            "--job",
+            str(job_file),
+            "--workdir",
+            str(workdir),
+            "--storage",
+            f"{RESULTS}={self.results_root}",
+            "--worker",
+            self.name,
+            "-j",
+            str(self.threads),
+        ]
+        if self.gpu:
+            command.append("--gpu")
+        with open(workdir.parent / f"{workdir.name}.out", "w") as out:
+            child = subprocess.Popen(
+                command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+            )
+        sent, cancelled = 0, None
+        while child.poll() is None:
+            sent = self._progress(workdir, ids, sent)
+            for message in self.bus.read(self.name, self.name, [self.control], block_s=0.2):
+                if message.type == "job.cancel" and message.body.get("job_id") == ids["job_id"]:
+                    cancelled = message.body.get("reason") or "cancelled"
+                self.bus.ack(self.name, self.control, message.entry_id)
+            if cancelled or stop.is_set():
+                cancelled = cancelled or "the worker is stopping"
+                self._stop(child)
+        self._progress(workdir, ids, sent)
+        last_step = self._last_step(workdir)
+        if cancelled:
+            return ids | {"outcome": "cancelled", "step": last_step, "reason": cancelled}
+        result, failure = workdir / "result.json", workdir / "failure.json"
+        if result.exists():
+            document = json.loads(result.read_text())
+            return ids | {
+                "outcome": document["provenance"]["execution"]["outcome"],
+                "document": document,
+            }
+        if failure.exists():
+            failed = json.loads(failure.read_text())
+            return ids | {"outcome": "failed", "step": failed["step"], "reason": failed["reason"]}
+        return ids | {
+            "outcome": "failed",
+            "step": last_step or "worker",
+            "reason": f"rapd3 run ended with status {child.returncode} and wrote "
+            f"no outcome; see {workdir.name}.out",
+        }
+
+    def _stop(self, child: subprocess.Popen) -> None:
+        """End the job's whole process group, so no program it started is left running."""
+        for sig, wait in ((signal.SIGTERM, self.stop_grace_s), (signal.SIGKILL, 5)):
+            try:
+                os.killpg(child.pid, sig)
+            except ProcessLookupError:
+                return
+            try:
+                child.wait(wait)
+                return
+            except subprocess.TimeoutExpired:
+                continue
+
+    def _progress(self, workdir: Path, ids: dict, sent: int) -> int:
+        path = workdir / "progress.jsonl"
+        if not path.exists():
+            return sent
+        lines = path.read_text().splitlines()
+        complete = lines if path.read_text().endswith("\n") else lines[:-1]
+        for line in complete[sent:]:
+            step = json.loads(line)
+            self._send(
+                "job.progress",
+                ids
+                | {
+                    "step": step["after"],
+                    "status": "finished",
+                    "summary_partial": step["summary_partial"],
+                },
+            )
+        return max(sent, len(complete))
+
+    def _last_step(self, workdir: Path) -> str | None:
+        path = workdir / "progress.jsonl"
+        if not path.exists():
+            return None
+        lines = path.read_text().splitlines()
+        return json.loads(lines[-1])["after"] if lines else None
+
+    def _report(self, finished: dict, ids: dict, stop: threading.Event) -> None:
+        """Send `job.finished` until the hub says it has recorded it."""
+        while True:
+            self._send("job.finished", finished)
+            deadline = time.monotonic() + self.resend_s
+            while time.monotonic() < deadline:
+                for message in self.bus.read(self.name, self.name, [self.control], block_s=0.5):
+                    self.bus.ack(self.name, self.control, message.entry_id)
+                    if message.type == "job.recorded" and message.body == ids:
+                        return
+                if stop.is_set() and time.monotonic() > deadline - self.resend_s + 5:
+                    log.warning("stopping without the hub's word on %s", ids)
+                    return

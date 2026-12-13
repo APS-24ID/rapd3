@@ -79,10 +79,17 @@ def run_job(
     gpu: bool = False,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     storage: str = "work",
+    storage_root: Path | None = None,
     worker_id: str | None = None,
 ) -> JobOutcome:
+    """Run `job` in `workdir`, a new folder.
+
+    Files are referenced in the storage location `storage`, by their path from
+    `storage_root`, the folder that location names (by default `workdir`).
+    """
     workdir = workdir.resolve()
     workdir.mkdir(parents=True, exist_ok=False)
+    root = (storage_root or workdir).resolve()
     started = _now()
     host = socket.gethostname()
     given = dict(job.get("settings") or {})
@@ -196,7 +203,7 @@ def run_job(
             "where": {
                 "kind": "storage",
                 "storage": storage,
-                "path": str(f.path.resolve().relative_to(workdir)),
+                "path": str(f.path.resolve().relative_to(root)),
             },
         }
         if f.label:

@@ -27,7 +27,9 @@ def add_parser(subparsers) -> None:
         ),
     )
     p.add_argument("result", type=Path, help="the result document, JSON")
-    p.add_argument("--ledger", type=Path, help="the ledger, JSON Lines")
+    p.add_argument(
+        "--ledger", type=Path, help="the ledger: a JSON Lines file, or a hub's store or its folder"
+    )
     p.add_argument("--results", type=Path, help="a folder of result documents, for the inputs")
     p.add_argument(
         "--storage",

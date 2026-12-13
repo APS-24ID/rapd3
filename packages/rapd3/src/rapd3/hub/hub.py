@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
-from rapd3.hub.models import Dataset, Event, Job, LedgerEntry, Location, Result
+from rapd3.hub.models import Dataset, Event, Job, LedgerEntry, Location, Result, Worker
 from rapd3.ids import new_id
 from rapd3.runner.pipeline import find_pipeline
 
@@ -327,7 +327,7 @@ class Hub:
             job = self._held(s, job_id, attempt, worker)
             body: dict = {"outcome": outcome}
             if outcome in ANSWERS:
-                problems = self._check(job, outcome, document, files or {})
+                problems = self._check(s, job, outcome, document, files or {})
                 if problems:
                     outcome, step, reason = "failed", "result", "; ".join(problems)
                     body = {"outcome": outcome}
@@ -418,6 +418,57 @@ class Hub:
             self._cancel_waiting(s, added, job)
             return job
 
+    def held(self, job_id: str, attempt: int, worker: str) -> Job:
+        """The job, if `worker` holds this attempt of it; otherwise `StaleReport`."""
+        with self.sessions() as s:
+            return self._held(s, job_id, attempt, worker)
+
+    def running_jobs(self) -> list[Job]:
+        with self.sessions() as s:
+            return list(s.scalars(select(Job).where(Job.state == "running").order_by(Job.id)))
+
+    # Workers
+
+    def add_worker(self, name: str) -> Worker:
+        """A worker the hub will read reports from and offer jobs to."""
+        with self._write() as (s, _added):
+            worker = s.get(Worker, name)
+            if worker is None:
+                worker = Worker(name=name, added=self.clock(), state="offline")
+                s.add(worker)
+            worker.removed = None
+            return worker
+
+    def remove_worker(self, name: str) -> Worker:
+        with self._write() as (s, _added):
+            worker = self._worker(s, name)
+            worker.removed, worker.state = self.clock(), "offline"
+            return worker
+
+    def workers(self, *, include_removed: bool = False) -> list[Worker]:
+        with self.sessions() as s:
+            query = select(Worker).order_by(Worker.name)
+            if not include_removed:
+                query = query.where(Worker.removed.is_(None))
+            return list(s.scalars(query))
+
+    def worker(self, name: str) -> Worker:
+        with self.sessions() as s:
+            return self._worker(s, name)
+
+    def set_worker(
+        self, name: str, state: str, *, ready: dict | None = None, job_id: str | None = None
+    ) -> Worker:
+        """A worker said it is ready, was given a job, or went away."""
+        with self._write() as (s, _added):
+            worker = self._worker(s, name)
+            if ready is not None:
+                worker.ready, worker.ready_at = ready, self.clock()
+            if state == "idle" and worker.state != "idle":
+                worker.idle_since = self.clock()
+            worker.state, worker.job_id = state, job_id
+            return worker
+
     # Results, the ledger and the event log
 
     def result(self, result_id: str) -> dict:
@@ -455,6 +506,12 @@ class Hub:
             raise NotFound(f"no job {job_id}")
         return job
 
+    def _worker(self, s: Session, name: str) -> Worker:
+        worker = s.get(Worker, name)
+        if worker is None:
+            raise NotFound(f"no worker {name}")
+        return worker
+
     def _held(self, s: Session, job_id: str, attempt: int, worker: str) -> Job:
         job = self._job(s, job_id)
         if job.state != "running" or job.attempt != attempt or job.worker != worker:
@@ -472,7 +529,7 @@ class Hub:
         return job
 
     def _check(
-        self, job: Job, outcome: str, document: dict | None, files: dict[str, Path]
+        self, s: Session, job: Job, outcome: str, document: dict | None, files: dict[str, Path]
     ) -> list[str]:
         if not document:
             return ["no result document"]
@@ -481,6 +538,8 @@ class Hub:
             problems.append(f"the result names job {document.get('job_id')}, not {job.id}")
         if document.get("question") != job.question:
             problems.append(f"the result answers {document.get('question')}, not {job.question}")
+        if s.scalar(select(Result.id).where(Result.record_hash == document.get("record_hash"))):
+            problems.append("a result with this record hash is already recorded")
         said = document.get("provenance", {}).get("execution", {}).get("outcome")
         if said != outcome:
             problems.append(f"the result's provenance says {said}, the report {outcome}")
@@ -488,9 +547,6 @@ class Hub:
 
     def _record_result(self, s: Session, job: Job, outcome: str, document: dict) -> Result:
         summary = document["summary"]
-        found = s.scalar(select(Result).where(Result.record_hash == document["record_hash"]))
-        if found is not None:
-            raise JobStateError(f"result {found.id} with this record hash is already recorded")
         cs = summary.get("cell_symmetry") or {}
         result = Result(
             id=document["result_id"],

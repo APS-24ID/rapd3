@@ -42,6 +42,13 @@ def add_parsers(subparsers) -> None:
         default=3600.0,
         help="seconds any one program may run (default: 3600)",
     )
+    run.add_argument(
+        "--storage",
+        metavar="NAME=ROOT",
+        help="name the files by their path from ROOT in storage location NAME "
+        "(default: work=the work folder)",
+    )
+    run.add_argument("--worker", help="the worker's name, for provenance")
     run.set_defaults(func=main_run)
 
     desc = subparsers.add_parser("describe", help="what an installed pipeline declares")
@@ -71,11 +78,29 @@ def main_run(args: argparse.Namespace) -> int:
         job.setdefault("settings", {}).update(settings)
     else:
         job = new_job(args.master, first=args.first, last=args.last, settings=settings)
+    storage, root = "work", None
+    if args.storage:
+        storage, sep, given = args.storage.partition("=")
+        root = Path(given)
+        if not sep or not args.workdir.resolve().is_relative_to(root.resolve()):
+            print(
+                f"rapd3 run: --storage {args.storage}: the work folder must be under ROOT",
+                file=sys.stderr,
+            )
+            return 2
     if args.workdir.exists():
         print(f"rapd3 run: {args.workdir} exists; give a new folder", file=sys.stderr)
         return 2
     done = run_job(
-        pipeline, job, args.workdir, threads=args.threads, gpu=args.gpu, timeout_s=args.timeout
+        pipeline,
+        job,
+        args.workdir,
+        threads=args.threads,
+        gpu=args.gpu,
+        timeout_s=args.timeout,
+        storage=storage,
+        storage_root=root,
+        worker_id=args.worker,
     )
     print(f"{done.outcome}: {done.path}")
     for problem in done.problems:

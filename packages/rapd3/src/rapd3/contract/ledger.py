@@ -27,6 +27,11 @@ class Entry:
 
 
 def read(path: Path) -> list[Entry]:
+    """The ledger from a JSON Lines file, or from a hub's store (a `.db` file or its folder)."""
+    if path.is_dir():
+        path = path / "store.db"
+    if path.suffix == ".db":
+        return read_store(path)
     if not path.exists():
         return []
     with path.open() as f:
@@ -47,6 +52,22 @@ def append(path: Path, record_hash: str, *, time: str | None = None) -> Entry:
         f.write(json.dumps(asdict(entry), sort_keys=True) + "\n")
         f.flush()
     return entry
+
+
+def read_store(path: Path) -> list[Entry]:
+    """The ledger table of a hub's store, opened read-only."""
+    import sqlite3
+
+    if not path.exists():
+        raise FileNotFoundError(f"no hub store {path}")
+    db = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+    try:
+        rows = db.execute(
+            "SELECT seq, record_hash, prev_entry_hash, time FROM ledger ORDER BY seq"
+        ).fetchall()
+    finally:
+        db.close()
+    return [Entry(*row) for row in rows]
 
 
 def check(entries: list[Entry]) -> list[str]:

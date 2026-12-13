@@ -133,3 +133,19 @@ class LedgerEntry(Base):
     prev_entry_hash: Mapped[str | None] = mapped_column(String(64))
     entry_hash: Mapped[str] = mapped_column(String(64))
     time: Mapped[str] = mapped_column(TIME)
+
+
+class Worker(Base):
+    """A worker the hub knows: added by staff, described by its last `worker.ready`."""
+
+    __tablename__ = "workers"
+
+    name: Mapped[str] = mapped_column(String(100), primary_key=True)
+    added: Mapped[str] = mapped_column(TIME)
+    removed: Mapped[str | None] = mapped_column(TIME)
+    # idle (said ready), busy (holds a job), offline (stopped, or its heartbeat lapsed)
+    state: Mapped[str] = mapped_column(String(20), default="offline")
+    ready: Mapped[dict | None] = mapped_column(JSON)  # what it takes and has
+    ready_at: Mapped[str | None] = mapped_column(TIME)
+    idle_since: Mapped[str | None] = mapped_column(TIME)
+    job_id: Mapped[str | None] = mapped_column(ID)
