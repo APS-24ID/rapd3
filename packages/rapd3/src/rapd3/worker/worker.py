@@ -12,8 +12,9 @@ sending again every 30 s, before acknowledging the offer: a job counts as done
 only once the hub holds its result (ADR 0014).
 
 The job's folder is `<results>/<dataset id>/<job id>.<attempt>`, in the storage
-location `results`, which the hub reads. Uploading small files over HTTP, for a
-worker on another machine, comes with the hub's HTTP interface.
+location `results`, which the hub reads. A worker that cannot write there
+(`upload_to`) sends each file to the hub over HTTP before reporting, and the
+result names them as held by the hub.
 """
 
 import json
@@ -28,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from rapd3.bus import Bus, Message
+from rapd3.hub.client import HubClient
 from rapd3.runner.pipeline import installed
 
 log = logging.getLogger(__name__)
@@ -54,6 +56,7 @@ class Worker:
         stop_grace_s: float = 10.0,
         command: list[str] | None = None,
         available: Callable[[], list[str]] = installed,
+        upload_to: HubClient | None = None,
     ):
         self.name, self.bus = name, bus
         self.results_root = Path(results_root).resolve()
@@ -64,6 +67,7 @@ class Worker:
         self.resend_s, self.stop_grace_s = resend_s, stop_grace_s
         self.command = command or [sys.executable, "-m", "rapd3"]
         self.available = available
+        self.upload_to = upload_to  # files go to the hub, not the results location
         self.holding: str | None = None
         self.jobs, self.control = f"jobs:{name}", f"control:{name}"
 
@@ -157,6 +161,7 @@ class Worker:
         dataset = (offer.get("inputs") or {}).get("dataset")
         job = {
             "job_id": ids["job_id"],
+            "attempt": ids["attempt"],
             "requester": offer["requester"],
             "settings": offer.get("settings") or {},
         }
@@ -179,13 +184,15 @@ class Worker:
             str(job_file),
             "--workdir",
             str(workdir),
-            "--storage",
-            f"{RESULTS}={self.results_root}",
             "--worker",
             self.name,
             "-j",
             str(self.threads),
         ]
+        if self.upload_to:
+            command.append("--on-hub")
+        else:
+            command += ["--storage", f"{RESULTS}={self.results_root}"]
         if self.gpu:
             command.append("--gpu")
         with open(workdir.parent / f"{workdir.name}.out", "w") as out:
@@ -209,6 +216,10 @@ class Worker:
         result, failure = workdir / "result.json", workdir / "failure.json"
         if result.exists():
             document = json.loads(result.read_text())
+            if self.upload_to:
+                problem = self._upload(document, workdir)
+                if problem:
+                    return ids | {"outcome": "failed", "step": "upload", "reason": problem}
             return ids | {
                 "outcome": document["provenance"]["execution"]["outcome"],
                 "document": document,
@@ -222,6 +233,22 @@ class Worker:
             "reason": f"rapd3 run ended with status {child.returncode} and wrote "
             f"no outcome; see {workdir.name}.out",
         }
+
+    def _upload(self, document: dict, workdir: Path) -> str | None:
+        """Send each file the result names to the hub; what went wrong, if anything."""
+        for ref in document["files"]:
+            if ref["where"]["kind"] != "hub":
+                continue
+            path = workdir / ref["name"]
+            if not path.is_file():
+                path = next(workdir.rglob(ref["name"]), path)
+            try:
+                got = self.upload_to.upload(ref["where"]["url"], path)
+            except Exception as error:
+                return f"{ref['name']} could not be sent to the hub: {error}"
+            if got.get("sha256") != ref["sha256"]:
+                return f"{ref['name']} arrived at the hub changed"
+        return None
 
     def _stop(self, child: subprocess.Popen) -> None:
         """End the job's whole process group, so no program it started is left running."""

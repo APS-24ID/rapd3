@@ -6,11 +6,14 @@ runs the hub and one worker named `local`; `rapd3 process` records a dataset,
 queues a job for it and prints each step as it arrives; `rapd3 worker start`
 adds another worker on the same machine.
 
-Until the hub has its HTTP interface, `rapd3 process` and `rapd3 worker start`
-open the store themselves, which only works on the hub's own machine.
+The hub listens on 127.0.0.1 only, until sign-in exists (decision 36), and
+writes its address to `hub.json` in the folder, where `rapd3 process` and
+`rapd3 worker start` find it. Workers still share the hub's local message layer,
+so they run on the same machine until the Redis back end (M3).
 """
 
 import argparse
+import json
 import logging
 import os
 import signal
@@ -20,15 +23,20 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import httpx
+
 from rapd3.bus import LocalBus
+from rapd3.hub.api import make_app
+from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.dispatch import Dispatcher
-from rapd3.hub.hub import FINAL, BadSettings, Hub, NotFound
+from rapd3.hub.hub import Hub
 from rapd3.hub.store import open_store
 from rapd3.runner.command import _setting
 from rapd3.worker import Worker
 
 DEFAULT_DATA = Path(os.environ.get("RAPD3_DATA", "~/.local/share/rapd3")).expanduser()
 LOCK = "hub-lock"
+DEFAULT_PORT = 8730
 
 
 class Place:
@@ -38,6 +46,14 @@ class Place:
         self.data = data.expanduser().resolve()
         self.results = self.data / "results"
         self.results.mkdir(parents=True, exist_ok=True)
+        self.files = self.data / "files"
+        self.address = self.data / "hub.json"
+
+    def hub_url(self) -> str | None:
+        """The address of the hub running on this folder, if one is."""
+        if not self.address.exists():
+            return None
+        return json.loads(self.address.read_text())["url"]
 
     def hub(self) -> Hub:
         return Hub(open_store(self.data / "store.db"))
@@ -80,6 +96,12 @@ def add_parsers(commands, worker_commands) -> None:
     _data(start)
     _worker_options(start)
     start.add_argument("--no-worker", action="store_true", help="run the hub only")
+    start.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"the port on 127.0.0.1 it listens on (default: {DEFAULT_PORT})",
+    )
     start.set_defaults(func=main_start)
 
     process = commands.add_parser(
@@ -101,6 +123,7 @@ def add_parsers(commands, worker_commands) -> None:
     process.add_argument("--last", type=int, help="the last image")
     process.add_argument("--priority", type=int, default=0)
     process.add_argument("--no-follow", action="store_true", help="queue it and return")
+    process.add_argument("--hub", help="the hub's address (default: the one running on --data)")
     _data(process)
     process.set_defaults(func=main_process)
 
@@ -108,6 +131,13 @@ def add_parsers(commands, worker_commands) -> None:
     worker.add_argument("name")
     _data(worker)
     _worker_options(worker)
+    worker.add_argument("--hub", help="the hub's address (default: the one running on --data)")
+    worker.add_argument(
+        "--upload",
+        action="store_true",
+        help="send result files to the hub over HTTP, as a worker that "
+        "cannot write to the results location does",
+    )
     worker.set_defaults(func=main_worker)
 
 
@@ -118,7 +148,9 @@ def _stop_on_signals() -> threading.Event:
     return stop
 
 
-def _make_worker(name: str, place: Place, bus: LocalBus, args) -> Worker:
+def _make_worker(
+    name: str, place: Place, bus: LocalBus, args, upload_to: HubClient | None = None
+) -> Worker:
     storage = dict(item.split("=", 1) for item in args.storage) or {"local": "/"}
     takes = args.takes.split(",") if args.takes else None
     return Worker(
@@ -130,7 +162,22 @@ def _make_worker(name: str, place: Place, bus: LocalBus, args) -> Worker:
         threads=args.threads,
         gpu=args.gpu,
         rank=args.rank,
+        upload_to=upload_to,
     )
+
+
+def _serve_http(app, port: int) -> tuple:
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started and thread.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if not server.started:
+        raise OSError(f"the hub could not listen on 127.0.0.1:{port}")
+    return thread, server
 
 
 def main_start(args: argparse.Namespace) -> int:
@@ -143,7 +190,18 @@ def main_start(args: argparse.Namespace) -> int:
         return 2
     me = f"pid {os.getpid()}"
     bus.set_key(LOCK, me, 15)
-    dispatcher = Dispatcher(hub, bus, storages={"results": place.results})
+    storages = {"results": place.results}
+    dispatcher = Dispatcher(hub, bus, storages=storages, files_root=place.files)
+    try:
+        http, server = _serve_http(
+            make_app(hub, storages=storages, files_root=place.files), args.port
+        )
+    except OSError as error:
+        bus.delete_key(LOCK)
+        print(f"rapd3 start: {error}", file=sys.stderr)
+        return 2
+    url = f"http://127.0.0.1:{args.port}"
+    place.address.write_text(json.dumps({"url": url, "pid": os.getpid()}) + "\n")
     stop = _stop_on_signals()
     threads = [threading.Thread(target=dispatcher.serve, args=(stop,), daemon=True)]
     if not args.no_worker:
@@ -152,71 +210,91 @@ def main_start(args: argparse.Namespace) -> int:
         threads.append(threading.Thread(target=worker.serve, args=(stop,), daemon=True))
     for t in threads:
         t.start()
-    print(f"rapd3 is running on {place.data}; stop with Ctrl-C", flush=True)
+    print(f"rapd3 is running on {place.data}, at {url}; stop with Ctrl-C", flush=True)
     while not stop.wait(5):
         bus.set_key(LOCK, me, 15)
     for t in threads:
         t.join(30)
+    server.should_exit = True
+    http.join(10)
+    place.address.unlink(missing_ok=True)
     bus.delete_key(LOCK)
     return 0
+
+
+def _client(args, place: Place, name: str) -> HubClient | None:
+    url = args.hub or place.hub_url()
+    if url is None:
+        print(
+            f"rapd3 {name}: no hub is running on {place.data}; start one with "
+            "`rapd3 start`, or give --hub",
+            file=sys.stderr,
+        )
+        return None
+    return HubClient(url)
 
 
 def main_worker(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     place = Place(args.data)
-    place.hub().add_worker(args.name)
-    worker = _make_worker(args.name, place, place.bus(), args)
+    client = _client(args, place, "worker start")
+    if client is None:
+        return 2
+    try:
+        token = client.add_worker(args.name)["token"]
+    except (HubError, httpx.HTTPError) as error:
+        print(f"rapd3 worker start: {error}", file=sys.stderr)
+        return 2
+    upload = HubClient(client.url, token=token) if args.upload else None
+    worker = _make_worker(args.name, place, place.bus(), args, upload_to=upload)
     worker.serve(_stop_on_signals())
     return 0
 
 
 def main_process(args: argparse.Namespace) -> int:
     place = Place(args.data)
-    hub = place.hub()
     master = args.master.expanduser().resolve()
     if not master.is_file():
         print(f"rapd3 process: no file {master}", file=sys.stderr)
         return 2
+    client = _client(args, place, "process")
+    if client is None:
+        return 2
     try:
         settings = dict(_setting(t) for t in args.set)
-        dataset, _ = hub.add_dataset(
+        dataset = client.add_dataset(
             storage="local", key=str(master), first=args.first, last=args.last
         )
-        job = hub.queue_job(
+        job = client.queue_job(
             pipeline=args.pipeline,
-            dataset_id=dataset.id,
+            dataset_id=dataset["dataset_id"],
             settings=settings,
             priority=args.priority,
             requester={"kind": "person", "id": os.environ.get("USER", "cli")},
         )
-    except (BadSettings, LookupError, NotFound, ValueError) as error:
+    except (HubError, httpx.HTTPError, ValueError) as error:
         print(f"rapd3 process: {error}", file=sys.stderr)
         return 2
     print(
-        f"job {job.id} queued: {args.pipeline} on {master.name} (dataset {dataset.id})", flush=True
+        f"job {job['job_id']} queued: {args.pipeline} on {master.name} "
+        f"(dataset {dataset['dataset_id']})",
+        flush=True,
     )
     if args.no_follow:
         return 0
-    return follow(hub, job.id)
+    return follow(client, job["job_id"])
 
 
-def follow(hub: Hub, job_id: str, *, poll_s: float = 0.25, out=sys.stdout) -> int:
-    """Print the job's events as they are recorded, until it ends."""
-    seq = 0
-    while True:
-        for event in hub.events_after(seq):
-            seq = event["seq"]
-            if event.get("job_id") != job_id:
-                continue
-            print(describe_event(event), file=out, flush=True)
-            if event["kind"] == "job.finished" or (
-                event["kind"] == "job.lost" and not event["requeued"]
-            ):
-                job = hub.job(job_id)
-                return 0 if job.state in ("succeeded", "negative") else 1
-        if hub.job(job_id).state in FINAL:
-            return 0 if hub.job(job_id).state in ("succeeded", "negative") else 1
-        time.sleep(poll_s)
+def follow(client: HubClient, job_id: str, *, out=sys.stdout) -> int:
+    """Print the job's events as the hub records them, until it ends."""
+    for event in client.events(job_id=job_id):
+        print(describe_event(event), file=out, flush=True)
+        if event["kind"] == "job.finished" or (
+            event["kind"] == "job.lost" and not event["requeued"]
+        ):
+            break
+    state = client.job(job_id)["state"]
+    return 0 if state in ("succeeded", "negative") else 1
 
 
 def describe_event(event: dict) -> str:

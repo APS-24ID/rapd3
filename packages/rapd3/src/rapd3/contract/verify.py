@@ -72,10 +72,12 @@ def verify(
     ledger_path: Path | None = None,
     projects: Path | None = None,
     data: bool = True,
+    hub_files: Path | None = None,
 ) -> Verification:
-    """`projects` holds project files as <project_id>/<name>, as the hub keeps them."""
+    """`projects` holds project files as <project_id>/<name>, as the hub keeps them;
+    `hub_files` the files workers sent the hub (`rapd3.hub.files`)."""
     v = Verification()
-    reach = _Reach(results or {}, storages or {}, projects, data)
+    reach = _Reach(results or {}, storages or {}, projects, data, hub_files)
     _result(v, document, reach, depth=0, seen=set())
     if ledger_path is None:
         v.add(UNCHECKED, "ledger: none given (--ledger)", 0)
@@ -100,6 +102,7 @@ class _Reach:
     storages: dict[str, Path]
     projects: Path | None
     data: bool
+    hub_files: Path | None = None
 
 
 def _result(v, doc, reach: _Reach, *, depth, seen) -> None:
@@ -125,7 +128,7 @@ def _result(v, doc, reach: _Reach, *, depth, seen) -> None:
         v.add(FAILED, f"summary: {str(error).splitlines()[0]}", d)
 
     for f in doc.get("files", []):
-        _file(v, f, reach.storages, d)
+        _file(v, f, reach, d)
 
     for i in provenance.get("inputs", []):
         if i.get("kind") == "dataset":
@@ -136,17 +139,27 @@ def _result(v, doc, reach: _Reach, *, depth, seen) -> None:
             _input_result(v, i, reach, depth=d, seen=seen)
 
 
-def _file(v, f, storages, depth) -> None:
+def _file(v, f, reach: _Reach, depth) -> None:
+    from rapd3.hub.files import resolve
+
     label = f"file {f.get('name')} ({f.get('role')})"
     where = f.get("where", {})
-    if where.get("kind") != "storage":
-        v.add(UNCHECKED, f"{label}: on the hub", depth)
-        return
-    root = storages.get(where.get("storage"))
-    if root is None:
-        v.add(UNCHECKED, f"{label}: storage {where.get('storage')!r} not given (--storage)", depth)
-        return
-    path = root / where["path"]
+    if where.get("kind") == "hub":
+        if reach.hub_files is None:
+            v.add(UNCHECKED, f"{label}: on the hub (--hub-files)", depth)
+            return
+        path = resolve(reach.hub_files, where.get("url", ""))
+        if path is None:
+            v.add(FAILED, f"{label}: not a hub file address: {where.get('url')}", depth)
+            return
+    else:
+        root = reach.storages.get(where.get("storage"))
+        if root is None:
+            v.add(
+                UNCHECKED, f"{label}: storage {where.get('storage')!r} not given (--storage)", depth
+            )
+            return
+        path = root / where["path"]
     if not path.is_file():
         v.add(FAILED, f"{label}: missing from {path}", depth)
         return

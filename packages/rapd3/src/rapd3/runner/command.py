@@ -48,6 +48,9 @@ def add_parsers(subparsers) -> None:
         help="name the files by their path from ROOT in storage location NAME "
         "(default: work=the work folder)",
     )
+    run.add_argument(
+        "--on-hub", action="store_true", help="name the files as held by the hub, to upload"
+    )
     run.add_argument("--worker", help="the worker's name, for provenance")
     run.set_defaults(func=main_run)
 
@@ -100,6 +103,7 @@ def main_run(args: argparse.Namespace) -> int:
         timeout_s=args.timeout,
         storage=storage,
         storage_root=root,
+        on_hub=args.on_hub,
         worker_id=args.worker,
     )
     print(f"{done.outcome}: {done.path}")

@@ -10,7 +10,9 @@ the worker holding that attempt; anything else is a `StaleReport`. A report
 repeated after it was recorded is the same report, and changes nothing (section 7).
 """
 
+import hashlib
 import logging
+import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -25,6 +27,7 @@ from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
 from rapd3.hub.models import Dataset, Event, Job, LedgerEntry, Location, Result, Worker
+from rapd3.hub.store import WRITE
 from rapd3.ids import new_id
 from rapd3.runner.pipeline import find_pipeline
 
@@ -79,6 +82,7 @@ class Hub:
     def _write(self) -> Iterator[tuple[Session, list[Event]]]:
         added: list[Event] = []
         with self.sessions.begin() as session:
+            session.connection(execution_options={WRITE: True})  # takes the write lock now
             yield session, added
         for event in added:
             out = event_dict(event)
@@ -250,6 +254,14 @@ class Hub:
     def job(self, job_id: str) -> Job:
         with self.sessions() as s:
             return self._job(s, job_id)
+
+    def jobs(self, *, state: str | None = None, limit: int = 100) -> list[Job]:
+        """The newest jobs first, in one condition if `state` is given."""
+        with self.sessions() as s:
+            query = select(Job).order_by(Job.queued_at.desc(), Job.id.desc()).limit(limit)
+            if state:
+                query = query.where(Job.state == state)
+            return list(s.scalars(query))
 
     def ready_jobs(self) -> list[Job]:
         """Queued jobs that can start now, most important first, then oldest first."""
@@ -439,10 +451,25 @@ class Hub:
             worker.removed = None
             return worker
 
+    def issue_token(self, name: str) -> str:
+        """A new HTTP token for the worker, replacing any before; only its hash is kept."""
+        token = secrets.token_urlsafe(32)
+        with self._write() as (s, _added):
+            self._worker(s, name).token_hash = hashlib.sha256(token.encode()).hexdigest()
+        return token
+
+    def worker_for_token(self, token: str) -> str | None:
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with self.sessions() as s:
+            worker = s.scalar(
+                select(Worker).where(Worker.token_hash == digest, Worker.removed.is_(None))
+            )
+            return worker.name if worker else None
+
     def remove_worker(self, name: str) -> Worker:
         with self._write() as (s, _added):
             worker = self._worker(s, name)
-            worker.removed, worker.state = self.clock(), "offline"
+            worker.removed, worker.state, worker.token_hash = self.clock(), "offline", None
             return worker
 
     def workers(self, *, include_removed: bool = False) -> list[Worker]:

@@ -26,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from rapd3.bus import Bus, Message
+from rapd3.hub.files import resolve
 from rapd3.hub.hub import ANSWERS, Hub, HubError, StaleReport
 from rapd3.hub.models import Job
 
@@ -43,6 +44,7 @@ class Dispatcher:
         bus: Bus,
         *,
         storages: dict[str, Path],
+        files_root: Path | None = None,
         expiry_s: float = 15.0,
         cancel_grace_s: float = 30.0,
         retries: int = 1,
@@ -50,6 +52,7 @@ class Dispatcher:
     ):
         self.hub, self.bus = hub, bus
         self.storages = {name: Path(root) for name, root in storages.items()}
+        self.files_root = Path(files_root) if files_root else None
         self.expiry_s, self.cancel_grace_s, self.retries = expiry_s, cancel_grace_s, retries
         self.clock = clock
         self.started = clock()
@@ -83,6 +86,7 @@ class Dispatcher:
     def read_reports(self, *, block_s: float = 0) -> int:
         streams = [f"worker-events:{w.name}" for w in self.hub.workers()]
         if not streams:
+            time.sleep(block_s)
             return 0
         messages = self.bus.read(GROUP, GROUP, streams, block_s=block_s)
         for message in messages:
@@ -176,6 +180,11 @@ class Dispatcher:
         out = {}
         for f in document.get("files", []):
             where = f.get("where") or {}
+            if where.get("kind") == "hub":
+                held = resolve(self.files_root, where.get("url", "")) if self.files_root else None
+                if held is not None:
+                    out[f["name"]] = held
+                continue
             root = self.storages.get(where.get("storage"))
             if root is not None and where.get("path"):
                 path = (root / where["path"]).resolve()

@@ -75,8 +75,7 @@ rapd3 start --gpu                                   # the hub and a worker; Ctrl
 rapd3 process /data/sample_1_master.h5              # queue mxi-reduce and follow it
 rapd3 process /data/sample_2_master.h5 --set d_min=1.8 --no-follow
 rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this machine
-rapd3 verify result.json --storage results=~/.local/share/rapd3/results \
-    --ledger ~/.local/share/rapd3
+rapd3 verify result.json --local ~/.local/share/rapd3
 ```
 
 `rapd3 process` prints each step as the hub records it:
@@ -92,10 +91,15 @@ rapd3 verify result.json --storage results=~/.local/share/rapd3/results \
 ```
 
 Everything is kept in one folder (`--data`, default `~/.local/share/rapd3`, or
-`$RAPD3_DATA`): the hub's store, the message layer and the results location. Only
-one hub runs on a folder. Until the hub has its HTTP interface, `rapd3 process`
-and `rapd3 worker start` open the store themselves, so they work only on the
-hub's machine.
+`$RAPD3_DATA`): the hub's store, the message layer, the results location and the
+files workers send the hub. Only one hub runs on a folder. It listens on
+`http://127.0.0.1:8730` (`--port`), on this machine only until sign-in exists,
+and writes its address to `hub.json` in the folder, where `rapd3 process` and
+`rapd3 worker start` find it (or give `--hub`). Workers still share the hub's
+local message layer, so they run on its machine until the Redis back end (M3).
+`rapd3 worker start --upload` behaves as a worker on another machine will: it
+sends its result files to the hub over HTTP instead of writing them to the
+results location.
 
 ## The hub: `rapd3.hub`
 
@@ -126,6 +130,19 @@ hub's machine.
   and fails with "time limit"; a cancel not answered in 30 s ends the job anyway.
 
 Record ids are MongoDB object ids (`rapd3.ids`), made without a MongoDB client.
+
+### Its HTTP interface (`rapd3.hub.api`)
+
+JSON, described at `/openapi.json`. `POST /datasets` and `POST /jobs`; `GET
+/jobs`, `/jobs/{id}` and `POST /jobs/{id}/cancel`; `GET /results/{id}` and its
+files at `/results/{id}/files/{name}`; `GET /ledger` and `/ledger/head`; the
+event log in pages at `GET /events?after=` or live as Server-Sent Events at `GET
+/events/stream`, resuming from `Last-Event-ID` and filtered by `job_id` or
+`dataset_id`. `POST /pool/workers/{name}` adds a worker and shows its token once;
+the hub keeps only its hash. A worker uploads a result's files with `PUT
+/jobs/{id}/{attempt}/files/{name}` and its token, which works only for the job it
+holds. Reads never wait on writes: only writes take the store's
+lock.
 
 ## The message layer: `rapd3.bus`
 

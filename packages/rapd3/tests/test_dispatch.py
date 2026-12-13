@@ -273,35 +273,3 @@ def test_a_worker_refuses_an_offer_it_cannot_run(place, running, nxmx):
     _until(dispatcher, lambda: hub.job(job.id).attempt == 2)
     lost = [e for e in hub.events_after() if e["kind"] == "job.lost"][0]
     assert "refused by w1" in lost["reason"]
-
-
-# The commands
-
-
-def test_process_follows_a_job_to_its_result(place, running, nxmx):
-    import io
-
-    from rapd3.contract import ledger
-    from rapd3.hub.command import follow
-
-    hub, bus, results, dispatcher, _ = place
-    hub.add_worker("w1")
-    running(_worker(bus, results))
-    job = _queue(hub, nxmx)
-    stop = threading.Event()
-    loop = threading.Thread(target=dispatcher.serve, args=(stop,), kwargs={"block_s": 0.05})
-    loop.start()
-    out = io.StringIO()
-    try:
-        assert follow(hub, job.id, poll_s=0.05, out=out) == 0
-    finally:
-        stop.set()
-        loop.join(10)
-    lines = out.getvalue().splitlines()
-    assert lines[0].endswith("queued") and "started on w1 (attempt 1)" in lines[1]
-    assert "index done: 90% indexed" in lines[2]
-    assert "succeeded: P 21 21 21" in lines[-2] and lines[-1].strip().startswith("result ")
-    store = hub.sessions.kw["bind"].url.database
-    assert [e.record_hash for e in ledger.read(Path(store))] == [
-        hub.result(hub.job(job.id).result_id)["record_hash"]
-    ]

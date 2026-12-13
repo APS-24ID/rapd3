@@ -17,6 +17,7 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 MIGRATIONS = Path(__file__).with_name("migrations")
+WRITE = "rapd3_write"  # the execution option that marks a transaction that writes
 
 
 def _config(connection=None) -> Config:
@@ -46,13 +47,15 @@ def engine_for(url: str) -> Engine:
 
         @event.listens_for(engine, "begin")
         def _begin(connection):
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            # A write takes the lock at its start; a read does not wait for writers.
+            write = connection.get_execution_options().get(WRITE)
+            connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
 
     return engine
 
 
 def upgrade(engine: Engine) -> None:
-    with engine.begin() as connection:
+    with engine.connect().execution_options(**{WRITE: True}) as connection, connection.begin():
         command.upgrade(_config(connection), "head")
 
 

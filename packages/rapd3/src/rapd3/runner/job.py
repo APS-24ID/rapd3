@@ -28,6 +28,7 @@ from rapd3.benchmark.dataset import read_dataset
 from rapd3.benchmark.hashing import hash_files
 from rapd3.contract.result import check_result, file_sha256, first_error, seal
 from rapd3.contract.summaries import validate_summary
+from rapd3.hub.files import hub_url
 from rapd3.ids import new_id
 from rapd3.runner.pipeline import (
     Context,
@@ -80,12 +81,15 @@ def run_job(
     timeout_s: float = DEFAULT_TIMEOUT_S,
     storage: str = "work",
     storage_root: Path | None = None,
+    on_hub: bool = False,
     worker_id: str | None = None,
 ) -> JobOutcome:
     """Run `job` in `workdir`, a new folder.
 
     Files are referenced in the storage location `storage`, by their path from
-    `storage_root`, the folder that location names (by default `workdir`).
+    `storage_root`, the folder that location names (by default `workdir`). With
+    `on_hub`, files are referenced as held by the hub instead, for a worker that
+    uploads them (`rapd3.hub.files`).
     """
     workdir = workdir.resolve()
     workdir.mkdir(parents=True, exist_ok=False)
@@ -200,11 +204,15 @@ def run_job(
             "sha256": sha,
             "size": size,
             "format": f.format,
-            "where": {
-                "kind": "storage",
-                "storage": storage,
-                "path": str(f.path.resolve().relative_to(root)),
-            },
+            "where": (
+                {"kind": "hub", "url": hub_url(job["job_id"], job.get("attempt", 1), f.path.name)}
+                if on_hub
+                else {
+                    "kind": "storage",
+                    "storage": storage,
+                    "path": str(f.path.resolve().relative_to(root)),
+                }
+            ),
         }
         if f.label:
             ref["label"] = f.label

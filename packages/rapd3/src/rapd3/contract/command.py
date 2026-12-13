@@ -40,6 +40,13 @@ def add_parser(subparsers) -> None:
         help="where a storage location is mounted here; may be repeated",
     )
     p.add_argument("--projects", type=Path, help="project files, as PROJECTS/<project_id>/<name>")
+    p.add_argument("--hub-files", type=Path, help="the files workers sent the hub")
+    p.add_argument(
+        "--local",
+        type=Path,
+        metavar="DATA",
+        help="a single-machine rapd3's folder: its ledger, results location and received files",
+    )
     p.add_argument("--no-data", action="store_true", help="do not hash the diffraction data")
     p.set_defaults(func=main)
 
@@ -50,6 +57,11 @@ def main(args: argparse.Namespace) -> int:
     except (OSError, json.JSONDecodeError) as error:
         print(f"rapd3 verify: cannot read {args.result}: {error}", file=sys.stderr)
         return 2
+    if args.local:
+        local = args.local.expanduser()
+        args.ledger = args.ledger or local
+        args.storage = [("results", local / "results"), *args.storage]
+        args.hub_files = args.hub_files or local / "files"
     results = load_results(args.results)
     results.pop(document.get("job_id"), None)
     v = verify(
@@ -58,6 +70,7 @@ def main(args: argparse.Namespace) -> int:
         storages=dict(args.storage),
         ledger_path=args.ledger,
         projects=args.projects,
+        hub_files=args.hub_files,
         data=not args.no_data,
     )
     print(format_verification(v))
