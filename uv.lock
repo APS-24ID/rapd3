@@ -592,11 +592,21 @@ name = "rapd3-pipelines"
 version = "0.0.1.dev0"
 source = { editable = "packages/rapd3-pipelines" }
 dependencies = [
+    { name = "gemmi" },
+    { name = "h5py" },
+    { name = "hdf5plugin" },
+    { name = "pydantic" },
     { name = "rapd3" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "rapd3", editable = "packages/rapd3" }]
+requires-dist = [
+    { name = "gemmi", specifier = ">=0.7.5" },
+    { name = "h5py", specifier = ">=3.16.0" },
+    { name = "hdf5plugin", specifier = ">=7.1.0" },
+    { name = "pydantic", specifier = ">=2.10" },
+    { name = "rapd3", editable = "packages/rapd3" },
+]
 
 [[package]]
 name = "rapd3-workspace"

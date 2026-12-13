@@ -40,6 +40,34 @@ rapd3 worker benchmark /data/sample_1_master.h5 --model model.pdb --hash-alongsi
 If a step fails, the table gives the reason mxi printed, for example that Metal on
 Apple GPUs reads only 16-bit frames.
 
+## `rapd3 run` and the shared runner
+
+```bash
+rapd3 run mxi-reduce --master /data/sample_1_master.h5 --workdir /scratch/job1 --gpu
+rapd3 run mxi-reduce --job job.json --workdir /scratch/job2 --set d_min=1.8
+rapd3 describe            # the installed pipelines
+rapd3 describe mxi-reduce # what one declares: question, programs, settings
+```
+
+`rapd3 run` runs one job with a pipeline here, as a worker will:
+
+- The settings are completed with their defaults and checked. A bad setting fails the
+  job before anything runs.
+- Every program is started through the runner (`rapd3.runner.programs`), which
+  records its command line, times, exit status and version, applies a time limit
+  (`--timeout`, one hour by default), and keeps settings marked secret out of every
+  command, log and result.
+- The dataset's files are hashed alongside the job.
+- The pipeline's summary, blocks and files become a sealed result, checked as the hub
+  will check it, in `result.json`. A partial summary after each step goes to
+  `progress.jsonl`.
+- The crystal saying no is a `negative` result. A pipeline's own failure, a program
+  that times out, an exception or a result the hub would refuse is a `failed` job,
+  written to `failure.json` with the step and the reason.
+
+The job file stands in for the hub's job record until M1 defines it: a `job_id`, a
+`requester` by id, `settings`, and a `dataset` with its master file and image range.
+
 ## The contract: `rapd3.contract`
 
 The records that cross a boundary, each with a version

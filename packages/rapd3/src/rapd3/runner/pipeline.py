@@ -1,0 +1,147 @@
+"""What a pipeline is (rapd3-rebuild.md section 5.2).
+
+A pipeline answers one question by calling wrappers. It declares the question
+and its summary version, its settings as a Pydantic model, and the wrappers it
+uses, and provides `run`, which is given a context and returns its summary,
+display blocks and files. It knows nothing of the hub, the queue, the database,
+the site or any cluster software, and starts no program except through a
+wrapper, which starts it through the runner.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from importlib.metadata import entry_points
+from pathlib import Path
+from typing import Any, ClassVar, Protocol
+
+from pydantic import BaseModel
+
+from rapd3.runner.programs import Runner
+
+ENTRY_POINTS = "rapd3.pipelines"
+
+
+class Wrapper(Protocol):
+    """One program: its name, how to ask its version, and what it can use."""
+
+    program: ClassVar[str]
+
+    @staticmethod
+    def probe(program: str) -> str | None: ...
+
+
+@dataclass
+class DatasetRequest:
+    """The images a job is given: a master file and an image range."""
+
+    dataset_id: str
+    master: Path
+    first: int | None = None
+    last: int | None = None
+
+
+class Negative(Exception):
+    """The crystal said no: the job ends `negative` with what it got so far."""
+
+    def __init__(
+        self,
+        reason: str,
+        message: str,
+        summary: dict | None = None,
+        files: list["OutFile"] | None = None,
+        blocks: list[dict] | None = None,
+    ):
+        super().__init__(f"{reason}: {message}")
+        self.reason = reason
+        self.message = message
+        self.summary = summary or {}
+        self.files = files or []
+        self.blocks = blocks or []
+
+
+class Failed(Exception):
+    """Software trouble: the job ends `failed`, naming the step and the reason."""
+
+    def __init__(self, step: str, reason: str):
+        super().__init__(f"{step}: {reason}")
+        self.step = step
+        self.reason = reason
+
+
+@dataclass
+class Context:
+    workdir: Path
+    dataset: DatasetRequest
+    settings: Any
+    runner: Runner
+    threads: int = 0
+    gpu: bool = False
+    progress: Callable[[str, dict], None] = lambda step, partial: None
+
+
+@dataclass
+class OutFile:
+    role: str
+    path: Path
+    format: str
+    label: str | None = None
+
+
+@dataclass
+class Output:
+    summary: dict
+    files: list[OutFile]
+    blocks: list[dict] = field(default_factory=list)
+
+
+class Pipeline(Protocol):
+    name: ClassVar[str]
+    version: ClassVar[str]
+    question: ClassVar[str]
+    summary_version: ClassVar[str]
+    Settings: ClassVar[type[BaseModel]]
+    wrappers: ClassVar[tuple[type, ...]]
+    uses_gpu: ClassVar[bool]
+
+    def run(self, ctx: Context) -> Output: ...
+
+
+def find_pipeline(name: str) -> type:
+    """An installed pipeline by name, from the `rapd3.pipelines` entry points."""
+    found = {ep.name: ep for ep in entry_points(group=ENTRY_POINTS)}
+    if name not in found:
+        known = ", ".join(sorted(found)) or "none installed"
+        raise LookupError(f"no pipeline {name!r}; installed: {known}")
+    return found[name].load()
+
+
+def installed() -> list[str]:
+    return sorted(ep.name for ep in entry_points(group=ENTRY_POINTS))
+
+
+def describe(pipeline: type) -> dict:
+    """The declaration `rapd3 describe` prints."""
+    return {
+        "name": pipeline.name,
+        "version": pipeline.version,
+        "question": pipeline.question,
+        "summary_version": pipeline.summary_version,
+        "programs": [w.program for w in pipeline.wrappers],
+        "uses_gpu": pipeline.uses_gpu,
+        "settings": pipeline.Settings.model_json_schema(),
+    }
+
+
+def secret_names(settings: BaseModel) -> set[str]:
+    """Settings marked secret, as `Field(json_schema_extra={"secret": True})`."""
+    return {
+        name
+        for name, info in type(settings).model_fields.items()
+        if isinstance(info.json_schema_extra, dict) and info.json_schema_extra.get("secret")
+    }
+
+
+def secret_values(settings: BaseModel) -> list[str]:
+    """Their values, which the runner keeps out of every record."""
+    values = (getattr(settings, name) for name in sorted(secret_names(settings)))
+    return [str(v) for v in values if v]

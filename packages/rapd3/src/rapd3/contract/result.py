@@ -91,13 +91,13 @@ def check_result(
     try:
         result = Result.model_validate(document)
     except ValidationError as error:
-        return [f"result invalid: {_first(error)}"]
+        return [f"result invalid: {first_error(error)}"]
 
     outcome = result.provenance.execution.outcome
     try:
         summary = summary_model(result.summary_version).model_validate(result.summary)
     except ValidationError as error:
-        problems.append(f"summary invalid: {_first(error)}")
+        problems.append(f"summary invalid: {first_error(error)}")
     else:
         if (summary.negative is not None) != (outcome == "negative"):
             problems.append(f"summary and outcome disagree: outcome is {outcome}")
@@ -105,7 +105,7 @@ def check_result(
     try:
         validate_blocks(result.blocks, limit=blocks_limit)
     except (ValidationError, ValueError) as error:
-        problems.append(f"display blocks invalid: {_first(error)}")
+        problems.append(f"display blocks invalid: {first_error(error)}")
 
     roles = roles_for(result.question)
     present = {f.role for f in result.files}
@@ -139,7 +139,8 @@ def check_result(
     return problems
 
 
-def _first(error: Exception) -> str:
+def first_error(error: Exception) -> str:
+    """The first thing wrong, as `where: what`."""
     if isinstance(error, ValidationError):
         e = error.errors()[0]
         where = ".".join(str(p) for p in e["loc"])

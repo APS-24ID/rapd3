@@ -1,0 +1,150 @@
+"""The one way a wrapper starts a program (rapd3-rebuild.md section 5.2).
+
+Every call is recorded: the exact command line, the times, the exit status and
+the program's version as it reports it, so provenance is complete without the
+tool's author doing anything. Every call has a time limit, and a time-out is a
+stated failure. What is recorded never holds a secret: secret values are replaced
+in the command, and in the program's log once it has finished.
+"""
+
+import os
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+REDACTED = "[secret]"
+DEFAULT_TIMEOUT_S = 3600.0
+
+
+class ProgramError(Exception):
+    """A program could not be run, or did not finish."""
+
+
+class ProgramNotFound(ProgramError):
+    pass
+
+
+class ProgramTimedOut(ProgramError):
+    pass
+
+
+@dataclass
+class Call:
+    """One program run, as provenance records it."""
+
+    name: str
+    version: str | None
+    command: list[str]
+    started: str
+    ended: str
+    seconds: float
+    returncode: int | None
+    log: str
+    timed_out: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.returncode == 0 and not self.timed_out
+
+
+@dataclass
+class Runner:
+    """Starts programs for one job and keeps the record of each call."""
+
+    workdir: Path
+    secrets: list[str] = field(default_factory=list)
+    timeout_s: float = DEFAULT_TIMEOUT_S
+    env: dict[str, str] | None = None
+    calls: list[Call] = field(default_factory=list)
+    _versions: dict[str, str | None] = field(default_factory=dict)
+    on_call: Callable[[Call], None] | None = None
+
+    def version(self, program: str, probe: Callable[[str], str | None]) -> str | None:
+        """The program's version, asked once per job through the wrapper's probe."""
+        if program not in self._versions:
+            self._versions[program] = probe(program)
+        return self._versions[program]
+
+    def redact(self, text: str) -> str:
+        for secret in self.secrets:
+            if secret:
+                text = text.replace(secret, REDACTED)
+        return text
+
+    def run(
+        self,
+        command: list[str],
+        *,
+        log_name: str,
+        version: str | None = None,
+        cwd: Path | None = None,
+        timeout_s: float | None = None,
+    ) -> Call:
+        """Run a program to the end, its output to a log in the work directory.
+
+        Raises ProgramNotFound or ProgramTimedOut; a non-zero exit is returned in
+        the call for the wrapper to turn into its own named error.
+        """
+        cwd = cwd or self.workdir
+        log = self.workdir / log_name
+        limit = timeout_s or self.timeout_s
+        started = datetime.now(UTC)
+        t0 = time.perf_counter()
+        returncode: int | None = None
+        timed_out = False
+        try:
+            with log.open("w") as out:
+                proc = subprocess.Popen(
+                    command,
+                    cwd=cwd,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    env={**os.environ, **(self.env or {})},
+                )
+                try:
+                    returncode = proc.wait(timeout=limit)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                    timed_out = True
+        except FileNotFoundError:
+            raise ProgramNotFound(f"{command[0]} not found on PATH") from None
+        finally:
+            self._scrub(log)
+        call = Call(
+            name=Path(command[0]).name,
+            version=version,
+            command=[self.redact(c) for c in command],
+            started=started.isoformat(timespec="milliseconds"),
+            ended=datetime.now(UTC).isoformat(timespec="milliseconds"),
+            seconds=round(time.perf_counter() - t0, 3),
+            returncode=returncode,
+            log=str(log),
+            timed_out=timed_out,
+        )
+        self.calls.append(call)
+        if self.on_call:
+            self.on_call(call)
+        if timed_out:
+            raise ProgramTimedOut(f"{' '.join(call.command[:2])} ran past {limit:.0f} s")
+        return call
+
+    def _scrub(self, log: Path) -> None:
+        if not self.secrets or not log.exists():
+            return
+        text = log.read_text(errors="replace")
+        clean = self.redact(text)
+        if clean != text:
+            log.write_text(clean)
+
+
+def probe_version(command: list[str], parse: Callable[[str], str | None]) -> str | None:
+    """Ask a program its version; None if it cannot say."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return parse((done.stdout + done.stderr).strip())

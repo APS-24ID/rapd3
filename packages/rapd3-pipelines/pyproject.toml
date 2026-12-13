@@ -11,6 +11,10 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
+    "gemmi>=0.7.5",
+    "h5py>=3.16.0",
+    "hdf5plugin>=7.1.0",
+    "pydantic>=2.10",
     "rapd3",
 ]
 classifiers = [
@@ -25,3 +29,6 @@ Repository = "https://github.com/APS-24ID/rapd3"
 
 [tool.uv.sources]
 rapd3 = { workspace = true }
+
+[project.entry-points."rapd3.pipelines"]
+mxi-reduce = "rapd3_pipelines.mxi_reduce:MxiReduce"
