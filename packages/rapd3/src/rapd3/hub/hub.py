@@ -1,0 +1,545 @@
+"""The hub's record of datasets, jobs and results, and every change to them.
+
+Each method is one transaction: the change, and the event that announces it,
+are written together or not at all, so the event log never says something the
+record does not hold (section 10 of the signalling note). Listeners (the
+`events` stream, Server-Sent Events) are told after the commit.
+
+Every report from a worker names the job and its attempt, and is taken only from
+the worker holding that attempt; anything else is a `StaleReport`. A report
+repeated after it was recorded is the same report, and changes nothing (section 7).
+"""
+
+import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from rapd3.contract import ledger as ledger_rules
+from rapd3.contract.result import check_result, first_error
+from rapd3.contract.summaries import validate_summary
+from rapd3.hub.models import Dataset, Event, Job, LedgerEntry, Location, Result
+from rapd3.ids import new_id
+from rapd3.runner.pipeline import find_pipeline
+
+log = logging.getLogger(__name__)
+
+JOB_STATES = ("queued", "running", "succeeded", "negative", "failed", "lost", "cancelled")
+FINAL = frozenset(JOB_STATES[2:])
+ANSWERS = frozenset({"succeeded", "negative"})
+DEFAULT_TIME_LIMIT_S = 3600.0
+
+
+class HubError(Exception):
+    pass
+
+
+class NotFound(HubError):
+    pass
+
+
+class JobStateError(HubError):
+    """The change does not apply to a job in its present condition."""
+
+
+class StaleReport(HubError):
+    """A report about an attempt the sender does not hold: dropped, with a warning."""
+
+
+class BadSettings(HubError, ValueError):
+    pass
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+class Hub:
+    def __init__(
+        self,
+        sessions: sessionmaker,
+        *,
+        clock: Callable[[], str] = _now,
+        pipelines: Callable[[str], type] = find_pipeline,
+    ):
+        self.sessions = sessions
+        self.find_pipeline = pipelines
+        self.clock = clock
+        self.listeners: list[Callable[[dict], None]] = []
+
+    # Transactions and events
+
+    @contextmanager
+    def _write(self) -> Iterator[tuple[Session, list[Event]]]:
+        added: list[Event] = []
+        with self.sessions.begin() as session:
+            yield session, added
+        for event in added:
+            out = event_dict(event)
+            for listener in self.listeners:
+                try:
+                    listener(out)
+                except Exception:  # a listener's fault never undoes the record
+                    log.exception("event listener failed on event %s", event.seq)
+
+    def _event(
+        self,
+        session: Session,
+        added: list,
+        kind: str,
+        /,
+        *,
+        job: Job | None = None,
+        dataset_id: str | None = None,
+        **body,
+    ) -> Event:
+        if job is not None:
+            dataset_id = job.dataset_id
+            body = {
+                "attempt": job.attempt,
+                "question": job.question,
+                "pipeline": job.pipeline,
+                "standard": job.standard,
+            } | body
+        event = Event(
+            at=self.clock(),
+            kind=kind,
+            dataset_id=dataset_id,
+            job_id=job.id if job else None,
+            body=body,
+        )
+        session.add(event)
+        session.flush()  # gives it its seq
+        added.append(event)
+        return event
+
+    # Datasets
+
+    def add_dataset(
+        self,
+        *,
+        storage: str,
+        key: str,
+        source: str | None = None,
+        source_dataset_id: str | None = None,
+        kind: str = "run",
+        first: int | None = None,
+        last: int | None = None,
+        meta: dict | None = None,
+    ) -> tuple[Dataset, bool]:
+        """The dataset a signal is about: found again if known, otherwise recorded.
+
+        A repeated signal is matched on the sender's source and its own dataset id,
+        otherwise on the original location (section 4). Returns the dataset and
+        whether it is new.
+        """
+        with self._write() as (s, added):
+            found = None
+            if source and source_dataset_id:
+                found = s.scalar(
+                    select(Dataset).where(
+                        Dataset.source == source, Dataset.source_dataset_id == source_dataset_id
+                    )
+                )
+            if found is None:
+                found = s.scalar(
+                    select(Dataset)
+                    .join(Location)
+                    .where(Location.storage == storage, Location.key == key, Location.original)
+                )
+            if found is not None:
+                if not any(loc.storage == storage and loc.key == key for loc in found.locations):
+                    found.locations.append(
+                        Location(storage=storage, key=key, original=False, added=self.clock())
+                    )
+                return found, False
+            now = self.clock()
+            dataset = Dataset(
+                id=new_id(),
+                created=now,
+                source=source,
+                source_dataset_id=source_dataset_id,
+                kind=kind,
+                state="complete",
+                first=first,
+                last=last,
+                meta=meta or {},
+            )
+            dataset.locations.append(Location(storage=storage, key=key, original=True, added=now))
+            s.add(dataset)
+            s.flush()
+            self._event(
+                s,
+                added,
+                "dataset.complete",
+                dataset_id=dataset.id,
+                dataset_kind=kind,
+                storage=storage,
+                key=key,
+                first=first,
+                last=last,
+                source=source,
+                source_dataset_id=source_dataset_id,
+            )
+            return dataset, True
+
+    def dataset(self, dataset_id: str) -> Dataset:
+        with self.sessions() as s:
+            found = s.get(Dataset, dataset_id)
+            if found is None:
+                raise NotFound(f"no dataset {dataset_id}")
+            found.locations  # noqa: B018 - loaded while the session is open
+            return found
+
+    # Jobs: queued, then running, then one of the final conditions
+
+    def queue_job(
+        self,
+        *,
+        pipeline: str,
+        requester: dict,
+        dataset_id: str | None = None,
+        settings: dict | None = None,
+        priority: int = 0,
+        standard: bool = False,
+        waits_for: str | None = None,
+        time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+    ) -> Job:
+        """A job, its settings checked against the pipeline's before it is queued."""
+        declared = self.find_pipeline(pipeline)
+        settings = dict(settings or {})
+        try:
+            declared.Settings.model_validate(settings)
+        except ValidationError as error:
+            raise BadSettings(f"{pipeline}: {first_error(error)}") from None
+        with self._write() as (s, added):
+            if dataset_id is not None and s.get(Dataset, dataset_id) is None:
+                raise NotFound(f"no dataset {dataset_id}")
+            if waits_for is not None:
+                before = s.get(Job, waits_for)
+                if before is None:
+                    raise NotFound(f"no job {waits_for}")
+                if before.state in FINAL and before.state != "succeeded":
+                    raise JobStateError(f"job {waits_for} has ended {before.state}")
+            job = Job(
+                id=new_id(),
+                dataset_id=dataset_id,
+                question=declared.question,
+                pipeline=declared.name,
+                settings=settings,
+                requester=requester,
+                priority=priority,
+                standard=standard,
+                state="queued",
+                attempt=1,
+                waits_for=waits_for,
+                time_limit_s=time_limit_s,
+                queued_at=self.clock(),
+            )
+            s.add(job)
+            s.flush()
+            self._event(s, added, "job.queued", job=job, priority=priority, waits_for=waits_for)
+            return job
+
+    def job(self, job_id: str) -> Job:
+        with self.sessions() as s:
+            return self._job(s, job_id)
+
+    def ready_jobs(self) -> list[Job]:
+        """Queued jobs that can start now, most important first, then oldest first."""
+        with self.sessions() as s:
+            jobs = s.scalars(
+                select(Job)
+                .where(Job.state == "queued")
+                .order_by(Job.priority.desc(), Job.queued_at, Job.id)
+            ).all()
+            waited = {j.waits_for for j in jobs if j.waits_for}
+            done = set(
+                s.scalars(select(Job.id).where(Job.id.in_(waited), Job.state == "succeeded"))
+            )
+            return [j for j in jobs if j.waits_for is None or j.waits_for in done]
+
+    def start_job(self, job_id: str, worker: str) -> Job:
+        """The job is given to a worker (its offer is on the worker's stream)."""
+        with self._write() as (s, added):
+            job = self._job(s, job_id)
+            if job.state != "queued":
+                raise JobStateError(f"job {job_id} is {job.state}, not queued")
+            if job.waits_for and s.get(Job, job.waits_for).state != "succeeded":
+                raise JobStateError(f"job {job_id} waits for {job.waits_for}")
+            job.state, job.worker, job.started_at = "running", worker, self.clock()
+            self._event(s, added, "job.started", job=job, worker=worker)
+            return job
+
+    def record_step(
+        self,
+        job_id: str,
+        attempt: int,
+        worker: str,
+        step: str,
+        status: str,
+        partial: dict | None = None,
+    ) -> Job:
+        """A step started or finished, with the summary so far, checked for types only."""
+        with self._write() as (s, added):
+            job = self._held(s, job_id, attempt, worker)
+            body = {"step": step, "status": status, "summary_partial": None, "problem": None}
+            if partial is not None:
+                try:
+                    validate_summary(f"{job.question}/1", partial, partial=True)
+                    job.partial, body["summary_partial"] = partial, partial
+                except (ValidationError, ValueError) as error:
+                    body["problem"] = first_error(error)
+            job.step = step
+            self._event(s, added, "job.step", job=job, **body)
+            return job
+
+    def finish_job(
+        self,
+        job_id: str,
+        attempt: int,
+        worker: str,
+        outcome: str,
+        *,
+        document: dict | None = None,
+        files: dict[str, Path] | None = None,
+        step: str | None = None,
+        reason: str | None = None,
+    ) -> Job:
+        """The worker's last report: a result to check and record, or why there is none.
+
+        A result is checked as `rapd3 verify` checks it, against the files the hub
+        now holds. One that fails the check is not recorded, and the job ends
+        `failed` at step `result` with the problems as its reason.
+        """
+        if outcome not in ANSWERS | {"failed", "cancelled"}:
+            raise ValueError(f"unknown outcome {outcome!r}")
+        with self._write() as (s, added):
+            job = self._job(s, job_id)
+            if job.state in FINAL and job.attempt == attempt and job.worker == worker:
+                return job  # the same report again; the worker missed `job.recorded`
+            job = self._held(s, job_id, attempt, worker)
+            body: dict = {"outcome": outcome}
+            if outcome in ANSWERS:
+                problems = self._check(job, outcome, document, files or {})
+                if problems:
+                    outcome, step, reason = "failed", "result", "; ".join(problems)
+                    body = {"outcome": outcome}
+                else:
+                    result = self._record_result(s, job, outcome, document)
+                    body |= {
+                        "result_id": result.id,
+                        "record_hash": result.record_hash,
+                        "summary": document["summary"],
+                        "files": [
+                            {k: f[k] for k in ("role", "name", "sha256", "size")}
+                            for f in document["files"]
+                        ],
+                    }
+            if outcome not in ANSWERS:
+                job.step, job.reason = step or job.step, reason
+                body |= {"step": job.step, "reason": reason}
+            job.state, job.ended_at, job.cancel_requested = outcome, self.clock(), None
+            self._event(s, added, "job.finished", job=job, **body)
+            if outcome != "succeeded":
+                self._cancel_waiting(s, added, job)
+            return job
+
+    def mark_lost(self, job_id: str, attempt: int, *, retry: bool, why: str) -> Job:
+        """The worker stopped answering: queue the job once more as a new attempt, or end it."""
+        with self._write() as (s, added):
+            job = self._job(s, job_id)
+            if job.state != "running" or job.attempt != attempt:
+                raise JobStateError(f"job {job_id} attempt {attempt} is not running")
+            worker = job.worker
+            if retry:
+                job.state, job.attempt = "queued", job.attempt + 1
+                job.worker = job.started_at = job.step = job.partial = None
+            else:
+                job.state, job.ended_at, job.reason = "lost", self.clock(), why
+            self._event(
+                s,
+                added,
+                "job.lost",
+                job=job,
+                lost_attempt=attempt,
+                worker=worker,
+                requeued=retry,
+                reason=why,
+            )
+            if not retry:
+                self._cancel_waiting(s, added, job)
+            return job
+
+    def cancel_job(self, job_id: str, reason: str, *, by: str) -> Job:
+        """Cancel a job. One already with a worker is only asked to stop.
+
+        For a running job this sets `cancel_requested`; the caller sends `job.cancel`
+        to its worker, whose `job.finished` with outcome `cancelled` ends it, or
+        `cancel_unanswered` does after the grace period (section 9).
+        """
+        with self._write() as (s, added):
+            job = self._job(s, job_id)
+            if job.state in FINAL:
+                raise JobStateError(f"job {job_id} has already ended {job.state}")
+            if job.state == "running":
+                job.cancel_requested = f"{reason} (by {by})"
+                return job
+            job.state, job.ended_at, job.reason = "cancelled", self.clock(), f"{reason} (by {by})"
+            self._event(
+                s, added, "job.finished", job=job, outcome="cancelled", reason=job.reason, step=None
+            )
+            self._cancel_waiting(s, added, job)
+            return job
+
+    def cancel_unanswered(self, job_id: str) -> Job:
+        """The worker did not answer a cancel in time: the job is cancelled without it."""
+        with self._write() as (s, added):
+            job = self._job(s, job_id)
+            if job.state != "running" or not job.cancel_requested:
+                raise JobStateError(f"job {job_id} is not being cancelled")
+            job.state, job.ended_at = "cancelled", self.clock()
+            job.reason = f"{job.cancel_requested}; the worker did not answer"
+            self._event(
+                s,
+                added,
+                "job.finished",
+                job=job,
+                outcome="cancelled",
+                reason=job.reason,
+                step=job.step,
+            )
+            self._cancel_waiting(s, added, job)
+            return job
+
+    # Results, the ledger and the event log
+
+    def result(self, result_id: str) -> dict:
+        with self.sessions() as s:
+            found = s.get(Result, result_id)
+            if found is None:
+                raise NotFound(f"no result {result_id}")
+            return found.document
+
+    def ledger(self) -> list[ledger_rules.Entry]:
+        with self.sessions() as s:
+            rows = s.scalars(select(LedgerEntry).order_by(LedgerEntry.seq)).all()
+            return [
+                ledger_rules.Entry(
+                    seq=r.seq,
+                    record_hash=r.record_hash,
+                    prev_entry_hash=r.prev_entry_hash,
+                    time=r.time,
+                )
+                for r in rows
+            ]
+
+    def events_after(self, seq: int = 0, limit: int = 500) -> list[dict]:
+        with self.sessions() as s:
+            rows = s.scalars(
+                select(Event).where(Event.seq > seq).order_by(Event.seq).limit(limit)
+            ).all()
+            return [event_dict(e) for e in rows]
+
+    # Inside
+
+    def _job(self, s: Session, job_id: str) -> Job:
+        job = s.get(Job, job_id)
+        if job is None:
+            raise NotFound(f"no job {job_id}")
+        return job
+
+    def _held(self, s: Session, job_id: str, attempt: int, worker: str) -> Job:
+        job = self._job(s, job_id)
+        if job.state != "running" or job.attempt != attempt or job.worker != worker:
+            log.warning(
+                "dropped a report from %s about job %s attempt %s: the job is %s, "
+                "attempt %s, on %s",
+                worker,
+                job_id,
+                attempt,
+                job.state,
+                job.attempt,
+                job.worker,
+            )
+            raise StaleReport(f"{worker} does not hold job {job_id} attempt {attempt}")
+        return job
+
+    def _check(
+        self, job: Job, outcome: str, document: dict | None, files: dict[str, Path]
+    ) -> list[str]:
+        if not document:
+            return ["no result document"]
+        problems = check_result(document, files, all_files=True)
+        if document.get("job_id") != job.id:
+            problems.append(f"the result names job {document.get('job_id')}, not {job.id}")
+        if document.get("question") != job.question:
+            problems.append(f"the result answers {document.get('question')}, not {job.question}")
+        said = document.get("provenance", {}).get("execution", {}).get("outcome")
+        if said != outcome:
+            problems.append(f"the result's provenance says {said}, the report {outcome}")
+        return problems
+
+    def _record_result(self, s: Session, job: Job, outcome: str, document: dict) -> Result:
+        summary = document["summary"]
+        found = s.scalar(select(Result).where(Result.record_hash == document["record_hash"]))
+        if found is not None:
+            raise JobStateError(f"result {found.id} with this record hash is already recorded")
+        cs = summary.get("cell_symmetry") or {}
+        result = Result(
+            id=document["result_id"],
+            job_id=job.id,
+            attempt=job.attempt,
+            dataset_id=job.dataset_id,
+            question=job.question,
+            outcome=outcome,
+            record_hash=document["record_hash"],
+            created=self.clock(),
+            document=document,
+            space_group_number=(cs.get("space_group") or {}).get("number"),
+            d_high=(summary.get("resolution") or {}).get("d_high"),
+            percent_possible=((summary.get("statistics") or {}).get("overall") or {}).get(
+                "percent_possible"
+            ),
+            negative_reason=(summary.get("negative") or {}).get("reason"),
+        )
+        s.add(result)
+        job.result_id = result.id
+        last = s.scalar(select(LedgerEntry).order_by(LedgerEntry.seq.desc()).limit(1))
+        entry = ledger_rules.Entry(
+            seq=last.seq + 1 if last else 1,
+            record_hash=result.record_hash,
+            prev_entry_hash=last.entry_hash if last else None,
+            time=self.clock(),
+        )
+        s.add(LedgerEntry(**asdict(entry), entry_hash=entry.entry_hash))
+        return result
+
+    def _cancel_waiting(self, s: Session, added: list, ended: Job) -> None:
+        """Jobs waiting on one that will not succeed cannot run (section 9)."""
+        for job in s.scalars(
+            select(Job).where(Job.waits_for == ended.id, Job.state == "queued")
+        ).all():
+            job.state, job.ended_at = "cancelled", self.clock()
+            job.reason = f"the job it waits for, {ended.id}, ended {ended.state}"
+            self._event(
+                s, added, "job.finished", job=job, outcome="cancelled", reason=job.reason, step=None
+            )
+            self._cancel_waiting(s, added, job)
+
+
+def event_dict(event: Event) -> dict:
+    return {
+        "seq": event.seq,
+        "at": event.at,
+        "kind": event.kind,
+        "dataset_id": event.dataset_id,
+        "job_id": event.job_id,
+        **event.body,
+    }

@@ -17,7 +17,6 @@ import json
 import socket
 import threading
 import traceback
-import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,6 +28,7 @@ from rapd3.benchmark.dataset import read_dataset
 from rapd3.benchmark.hashing import hash_files
 from rapd3.contract.result import check_result, file_sha256, first_error, seal
 from rapd3.contract.summaries import validate_summary
+from rapd3.ids import new_id
 from rapd3.runner.pipeline import (
     Context,
     DatasetRequest,
@@ -63,7 +63,7 @@ def new_job(
     """A job for one dataset, as `rapd3 run --master` makes it."""
     master = master.resolve()
     return {
-        "job_id": uuid.uuid4().hex,
+        "job_id": new_id(),
         "requester": {"kind": "person", "id": requester_id},
         "settings": settings or {},
         "dataset": {"dataset_id": master.stem, "master": str(master), "first": first, "last": last},
@@ -205,7 +205,7 @@ def run_job(
         held[f.path.name] = f.path
 
     document = {
-        "result_id": uuid.uuid4().hex,
+        "result_id": new_id(),
         "job_id": job["job_id"],
         "question": pipeline.question,
         "summary_version": pipeline.summary_version,
@@ -247,7 +247,7 @@ def run_job(
         "supersedes": None,
     }
     document = seal(_normalise(document))
-    problems = check_result(document, held)
+    problems = check_result(document, held, all_files=True)
     if problems:
         path = workdir / "result.refused.json"
         path.write_text(json.dumps(document, indent=2) + "\n")

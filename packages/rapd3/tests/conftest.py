@@ -1,11 +1,16 @@
+import json
 import os
 import stat
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 import h5py
 import numpy as np
 import pytest
+from pydantic import BaseModel, ConfigDict, Field
+
+from rapd3.runner.pipeline import Failed, Negative, OutFile, Output
 
 FAKE_MXI = """#!{python}
 import pathlib, sys
@@ -118,3 +123,68 @@ def _load_contract_data():
 def cd():
     """Builders of synthetic results (contract_data.py); importlib mode cannot import it."""
     return _load_contract_data()
+
+
+# A pipeline for tests of the runner and the hub
+
+PY = sys.executable
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: str = "good"
+    token: str | None = Field(None, json_schema_extra={"secret": True})
+
+
+class Stub:
+    """A pipeline whose behaviour a setting chooses."""
+
+    name: ClassVar[str] = "stub-reduce"
+    version: ClassVar[str] = "0.1"
+    question: ClassVar[str] = "reduce"
+    summary_version: ClassVar[str] = "reduce/1"
+    Settings: ClassVar[type] = Settings
+    wrappers: ClassVar[tuple] = ()
+    uses_gpu: ClassVar[bool] = False
+    data = None  # the contract_data module, set by the fixture
+
+    def run(self, ctx):
+        cd, mode, w = self.data, ctx.settings.mode, ctx.workdir
+        log = w / "stub.log"
+        call = ctx.runner.run(
+            [PY, "-c", f"print('token {ctx.settings.token}')"], log_name="stub.log", version="1"
+        )
+        assert call.ok
+        if mode == "negative":
+            raise Negative(
+                "could_not_index",
+                "No lattice.",
+                {"processing": {"timing": {}}},
+                files=[OutFile("log", log, "text")],
+            )
+        if mode == "failed":
+            raise Failed("index", "the index step crashed")
+        if mode == "bug":
+            return 1 / 0
+        if mode == "slow":
+            ctx.runner.run([PY, "-c", "import time; time.sleep(10)"], log_name="slow.log")
+        ctx.progress("index", {"processing": {"fraction_indexed": 0.9}})
+        ctx.progress("scale", {"processing": {"fraction_indexed": 7}})
+        summary = json.loads(json.dumps(cd.REDUCE_SUMMARY))
+        if mode == "invalid":
+            del summary["statistics"]
+        files = [
+            OutFile("merged", cd.write_merged(w / "merged.mtz"), "mtz"),
+            OutFile("unmerged", cd.write_unmerged(w / "scaled.mtz"), "mtz"),
+        ]
+        if mode != "no-log":
+            files.append(OutFile("log", log, "text"))
+        return Output(
+            summary=summary, files=files, blocks=[{"type": "text", "title": "Log", "text": "done"}]
+        )
+
+
+@pytest.fixture
+def stub(cd):
+    Stub.data = cd
+    return Stub

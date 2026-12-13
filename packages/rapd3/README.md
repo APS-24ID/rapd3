@@ -68,6 +68,33 @@ rapd3 describe mxi-reduce # what one declares: question, programs, settings
 The job file stands in for the hub's job record until M1 defines it: a `job_id`, a
 `requester` by id, `settings`, and a `dataset` with its master file and image range.
 
+## The hub: `rapd3.hub` (started)
+
+The hub's record, as a Python layer; its HTTP interface, its message layer and
+the worker come next.
+
+- **The store** is SQLite by default, on the hub's own disk, written against
+  SQLAlchemy 2 so PostgreSQL stays possible. `open_store(path)` brings its schema up
+  to date with the migrations in `rapd3/hub/migrations`, so upgrading rapd3
+  upgrades the store.
+- **Datasets** get their own ids. A repeated signal finds the same dataset, by
+  the sender's own dataset id or by its original location; a new location is
+  recorded as a copy.
+- **Jobs** are always in one condition: queued, running, succeeded, negative,
+  failed, lost or cancelled. Settings are checked against the pipeline's before a
+  job is queued. A job may wait for another, and is cancelled if that one ends
+  without an answer. A lost job is queued again as a new attempt, or ended.
+- **Reports** are taken only from the worker holding that attempt of the job; a
+  repeated final report changes nothing.
+- **A result** is checked as `rapd3 verify` checks it, against every file it
+  names, before it is recorded. One that fails the check is not recorded, and its
+  job ends failed at step `result`. An accepted result goes into the ledger, now a
+  table in the store.
+- **Every change writes its event** in the same transaction, to the ordered event
+  log that live feeds read by `seq`.
+
+Record ids are MongoDB object ids (`rapd3.ids`), made without a MongoDB client.
+
 ## The contract: `rapd3.contract`
 
 The records that cross a boundary, each with a version

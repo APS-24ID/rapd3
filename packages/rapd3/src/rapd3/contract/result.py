@@ -81,11 +81,13 @@ def check_result(
     files: dict[str, Path] | None = None,
     *,
     blocks_limit: int = BLOCKS_LIMIT,
+    all_files: bool = False,
 ) -> list[str]:
     """Every reason the hub would refuse a finished job's result; empty if none.
 
     `files` maps each file reference's name to where the hub holds it, to check
-    sha256, size and hand-over format. A file that is not given is not checked.
+    sha256, size and hand-over format. A file that is not given is not checked,
+    unless `all_files`: the hub must hold every file a result names.
     """
     problems: list[str] = []
     try:
@@ -120,7 +122,9 @@ def check_result(
 
     for f in result.files:
         path = (files or {}).get(f.name)
-        if path is None:
+        if path is None or not path.is_file():
+            if all_files:
+                problems.append(f"{f.name}: the file was not received")
             continue
         sha, size = file_sha256(path)
         if (sha, size) != (f.sha256, f.size):
