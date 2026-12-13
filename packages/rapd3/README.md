@@ -23,9 +23,19 @@ rapd3 worker benchmark /data/sample_1_master.h5 --model model.pdb --hash-alongsi
 - DIMPLE runs only if a model is given with `--model` and `dimple` is on the `PATH`.
   Otherwise the report says it was skipped, and why.
 - The merged MTZ is checked for free-R flags when gemmi is installed.
-- The report is written as JSON (kind `benchmark`, version 1) and printed as a table.
+- Before the chain, each mode times mxi's starts: `mxi find`, each run a fresh
+  process, on the dataset's first 10 and first 20 frames (`--startup-frames N`),
+  three warm runs of each (`--startup-repeat N`). The first run has an empty CUDA
+  kernel cache, as on a newly set-up machine, and the frames are read once
+  beforehand with `mxi readtest`, so a cold disk is not taken for a cold start. The table gives that first run, the
+  warm runs, the fixed cost of each start (twice the warm time on N frames, less
+  the time on 2N) and the first run's extra. These say what a worker would save by
+  starting mxi and its GPU before a dataset's first frame (`anticipated`).
+  `--no-startup` skips them.
+- The report is written as JSON (kind `benchmark`, version 2) and printed as a table.
   The table gives each mxi step's time, the time to a merged MTZ against the
-  30-second target, the whole chain, and the hashing.
+  30-second target, the whole chain, the time `mxi process` spends outside its
+  steps' own times (starting a program for each step), and the hashing.
 
 If a step fails, the table gives the reason mxi printed, for example that Metal on
 Apple GPUs reads only 16-bit frames.

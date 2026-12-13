@@ -119,7 +119,7 @@ def test_command_writes_report_and_table(nxmx, fake_programs, tmp_path, capsys):
     )
     assert code == 0
     report = json.loads(out.read_text())
-    assert report["kind"] == "benchmark" and report["version"] == 1
+    assert report["kind"] == "benchmark" and report["version"] == 2
     assert [(r["mode"], r["repeat"]) for r in report["runs"]] == [
         ("cpu", 1),
         ("gpu", 1),
@@ -164,3 +164,76 @@ def test_unreadable_mtz_is_reported_not_raised(tmp_path):
     result = check_free_r(bad)
     assert result["checked"] is False
     assert "could not read merged.mtz" in result["reason"]
+
+
+def test_startup_runs_cold_then_warm_on_n_and_2n_frames(nxmx, fake_programs, tmp_path):
+    from rapd3.benchmark.startup import measure_startup
+
+    fake_programs()
+    folder = tmp_path / "startup"
+    s = measure_startup(read_dataset(nxmx), folder, mode="gpu", frames=2, repeat=2)
+    assert s.error is None
+    assert [(x.frames, x.cold) for x in s.starts] == [
+        (2, True),
+        (2, False),
+        (4, False),
+        (2, False),
+        (4, False),
+    ]
+    assert "--image-range 1,2" in (folder / "2.rflx").read_text()
+    assert "--image-range 1,4" in (folder / "4.rflx").read_text()
+    calls = (folder / "calls.txt").read_text().splitlines()
+    # The frames are read first; then every run uses --gpu and one kernel cache.
+    assert calls.pop(0) == "readtest 4.rflx"
+    assert len(calls) == 5
+    assert all(c.split()[1:] == ["True", str(folder / "cuda-cache")] for c in calls)
+    assert s.cold_s is not None and s.warm_s is not None and s.warm_double_s is not None
+    assert s.fixed_s == round(max(0.0, 2 * s.warm_s - s.warm_double_s), 3)
+    assert s.cold_extra_s >= 0
+
+
+def test_startup_on_a_short_dataset_skips_the_doubled_run(nxmx, fake_programs, tmp_path):
+    from rapd3.benchmark.startup import measure_startup
+
+    fake_programs()
+    s = measure_startup(read_dataset(nxmx), tmp_path / "s", mode="cpu", frames=3, repeat=2)
+    assert [x.frames for x in s.starts] == [3, 3, 3]
+    assert s.warm_double_s is None and s.fixed_s is None
+    assert "False" in (tmp_path / "s" / "calls.txt").read_text()
+
+
+def test_startup_failure_is_reported(nxmx, fake_programs, tmp_path):
+    from rapd3.benchmark.startup import measure_startup
+
+    fake_programs(fail="find")
+    s = measure_startup(read_dataset(nxmx), tmp_path / "s", mode="gpu", frames=2)
+    assert s.starts == []
+    assert s.error == "mxi find exited 2: mxi find: cannot read the images"
+
+
+def test_command_reports_startup_and_time_outside_steps(nxmx, fake_programs, tmp_path, capsys):
+    fake_programs()
+    out = tmp_path / "report.json"
+    args = ["worker", "benchmark", str(nxmx), "--scratch", str(tmp_path / "s"), "-o", str(out)]
+    assert main([*args, "--startup-frames", "2"]) == 0
+    report = json.loads(out.read_text())
+    assert [s["mode"] for s in report["startups"]] == ["cpu", "gpu"]
+    assert all(s["fixed_s"] is not None for s in report["startups"])
+    assert report["runs"][0]["outside_steps_s"] is not None
+    table = capsys.readouterr().out
+    assert "start-up (mxi find, 2 and 4 frames)" in table
+    assert "fixed cost of each start" in table
+    assert "mxi process outside its steps" in table
+
+
+def test_command_can_skip_startup(nxmx, fake_programs, tmp_path, capsys):
+    fake_programs()
+    out = tmp_path / "report.json"
+    args = ["worker", "benchmark", str(nxmx), "--scratch", str(tmp_path / "s"), "-o", str(out)]
+    assert main([*args, "--no-startup"]) == 0
+    assert json.loads(out.read_text())["startups"] == []
+    assert "start-up" not in capsys.readouterr().out
+
+
+def test_command_refuses_bad_startup_settings(nxmx):
+    assert main(["worker", "benchmark", str(nxmx), "--startup-frames", "0"]) == 2

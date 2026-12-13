@@ -62,6 +62,18 @@ class Run:
         return None
 
     @property
+    def outside_steps_s(self) -> float | None:
+        """mxi process's time not in any step's own: starting each step's program.
+
+        `mxi process` runs each step as a program of its own, so each pays a start.
+        """
+        process = self.step("mxi process")
+        if not (process and process.ok and self.mxi_steps):
+            return None
+        inside = sum(s["seconds"] for s in self.mxi_steps.values())
+        return round(max(0.0, process.seconds - inside), 3)
+
+    @property
     def chain_s(self) -> float | None:
         dimple = self.step("dimple")
         if self.mxi_result_s is None or dimple is None or not dimple.ok:
@@ -72,6 +84,7 @@ class Run:
         d = asdict(self)
         d["mxi_result_s"] = self.mxi_result_s
         d["chain_s"] = self.chain_s
+        d["outside_steps_s"] = self.outside_steps_s
         return d
 
 

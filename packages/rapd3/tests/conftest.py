@@ -12,6 +12,19 @@ import pathlib, sys
 args = sys.argv[1:]
 if args == ["--version"]:
     print("mxi 9.9.9")
+elif args[0] == "readtest":
+    with open("calls.txt", "a") as f:
+        f.write(f"readtest {args[1]}\\n")
+elif args[0] in ("import", "find"):
+    if "{fail}" == args[0]:
+        print(f"mxi {args[0]}: cannot read the images")
+        sys.exit(2)
+    import os
+    out = args[args.index("-o") + 1]
+    pathlib.Path(out).write_text(" ".join(args))
+    if args[0] == "find":
+        with open("calls.txt", "a") as f:
+            f.write(f"{args[1]} {'--gpu' in args} {os.environ.get('CUDA_CACHE_PATH')}\\n")
 elif args[0] == "process":
     if "{fail}" == "process":
         print("mxi index: no lattice found in 12 spots")

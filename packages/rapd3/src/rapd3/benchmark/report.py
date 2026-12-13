@@ -8,9 +8,10 @@ from rapd3 import __version__
 from rapd3.benchmark.chain import Run
 from rapd3.benchmark.dataset import Dataset
 from rapd3.benchmark.hashing import HashResult
+from rapd3.benchmark.startup import Startup
 
 KIND = "benchmark"
-VERSION = 1
+VERSION = 2  # 2 (2026-12-13): startups, and each run's outside_steps_s
 MXI_TARGET_S = 30.0
 
 
@@ -21,6 +22,7 @@ def build_report(
     programs: dict,
     hashing: HashResult | None,
     runs: list[Run],
+    startups: list[Startup] | None = None,
 ) -> dict:
     return {
         "kind": KIND,
@@ -44,6 +46,7 @@ def build_report(
             "sha256": hashing.digests,
         },
         "target_s": MXI_TARGET_S,
+        "startups": [s.to_dict() for s in startups or []],
         "runs": [r.to_dict() for r in runs],
     }
 
@@ -86,12 +89,15 @@ def format_report(report: dict) -> str:
         + [_target(r["mxi_result_s"], report["target_s"]) for r in runs]
     )
     rows.append(["whole chain"] + [_secs(r["chain_s"]) for r in runs])
+    rows.append(["mxi process outside its steps"] + [_secs(r.get("outside_steps_s")) for r in runs])
     rows.append(
         ["hashing alongside"]
         + [_secs((r.get("hash_alongside") or {}).get("seconds")) for r in runs]
     )
     rows.append(["free-R flags"] + [_free_r(r.get("free_r")) for r in runs])
     out.extend(_table(header, rows))
+
+    out.extend(_startup_table(report.get("startups") or []))
 
     skipped = sorted(
         {f"{s['name']}: {s['skipped']}" for r in runs for s in r["steps"] if s["skipped"]}
@@ -107,6 +113,24 @@ def format_report(report: dict) -> str:
         out.extend(f"skipped  {n}" for n in skipped)
         out.extend(f"failed   {n}" for n in failed)
     return "\n".join(out)
+
+
+def _startup_table(startups: list[dict]) -> list[str]:
+    """Cold against warm starts of mxi find, a column for each mode."""
+    if not startups:
+        return []
+    n = startups[0]["frames"]
+    header = [f"start-up (mxi find, {n} and {2 * n} frames)"] + [s["mode"] for s in startups]
+    rows = [
+        ["first run, empty kernel cache"] + [_secs(s["cold_s"]) for s in startups],
+        [f"warm, {n} frames"] + [_secs(s["warm_s"]) for s in startups],
+        [f"warm, {2 * n} frames"] + [_secs(s["warm_double_s"]) for s in startups],
+        ["fixed cost of each start"] + [_secs(s["fixed_s"]) for s in startups],
+        ["first run's extra"] + [_secs(s["cold_extra_s"]) for s in startups],
+    ]
+    out = ["", *_table(header, rows)]
+    out.extend(f"failed   start-up, {s['mode']}: {s['error']}" for s in startups if s["error"])
+    return out
 
 
 def _step_cell(run: dict, name: str) -> str:
