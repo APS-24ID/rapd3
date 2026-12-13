@@ -1,0 +1,184 @@
+"""Each question's summary, as a versioned model (rapd3-result-summary.md 1 to 4).
+
+Adding an optional field keeps a version. Renaming or removing a field, changing
+its meaning or units, or adding a required field makes a new one. Old results
+are never rewritten, so readers read every version they meet.
+
+The same model checks a summary sent in progress (`job.progress`): there any
+part may be missing, and only what is present is checked. The final summary
+gets the full check, which on success needs every part.
+"""
+
+from typing import ClassVar, Literal
+
+from pydantic import Field, ValidationInfo, model_validator
+
+from rapd3.contract.base import Extras, Model, Sha256
+from rapd3.contract.parts import CellSymmetry, Negative, Processing, Resolution, Statistics
+
+PARTIAL = {"partial": True}
+
+
+def _is_partial(info: ValidationInfo) -> bool:
+    return bool(info.context and info.context.get("partial"))
+
+
+class Summary(Model):
+    """What every summary has: a negative answer, if any, and program extras."""
+
+    question: ClassVar[str]
+    version: ClassVar[int]
+    negative_reasons: ClassVar[frozenset[str]]
+    required_on_success: ClassVar[tuple[str, ...]]
+
+    negative: Negative | None = None
+    extras: Extras = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _complete(self, info: ValidationInfo):
+        if self.negative is not None and self.negative.reason not in self.negative_reasons:
+            known = ", ".join(sorted(self.negative_reasons))
+            raise ValueError(f"negative reason {self.negative.reason!r} is not one of {known}")
+        if self.negative is None and not _is_partial(info):
+            missing = [f for f in self.required_on_success if getattr(self, f) is None]
+            if missing:
+                raise ValueError(f"a successful summary has {', '.join(missing)}")
+        return self
+
+    @classmethod
+    def name(cls) -> str:
+        return f"{cls.question}/{cls.version}"
+
+
+class Reduce1(Summary):
+    """`reduce/1`: a reduction, ending with merged data (mxi, then mxi merge).
+
+    A negative summary is filled as far as the job got: a dataset that indexed
+    but would not integrate still has its cell.
+    """
+
+    question: ClassVar[str] = "reduce"
+    version: ClassVar[int] = 1
+    negative_reasons: ClassVar[frozenset[str]] = frozenset(
+        {
+            "no_diffraction",
+            "too_few_spots",
+            "could_not_index",
+            "could_not_integrate",
+            "too_few_reflections",
+            "scaling_failed",
+            "merge_failed",
+        }
+    )
+    required_on_success: ClassVar[tuple[str, ...]] = (
+        "statistics",
+        "resolution",
+        "cell_symmetry",
+        "processing",
+    )
+
+    statistics: Statistics | None = None
+    resolution: Resolution | None = None
+    cell_symmetry: CellSymmetry | None = None
+    processing: Processing | None = None
+
+
+class ModelUsed(Model):
+    """The project model DIMPLE placed, and how."""
+
+    sha256: Sha256
+    project_id: str = Field(min_length=1)
+    file_name: str = Field(min_length=1)
+    placement: Literal["rigid_body", "molecular_replacement"]
+    program: str = Field(min_length=1)
+
+
+class BeforeAfter(Model):
+    before: float | None = None
+    after: float | None = None
+
+
+class Refinement(Model):
+    r_work: BeforeAfter
+    r_free: BeforeAfter
+    rmsd_bonds: float | None = Field(None, ge=0, description="Å")
+    rmsd_angles: float | None = Field(None, ge=0, description="degrees")
+    d_high: float | None = Field(None, gt=0, description="Å")
+    cycles: int | None = Field(None, ge=0)
+    program: str = Field(min_length=1)
+    version: str | None = None
+
+
+class FreeSet(Model):
+    """`reference`: a project's free set, copied and extended. `fresh`: the reduction's.
+
+    With `fresh`, R-free is shown as "free set not matched to the model".
+    """
+
+    kind: Literal["reference", "fresh"]
+    sha256: Sha256 | None = None
+    project_id: str | None = None
+    file_name: str | None = None
+
+    @model_validator(mode="after")
+    def _source(self):
+        named = (self.sha256, self.project_id, self.file_name)
+        if self.kind == "reference" and None in named:
+            raise ValueError("a reference free set names its sha256, project and file")
+        if self.kind == "fresh" and any(v is not None for v in named):
+            raise ValueError("a fresh free set names no file")
+        return self
+
+
+class Residue(Model):
+    chain: str
+    number: str = Field(description="sequence number with any insertion code, e.g. 42A")
+    name: str
+    distance: float = Field(ge=0, description="Å")
+
+
+class Blob(Model):
+    position: tuple[float, float, float] = Field(description="orthogonal Å")
+    peak_sigma: float = Field(description="mFo–DFc")
+    volume: float = Field(ge=0, description="Å³")
+    score: float
+    nearest: list[Residue] = Field(default_factory=list, max_length=3)
+
+
+class FitLigand1(Summary):
+    """`fit-ligand/1`: DIMPLE's figures and density. No verdict on binding."""
+
+    question: ClassVar[str] = "fit-ligand"
+    version: ClassVar[int] = 1
+    negative_reasons: ClassVar[frozenset[str]] = frozenset(
+        {"no_model", "cell_mismatch", "model_did_not_fit"}
+    )
+    required_on_success: ClassVar[tuple[str, ...]] = ("model", "refinement", "free_set")
+
+    model: ModelUsed | None = None
+    refinement: Refinement | None = None
+    free_set: FreeSet | None = None
+    blobs: list[Blob] = Field(default_factory=list, description="largest score first")
+
+    @model_validator(mode="after")
+    def _blob_order(self):
+        scores = [b.score for b in self.blobs]
+        if scores != sorted(scores, reverse=True):
+            raise ValueError("blobs are ordered by score, largest first")
+        return self
+
+
+SUMMARIES: dict[str, type[Summary]] = {c.name(): c for c in (Reduce1, FitLigand1)}
+
+
+def summary_model(name: str) -> type[Summary]:
+    """The model for a summary version such as "reduce/1"."""
+    try:
+        return SUMMARIES[name]
+    except KeyError:
+        raise ValueError(f"no summary {name!r}; known: {', '.join(sorted(SUMMARIES))}") from None
+
+
+def validate_summary(name: str, data: dict, *, partial: bool = False) -> Summary:
+    """Check a summary as the hub does: fully when a job finishes, by type mid-job."""
+    return summary_model(name).model_validate(data, context=PARTIAL if partial else None)

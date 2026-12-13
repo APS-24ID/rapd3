@@ -19,6 +19,8 @@ _Amended 2026-12-06:_ what is hashed, made definite after a review of the phase 
 - **A record hash is computed over the stored document as written**, in canonical JSON, never by re-serialising a stored result through a newer summary model. Copied display values and any second-version copy of a record are outside the hash, like annotations.
 - **Files on storage are checked by whatever can read them**: `rapd3 verify` from a machine that reads the location, and the copier as it copies. The hub records the checksums workers report but does not claim to have checked files it cannot read.
 
+_Amended 2026-12-13:_ when the contract was built, the maintainer decided that the record hash also covers the **display blocks**. A result is written once, so hashing its blocks costs nothing, and without them a page could be shown altered tables or plots under a hash that still checks. The hash is taken over the whole stored document except `record_hash` and `annotations`, so it covers the result's ids, question, summary version and `supersedes` as well.
+
 ## Why
 
 Provenance listed beside a result shows how it was made, but not that the result, or anything it was built on, is unchanged since. A record hash that covers its inputs' hashes shows both: changing any earlier result breaks every hash after it. The ledger adds what the hashes cannot: that no result was removed, reordered or slipped in later. An anchor published outside the hub extends that to the hub's own operator.

@@ -39,3 +39,49 @@ rapd3 worker benchmark /data/sample_1_master.h5 --model model.pdb --hash-alongsi
 
 If a step fails, the table gives the reason mxi printed, for example that Metal on
 Apple GPUs reads only 16-bit frames.
+
+## The contract: `rapd3.contract`
+
+The records that cross a boundary, each with a version
+([what a result holds](../../docs/research/rapd3-result-summary.md), ADRs 0007 and 0008).
+
+- **Summaries.** `reduce/1` and `fit-ligand/1`, Pydantic models built from shared parts
+  (`Statistics`, `Resolution`, `CellSymmetry`, `Processing`, `Negative`, `FileRef`).
+  `validate_summary(name, data)` checks a final summary, which on success needs every
+  part; with `partial=True` it checks a summary sent in progress by type only. A figure a
+  program did not report is stored as `null`.
+- **File roles.** Each question's roles, when each is required, and a check of each
+  role's hand-over format, read with gemmi: for example, `merged` is a merged MTZ with
+  a `FreeR_flag` column, and `model` is mmCIF with atoms.
+- **Display blocks.** `keyvalue`, `table`, `plot`, `image`, `text` and `viewer3d`, with
+  a limit of 256 KB for a result's blocks together.
+- **Results.** `seal(document)` sets the input hash and the record hash, both sha256
+  over RFC 8785 canonical JSON. The record hash covers the whole stored document,
+  display blocks included, except `record_hash` and `annotations`.
+  `check_result(document, files)` lists every reason the hub would refuse a finished
+  job's result.
+- **The ledger.** An append-only chain of record hashes, kept for now as a JSON Lines
+  file.
+
+## `rapd3 verify`
+
+Checks a result back through its lineage to the data:
+
+```bash
+rapd3 verify result.json --results results/ --ledger ledger.jsonl \
+    --storage results=/mnt/rapd3-results --projects projects/
+```
+
+- Recomputes each result's record hash and input hash from the stored document, and
+  checks its summary against its version.
+- Checks each file against its sha256 where this machine can read it. `--storage
+  NAME=ROOT` says where a storage location is mounted. Files held on the hub are not
+  checked yet.
+- Follows each input result (from the documents in `--results`) back to the
+  diffraction data, whose files it hashes (`--no-data` skips that), and checks project
+  files in `--projects`.
+- Checks the result's place in the ledger, and that the ledger's chain is whole.
+
+Anything it cannot reach is reported as "not checked". It exits 0 when everything is
+verified, 3 when it is only partly verified, and 1 when a check fails. A matching hash
+shows that a result is unchanged, not that it is right.

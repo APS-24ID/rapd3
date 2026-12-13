@@ -101,3 +101,20 @@ def nxmx(tmp_path) -> Path:
         data["data_000001"] = h5py.ExternalLink("x_000001.h5", "/data")
         f["entry/instrument/detector/pixel_mask"] = h5py.ExternalLink("x_meta.h5", "/mask")
     return master
+
+
+def _load_contract_data():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "rapd3_contract_data", Path(__file__).with_name("contract_data.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="session")
+def cd():
+    """Builders of synthetic results (contract_data.py); importlib mode cannot import it."""
+    return _load_contract_data()

@@ -11,8 +11,11 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
+    "gemmi>=0.7.5",
     "h5py>=3.16.0",
     "hdf5plugin>=7.1.0",
+    "pydantic>=2.10",
+    "rfc8785>=0.1.4",
 ]
 classifiers = [
     "Development Status :: 1 - Planning",

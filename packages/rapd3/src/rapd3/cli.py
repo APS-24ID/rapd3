@@ -4,6 +4,7 @@ import argparse
 
 from rapd3 import __version__
 from rapd3.benchmark import command as benchmark
+from rapd3.contract import command as verify
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -17,6 +18,8 @@ def build_parser() -> argparse.ArgumentParser:
     worker_commands = worker.add_subparsers(title="commands", metavar="COMMAND")
     benchmark.add_parser(worker_commands)
     worker.set_defaults(func=lambda _args: worker.print_help() or 0)
+
+    verify.add_parser(commands)
     return parser
 
 
