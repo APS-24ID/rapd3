@@ -4,7 +4,14 @@
 beamline = "beamline-a"   # the default for streams that name no beamline
 
 [redis]
+# Either one server:
 url = "redis://beamline-redis.example.org:6379/0"
+# or, with Redis Sentinel, the sentinels and the name they know the master by
+# (the sender reads from the master and follows it through a failover):
+# sentinels = ["redis-1.example.org:26379", "redis-2.example.org:26379", "redis-3.example.org:26379"]
+# service = "beamline"
+# sentinel_username = "rapd3_sender"                          # if the sentinels need sign-in
+# sentinel_password_file = "~/.config/rapd3/sentinel-password"
 # username = "rapd3_sender"
 # A file of mode 600 holding only the password.
 # password_file = "~/.config/rapd3/beamline-redis-password"

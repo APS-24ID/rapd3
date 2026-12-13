@@ -52,7 +52,7 @@ class StreamConfig:
 @dataclass(frozen=True)
 class SenderConfig:
     beamline: str | None  # the default for streams that name none
-    redis_url: str
+    redis_url: str | None  # one Redis server; or sentinels and a service, not both
     streams: tuple[StreamConfig, ...]
     log_directory: Path
     storage_name: str
@@ -60,6 +60,10 @@ class SenderConfig:
     stat_files: bool = False
     redis_username: str | None = None
     password_file: Path | None = None
+    sentinels: tuple[tuple[str, int], ...] = ()  # Sentinel's (host, port) for each
+    service: str | None = None  # the name the sentinels know the master by
+    sentinel_username: str | None = None
+    sentinel_password_file: Path | None = None
     group: str = "rapd3-sender"
     consumer: str = field(default_factory=socket.gethostname)
     start: str = "new"
@@ -74,12 +78,26 @@ class SenderConfig:
 
     def password(self) -> str | None:
         """Read the Redis password, refusing a file others can read."""
-        if self.password_file is None:
-            return None
-        mode = self.password_file.stat().st_mode
-        if mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise ConfigError(f"{self.password_file} can be read by others; run chmod 600 on it")
-        return self.password_file.read_text().strip()
+        return _secret(self.password_file)
+
+    def sentinel_password(self) -> str | None:
+        """Read the sentinels' password, if they need one."""
+        return _secret(self.sentinel_password_file)
+
+
+def _secret(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise ConfigError(f"{path} can be read by others; run chmod 600 on it")
+    return path.read_text().strip()
+
+
+def _address(text: str) -> tuple[str, int]:
+    host, sep, port = str(text).rpartition(":")
+    if not sep or not host or not port.isdigit():
+        raise ConfigError(f"sentinel {text!r} is not host:port")
+    return host, int(port)
 
 
 def _path(value: str) -> Path:
@@ -137,13 +155,25 @@ def parse(site: dict) -> SenderConfig:
     if start not in ("new", "all"):
         raise ConfigError(f"[reader] start is {start!r}, not 'new' or 'all'")
 
+    sentinels = tuple(_address(a) for a in redis.get("sentinels", []))
+    url = redis.get("url")
+    if bool(url) == bool(sentinels):
+        raise ConfigError("[redis] needs either url, or sentinels and service, not both")
+    if sentinels and not redis.get("service"):
+        raise ConfigError("[redis] sentinels need the service the master is known by")
+
     password_file = redis.get("password_file")
+    sentinel_password_file = redis.get("sentinel_password_file")
     root = storage.get("root")
     return SenderConfig(
         beamline=default_beamline,
-        redis_url=redis["url"],
+        redis_url=url,
         redis_username=redis.get("username"),
         password_file=_path(password_file) if password_file else None,
+        sentinels=sentinels,
+        service=redis.get("service"),
+        sentinel_username=redis.get("sentinel_username"),
+        sentinel_password_file=_path(sentinel_password_file) if sentinel_password_file else None,
         streams=tuple(streams),
         group=reader.get("group", "rapd3-sender"),
         consumer=reader.get("consumer") or socket.gethostname(),

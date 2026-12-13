@@ -541,3 +541,140 @@ def test_restart_mid_collection_remembers_from_the_log(server, tmp_path):
     body = logged(tmp_path)[-1]["signal"]["body"]
     assert body["state"] == "complete"
     assert body["files"] == ["project_x/xtal_7_master.h5"]
+
+
+# Redis Sentinel
+
+
+def sentinel_site(tmp_path) -> dict:
+    data = example(tmp_path)
+    del data["redis"]["url"]
+    data["redis"].update(
+        sentinels=["r1.example.org:26379", "r2.example.org:26379", "r3.example.org:26379"],
+        service="beamline",
+    )
+    return data
+
+
+def test_sentinels_are_read_from_the_site_file(tmp_path):
+    config = parse(sentinel_site(tmp_path))
+    assert config.redis_url is None
+    assert config.sentinels[0] == ("r1.example.org", 26379)
+    assert config.service == "beamline"
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"url": "redis://x:6379"}, "not both"),
+        ({"service": None}, "service"),
+        ({"sentinels": ["no-port"]}, "host:port"),
+    ],
+)
+def test_bad_sentinel_settings_are_refused(tmp_path, change, message):
+    data = sentinel_site(tmp_path)
+    for key, value in change.items():
+        if value is None:
+            del data["redis"][key]
+        else:
+            data["redis"][key] = value
+    with pytest.raises(ConfigError, match=message):
+        parse(data)
+
+
+def test_connect_asks_the_sentinels_for_the_master(tmp_path, monkeypatch):
+    from rapd3_necat.sender import follow
+
+    secret = tmp_path / "sentinel-password"
+    secret.write_text("s3\n")
+    os.chmod(secret, 0o600)
+    data = sentinel_site(tmp_path)
+    data["redis"].update(sentinel_username="watcher", sentinel_password_file=str(secret))
+    calls = {}
+
+    class FakeSentinel:
+        def __init__(self, sentinels, sentinel_kwargs):
+            calls["sentinels"], calls["sentinel_kwargs"] = sentinels, sentinel_kwargs
+
+        def master_for(self, service, **options):
+            calls["service"], calls["options"] = service, options
+            return "master client"
+
+    monkeypatch.setattr(follow, "Sentinel", FakeSentinel)
+    assert follow.connect(parse(data)) == "master client"
+    assert calls["sentinels"][2] == ("r3.example.org", 26379)
+    assert calls["sentinel_kwargs"]["username"] == "watcher"
+    assert calls["sentinel_kwargs"]["password"] == "s3"
+    assert calls["service"] == "beamline"
+    assert calls["options"]["decode_responses"] is True
+
+
+def test_entries_delivered_again_after_a_failover_change_nothing(server, tmp_path):
+    r = client(server)
+    data = example(tmp_path)
+    data["reader"].update(block_ms=10, consumer="test")
+    config = parse(data)
+    f = Follower(client(server), config, EntryLog(config.log_directory))
+    f.step()
+    r.xadd(STREAM, REQUESTED)
+    r.xadd(STREAM, flat("running"))
+    r.xadd(STREAM, flat("success"))
+    f.step()
+    # The new master never got the group's last position: everything comes again.
+    r.xgroup_setid(STREAM, config.group, id="0")
+    f.step()
+    f.log.close()
+    records = logged(tmp_path)
+    assert [x.get("redelivered", False) for x in records] == [False] * 3 + [True] * 3
+    assert {x["no_signal"] for x in records[3:]} == {
+        "already logged; delivered again (after a failover or a crash before XACK)"
+    }
+    assert len(f.memory) == 0  # the requested entry did not reopen the collection
+
+
+def test_restart_recognises_entries_it_logged_before(server, tmp_path):
+    r = client(server)
+    data = example(tmp_path)
+    data["reader"].update(block_ms=10, consumer="test")
+    config = parse(data)
+    first = Follower(client(server), config, EntryLog(config.log_directory))
+    first.step()
+    r.xadd(STREAM, REQUESTED)
+    first.step()
+    first.log.close()
+    r.xgroup_setid(STREAM, config.group, id="0")
+
+    again = Follower(client(server), config, EntryLog(config.log_directory))
+    now = datetime.now(UTC)
+    again.recall(entrylog.read(config.log_directory, now - timedelta(days=2), now))
+    again.step()
+    again.log.close()
+    assert logged(tmp_path)[-1]["redelivered"] is True
+
+
+def test_run_reconnects_after_losing_the_master(server, tmp_path, monkeypatch):
+    import redis as redis_module
+
+    r = client(server)
+    r.xadd(STREAM, entry())
+    f, _ = follower(server, tmp_path, start="all")
+    monkeypatch.setattr("rapd3_necat.sender.follow.MAX_BACKOFF_S", 0.01)
+    real_step, failures = f.step, []
+
+    def step():
+        if not failures:
+            failures.append(1)
+            raise redis_module.ConnectionError("The previous master is now a slave")
+        real_step()
+
+    f.step = step
+    stop = threading.Event()
+    thread = threading.Thread(target=f.run, args=(stop,))
+    thread.start()
+    for _ in range(300):
+        if f.entries_logged:
+            break
+        stop.wait(0.01)
+    stop.set()
+    thread.join(timeout=5)
+    assert failures == [1] and f.entries_logged == 1

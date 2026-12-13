@@ -11,17 +11,27 @@ RAPD 2's monitors keep their positions and pending lists:
 
 After a restart it first reads its own pending entries, so an entry read but not
 logged is read again rather than lost.
+
+With Sentinel, the sender asks the sentinels for the master and reads only from
+it, since `XREADGROUP` and `XACK` change the group. On a failover the client
+raises a connection error, the sender reconnects through the sentinels and
+re-reads its pending entries. Replication is asynchronous, so the new master may
+lack the last acknowledgements and deliver those entries again: an entry already
+logged is logged again marked `redelivered`, and changes nothing the sender
+remembers about its collection.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+from collections import OrderedDict
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
 import redis
+from redis.sentinel import Sentinel
 
 from rapd3_necat.sender.config import SenderConfig, StreamConfig
 from rapd3_necat.sender.entrylog import EntryLog
@@ -31,18 +41,33 @@ from rapd3_necat.sender.records import RecordMemory
 log = logging.getLogger(__name__)
 
 MAX_BACKOFF_S = 60.0
+SEEN_LIMIT = 200_000  # entry ids remembered to recognise a redelivery
+
+REDELIVERED = "already logged; delivered again (after a failover or a crash before XACK)"
 
 
 def connect(config: SenderConfig) -> redis.Redis:
-    return redis.Redis.from_url(
-        config.redis_url,
-        username=config.redis_username,
-        password=config.password(),
-        decode_responses=True,
+    """A client for the master: one fixed server, or the one the sentinels name."""
+    options = {
+        "username": config.redis_username,
+        "password": config.password(),
+        "decode_responses": True,
         # Longer than a blocking read, so a quiet stream is not taken for a lost link.
-        socket_timeout=config.block_ms / 1000 + 10,
-        socket_connect_timeout=10,
+        "socket_timeout": config.block_ms / 1000 + 10,
+        "socket_connect_timeout": 10,
+    }
+    if not config.sentinels:
+        return redis.Redis.from_url(config.redis_url, **options)
+    sentinel = Sentinel(
+        list(config.sentinels),
+        sentinel_kwargs={
+            "username": config.sentinel_username,
+            "password": config.sentinel_password(),
+            "socket_timeout": 5,
+            "socket_connect_timeout": 5,
+        },
     )
+    return sentinel.master_for(config.service, **options)
 
 
 class Follower:
@@ -57,6 +82,7 @@ class Follower:
         self.config = config
         self.log = entry_log
         self.memory = memory if memory is not None else RecordMemory()
+        self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()  # entries logged
         self.streams = {s.name: s for s in config.streams}
         self.ready: set[str] = set()  # streams whose group exists
         self._waiting_logged: set[str] = set()
@@ -131,6 +157,13 @@ class Follower:
         self, stream: StreamConfig, entry_id: str, fields: dict[str, str] | None
     ) -> dict[str, Any]:
         record: dict[str, Any] = {"stream": stream.name, "id": entry_id}
+        if (stream.name, entry_id) in self.seen:
+            record["fields"] = fields or None
+            record["redelivered"] = True
+            record["no_signal"] = REDELIVERED
+            log.warning("%s %s delivered again; logged before", stream.name, entry_id)
+            return record
+        self._saw(stream.name, entry_id)
         if not fields:
             # A pending entry whose data the stream has since trimmed away.
             record["fields"] = None
@@ -155,15 +188,24 @@ class Follower:
             record["problems"] = reading.problems
         return record
 
+    def _saw(self, stream: str, entry_id: str) -> None:
+        self.seen[(stream, entry_id)] = None
+        while len(self.seen) > SEEN_LIMIT:
+            self.seen.popitem(last=False)
+
     def recall(self, records: Iterable[dict[str, Any]]) -> None:
-        """Rebuild the record memory from earlier log lines, oldest first.
+        """Rebuild what the sender knew from earlier log lines, oldest first.
 
         Without it, a restart in the middle of a collection would give a `success`
-        with no directory or sample name.
+        with no directory or sample name, and an entry delivered again after a
+        failover would look new.
         """
         for record in records:
             fields = record.get("fields")
-            if record.get("stream") not in self.streams or not fields:
+            if record.get("stream") not in self.streams or record.get("redelivered"):
+                continue
+            self._saw(record["stream"], record["id"])
+            if not fields:
                 continue
             record_id = record_id_of(self.config, fields)
             if not record_id:

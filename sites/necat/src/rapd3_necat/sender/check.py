@@ -133,7 +133,7 @@ def table(result: Check, group: str) -> str:
             continue
         lines.append(
             f"{s.name}: {s.in_stream} in stream, {s.logged} logged, "
-            f"{len(s.missing)} missing, {len(s.gone)} logged but trimmed since"
+            f"{len(s.missing)} missing, {len(s.gone)} logged but no longer in the stream"
         )
         if s.missing:
             shown = ", ".join(s.missing[:5]) + (" ..." if len(s.missing) > 5 else "")
