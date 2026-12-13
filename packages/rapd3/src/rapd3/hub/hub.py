@@ -286,6 +286,7 @@ class Hub:
             if job.waits_for and s.get(Job, job.waits_for).state != "succeeded":
                 raise JobStateError(f"job {job_id} waits for {job.waits_for}")
             job.state, job.worker, job.started_at = "running", worker, self.clock()
+            job.waiting = None
             self._event(s, added, "job.started", job=job, worker=worker)
             return job
 
@@ -434,6 +435,21 @@ class Hub:
         """The job, if `worker` holds this attempt of it; otherwise `StaleReport`."""
         with self.sessions() as s:
             return self._held(s, job_id, attempt, worker)
+
+    def set_waiting(self, job_id: str, waiting: dict) -> bool:
+        """Why no worker has taken a queued job; a `job.waiting` event only when it changes."""
+        with self._write() as (s, added):
+            job = self._job(s, job_id)
+            if job.state != "queued" or job.waiting == waiting:
+                return False
+            job.waiting = waiting
+            self._event(s, added, "job.waiting", job=job, **waiting)
+            return True
+
+    def record_event(self, kind: str, **body) -> dict:
+        """An event about no job or dataset, such as `pool.versions_changed`."""
+        with self._write() as (s, added):
+            return event_dict(self._event(s, added, kind, **body))
 
     def running_jobs(self) -> list[Job]:
         with self.sessions() as s:

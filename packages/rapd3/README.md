@@ -128,6 +128,11 @@ results location.
   its pipeline, read its dataset's storage location and accept its priority.
   Heartbeats show which workers are alive; a job past its time limit is stopped
   and fails with "time limit"; a cancel not answered in 30 s ends the job anyway.
+  A job no free worker can take stays queued and says why, on the job and in a
+  `job.waiting` event when the reason changes: workers that take it are busy or
+  offline, or none in the pool can, with each worker's reason (`mxi 1.2.0 is
+  below 1.3.5`, `does not read beamline`). A worker's program versions changing,
+  or falling below a pipeline's minimum, is a `pool.versions_changed` event.
 
 Record ids are MongoDB object ids (`rapd3.ids`), made without a MongoDB client.
 
@@ -157,6 +162,11 @@ It says what it takes and reads, waits on its own stream, and runs each job as a
 worker with it and a cancel stops every program the job started. It sends each
 step, renews its heartbeat, and acknowledges a job only once the hub has recorded
 its result. Offers left from before a restart are given back, not run.
+
+At start, and every hour while idle, it finds each pipeline's programs on the
+machine with their versions (`rapd3.worker.probe`). It takes only the pipelines
+it can run, and tells the hub why not for the rest: a program not found, below
+the wrapper's minimum version, or no GPU. A change goes to the hub at once.
 
 ## The contract: `rapd3.contract`
 

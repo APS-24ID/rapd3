@@ -62,6 +62,7 @@ def version_tuple(version: str | None) -> tuple[int, ...] | None:
 
 class Mxi:
     program: ClassVar[str] = "mxi"
+    minimum: ClassVar[str] = ".".join(map(str, MINIMUM))
     uses_gpu: ClassVar[bool] = True
 
     def __init__(self, runner: Runner, *, threads: int = 0, executable: str = "mxi"):

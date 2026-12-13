@@ -22,9 +22,13 @@ ENTRY_POINTS = "rapd3.pipelines"
 
 
 class Wrapper(Protocol):
-    """One program: its name, how to ask its version, and what it can use."""
+    """One program: its name, the oldest version it works with, and how to ask the version.
+
+    `minimum` is optional (None: any version); a site may set a higher one.
+    """
 
     program: ClassVar[str]
+    minimum: ClassVar[str | None]
 
     @staticmethod
     def probe(program: str) -> str | None: ...

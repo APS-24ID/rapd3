@@ -30,7 +30,8 @@ from pathlib import Path
 
 from rapd3.bus import Bus, Message
 from rapd3.hub.client import HubClient
-from rapd3.runner.pipeline import installed
+from rapd3.runner.pipeline import find_pipeline, installed
+from rapd3.worker.probe import capabilities
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ class Worker:
         command: list[str] | None = None,
         available: Callable[[], list[str]] = installed,
         upload_to: HubClient | None = None,
+        find: Callable[[str], type] = find_pipeline,
+        reprobe_s: float = 3600.0,
     ):
         self.name, self.bus = name, bus
         self.results_root = Path(results_root).resolve()
@@ -67,25 +70,50 @@ class Worker:
         self.resend_s, self.stop_grace_s = resend_s, stop_grace_s
         self.command = command or [sys.executable, "-m", "rapd3"]
         self.available = available
+        self.find, self.reprobe_s = find, reprobe_s
+        self.found: tuple[list[str], dict, dict] | None = None  # takes, cannot, programs
+        self.probed_at = 0.0
         self.upload_to = upload_to  # files go to the hub, not the results location
         self.holding: str | None = None
         self.jobs, self.control = f"jobs:{name}", f"control:{name}"
 
     # What it says about itself
 
-    def pipelines(self) -> list[str]:
+    def probe(self) -> bool:
+        """Find what this machine can run, now; whether it changed since the last probe."""
         here = self.available()
-        if self.takes is None:
-            return here
-        missing = [p for p in self.takes if p not in here]
-        if missing:
-            log.warning("told to take %s, which are not installed", ", ".join(missing))
-        return [p for p in self.takes if p in here]
+        names = here if self.takes is None else self.takes
+        takes, cannot, programs = capabilities(
+            [n for n in names if n in here], gpu=self.gpu, find=self.find
+        )
+        for name in names:
+            if name not in here:
+                cannot[name] = "not installed"
+        changed = self.found is not None and (
+            self.found[:2] != (takes, cannot)
+            or {k: v["version"] for k, v in self.found[2].items()}
+            != {k: v["version"] for k, v in programs.items()}
+        )
+        self.found, self.probed_at = (takes, cannot, programs), time.monotonic()
+        for name, reason in cannot.items():
+            log.warning("cannot take %s: %s", name, reason)
+        return changed
+
+    def pipelines(self) -> list[str]:
+        """The pipelines it takes and can run, as last probed."""
+        if self.found is None:
+            self.probe()
+        here = self.available()
+        return [p for p in self.found[0] if p in here]
 
     def ready_body(self, abandoned: list[dict] | None = None) -> dict:
+        if self.found is None:
+            self.probe()
+        _takes, cannot, programs = self.found
         return {
             "takes": self.pipelines(),
-            "has": {"cores": os.cpu_count(), "gpu": self.gpu},
+            "cannot": cannot,
+            "has": {"cores": os.cpu_count(), "gpu": self.gpu, "programs": programs},
             "storage": self.storage,
             "rank": self.rank,
             "min_priority": self.min_priority,
@@ -101,6 +129,7 @@ class Worker:
         beating = threading.Thread(target=self._beat, args=(stop,), daemon=True)
         self._beat_once()
         beating.start()
+        self.probe()
         self._send("worker.ready", self.ready_body(self._abandon()))
         log.info("worker %s ready for %s", self.name, ", ".join(self.pipelines()) or "nothing")
         while not stop.is_set():
@@ -112,6 +141,9 @@ class Worker:
                     self._send("worker.ready", self.ready_body())
                 else:  # a cancel or confirmation for a job no longer here
                     self.bus.ack(self.name, self.control, message.entry_id)
+            if time.monotonic() - self.probed_at >= self.reprobe_s and self.probe():
+                log.info("its programs changed; telling the hub")
+                self._send("worker.ready", self.ready_body())
         self._send("worker.stopping", {"giving_up": False})
         self.bus.delete_key(f"hb:{self.name}")
 

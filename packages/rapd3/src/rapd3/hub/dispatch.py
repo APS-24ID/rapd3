@@ -14,9 +14,15 @@ One `tick` does, in order (signalling note, sections 6 to 9):
 
 Every event the hub records also goes onto the `events` stream.
 
-Not yet here: hold times for high-priority jobs, minimum program versions, a
-worker's paused pipelines, `job.waiting` events, and resending events after a
-crash between the store and the stream (section 14, item 2).
+A job that no free worker can take is left queued, with why kept on the job and
+sent as `job.waiting` when the reason changes: workers that take it are busy or
+offline, or none in the pool can, with each worker's reason. A worker's program
+versions changing, or falling below a pipeline's minimum, is a
+`pool.versions_changed` event for staff.
+
+Not yet here: hold times for high-priority jobs, a site's own minimum versions,
+a worker's paused pipelines, and resending events after a crash between the
+store and the stream (section 14, item 2).
 """
 
 import logging
@@ -151,7 +157,32 @@ class Dispatcher:
             job = self.hub.job(held)
             if job.state == "running" and job.worker == worker:
                 self._lose(job, f"{worker} said it was ready while holding it")
+        before = self.hub.worker(worker).ready
         self.hub.set_worker(worker, "idle", ready=body)
+        self._versions(worker, before, body)
+
+    def _versions(self, worker: str, before: dict | None, now: dict) -> None:
+        """A worker's programs changed, or one is below a pipeline's minimum: tell staff."""
+        old = ((before or {}).get("has") or {}).get("programs") or {}
+        new = (now.get("has") or {}).get("programs") or {}
+        changes = [
+            {
+                "program": p,
+                "old": (old.get(p) or {}).get("version"),
+                "new": (new.get(p) or {}).get("version"),
+            }
+            for p in sorted(set(old) | set(new))
+            if before is not None
+            and (old.get(p) or {}).get("version") != (new.get(p) or {}).get("version")
+        ]
+        below = {k: v for k, v in (now.get("cannot") or {}).items() if " is below " in v}
+        was_below = {
+            k: v for k, v in ((before or {}).get("cannot") or {}).items() if " is below " in v
+        }
+        if changes or below != was_below:
+            self.hub.record_event(
+                "pool.versions_changed", worker=worker, changes=changes, below_minimum=below
+            )
 
     def _finished(self, worker: str, body: dict) -> None:
         job_id, attempt, outcome = body["job_id"], body["attempt"], body["outcome"]
@@ -253,45 +284,91 @@ class Dispatcher:
     # 4. Offers
 
     def assign(self) -> int:
+        """Offer each job that can start; for one that cannot, record why (`job.waiting`)."""
         offered = 0
-        idle = [
-            w
-            for w in self.hub.workers()
+        workers = self.hub.workers()
+        available = {
+            w.name
+            for w in workers
             if w.state == "idle" and self.bus.get_key(f"hb:{w.name}") == "idle"
-        ]
+        }
+        taken: set[str] = set()
         for job in self.hub.ready_jobs():
-            choice = self._choose(job, idle)
-            if choice is None:
+            fits, reasons = self._qualify(job, workers)
+            free = [f for f in fits if f[3].name in available]
+            if free:
+                best = min(free, key=lambda f: f[:3])
+                self.offer(job, best[3].name, best[4])
+                available.discard(best[3].name)
+                taken.add(best[3].name)
+                offered += 1
                 continue
-            worker, location = choice
-            self.offer(job, worker.name, location)
-            idle.remove(worker)
-            offered += 1
+            for f in fits:
+                w = f[3]
+                reasons[w.name] = (
+                    f"busy with job {w.job_id}"
+                    if w.state == "busy"
+                    else "busy"
+                    if w.name in taken
+                    else "offline"
+                )
+            why = self._why(job, fits, reasons)
+            if why != job.waiting:
+                self.hub.set_waiting(job.id, why)
         return offered
 
-    def _choose(self, job: Job, idle: list) -> tuple | None:
+    @staticmethod
+    def _why(job: Job, fits: list, reasons: dict[str, str]) -> dict:
+        if any(not r.startswith("offline") for r in (reasons[f[3].name] for f in fits)):
+            n = len(fits)
+            message = (
+                f"{n} worker{'s' if n > 1 else ''} that can take it {'are' if n > 1 else 'is'} busy"
+            )
+            return {"why": "busy", "message": message, "workers": reasons}
+        if fits:
+            return {
+                "why": "offline",
+                "message": "the workers that can take it are offline",
+                "workers": reasons,
+            }
+        message = (
+            f"no worker in the pool can take {job.pipeline}"
+            if reasons
+            else "the pool has no workers"
+        )
+        return {"why": "none_can", "message": message, "workers": reasons}
+
+    def _qualify(self, job: Job, workers: list) -> tuple[list, dict[str, str]]:
+        """The workers that could run the job, ignoring whether they are free, and why
+        each other worker cannot."""
         dataset = self.hub.dataset(job.dataset_id) if job.dataset_id else None
-        fits = []
-        for worker in idle:
-            ready = worker.ready or {}
+        fits, reasons = [], {}
+        for worker in workers:
+            ready = worker.ready
+            if ready is None:
+                reasons[worker.name] = "has not said what it can run"
+                continue
             if job.pipeline not in ready.get("takes", []):
+                reasons[worker.name] = (
+                    ready.get("cannot", {}).get(job.pipeline) or f"does not take {job.pipeline}"
+                )
                 continue
             minimum = ready.get("min_priority")
             if minimum is not None and job.priority < minimum:
+                reasons[worker.name] = f"takes priority {minimum} and above"
                 continue
             location = None
             if dataset is not None:
                 reads = ready.get("storage", {})
                 location = next((loc for loc in dataset.locations if loc.storage in reads), None)
                 if location is None:
+                    stores = ", ".join(sorted({loc.storage for loc in dataset.locations}))
+                    reasons[worker.name] = f"does not read {stores}"
                     continue
             fits.append(
                 (ready.get("rank", 5), worker.idle_since or "", worker.name, worker, location)
             )
-        if not fits:
-            return None
-        best = min(fits, key=lambda f: f[:3])
-        return best[3], best[4]
+        return fits, reasons
 
     def offer(self, job: Job, worker: str, location) -> None:
         """Record the job as the worker's, then put the offer on the worker's stream."""

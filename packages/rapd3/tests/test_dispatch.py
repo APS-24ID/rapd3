@@ -12,6 +12,7 @@ from rapd3.hub.dispatch import Dispatcher
 from rapd3.worker import Worker
 
 PERSON = {"kind": "person", "id": "u1"}
+STUB: dict[str, type] = {}  # the stub pipeline, by name, set by `place`
 STUB_RUN = [sys.executable, str(Path(__file__).with_name("stub_run.py"))]
 
 
@@ -26,6 +27,7 @@ class Clock:
 @pytest.fixture
 def place(tmp_path, stub):
     """A hub, its message layer and its results folder, all on this machine."""
+    STUB["stub-reduce"] = stub
     hub = Hub(open_store(tmp_path / "store.db"), pipelines=lambda n: {"stub-reduce": stub}[n])
     bus = LocalBus(tmp_path / "bus.db")
     results = tmp_path / "results"
@@ -45,6 +47,7 @@ def _worker(bus, results, name="w1", **kw):
         "resend_s": 1,
         "stop_grace_s": 2,
         "available": lambda: ["stub-reduce"],
+        "find": lambda n: STUB[n],
     } | kw
     return Worker(name, bus, **options)
 
@@ -273,3 +276,94 @@ def test_a_worker_refuses_an_offer_it_cannot_run(place, running, nxmx):
     _until(dispatcher, lambda: hub.job(job.id).attempt == 2)
     lost = [e for e in hub.events_after() if e["kind"] == "job.lost"][0]
     assert "refused by w1" in lost["reason"]
+
+
+# Why a job waits, and what workers have
+
+
+def _waiting(hub, job):
+    return hub.job(job.id).waiting
+
+
+def test_a_job_no_worker_can_take_says_why_worker_by_worker(place, nxmx):
+    hub, bus, _, dispatcher, _ = place
+    job = _queue(hub, nxmx)
+    dispatcher.tick()
+    assert _waiting(hub, job) == {
+        "why": "none_can",
+        "message": "the pool has no workers",
+        "workers": {},
+    }
+    _ready(hub, bus, "old", takes=[], cannot={"stub-reduce": "mxi 1.2.0 is below 1.3.5"})
+    _ready(hub, bus, "far", storage={"beamline": "/mnt"})
+    _ready(hub, bus, "picky", min_priority=5)
+    dispatcher.tick()
+    waiting = _waiting(hub, job)
+    assert waiting["why"] == "none_can"
+    assert waiting["message"] == "no worker in the pool can take stub-reduce"
+    assert waiting["workers"] == {
+        "old": "mxi 1.2.0 is below 1.3.5",
+        "far": "does not read local",
+        "picky": "takes priority 5 and above",
+    }
+    events = [e for e in hub.events_after() if e["kind"] == "job.waiting"]
+    assert len(events) == 2  # once per change, not once per tick
+    dispatcher.tick()
+    assert len([e for e in hub.events_after() if e["kind"] == "job.waiting"]) == 2
+
+
+def test_a_job_waiting_for_a_busy_worker_says_so_and_is_offered_when_it_is_free(place, nxmx):
+    hub, bus, _, dispatcher, _ = place
+    _ready(hub, bus, "w1")
+    first, second = _queue(hub, nxmx), _queue(hub, nxmx)
+    dispatcher.tick()
+    assert hub.job(first.id).worker == "w1"
+    assert _waiting(hub, second) == {
+        "why": "busy",
+        "message": "1 worker that can take it is busy",
+        "workers": {"w1": "busy"},
+    }
+    dispatcher.tick()
+    assert _waiting(hub, second)["workers"] == {"w1": f"busy with job {first.id}"}
+    bus.delete_key("hb:w1")
+    hub.set_worker("w1", "idle", ready=hub.worker("w1").ready)
+    dispatcher.tick()
+    assert _waiting(hub, second)["why"] == "offline"
+
+
+def test_a_worker_reports_its_programs_and_staff_hear_when_they_change(place, nxmx):
+    hub, bus, _, dispatcher, _ = place
+    programs = {"mxi": {"path": "/opt/mxi", "version": "1.3.5", "probed": "x"}}
+    _ready(hub, bus, "w1", has={"programs": programs})
+    dispatcher.tick()
+    assert hub.worker("w1").ready["has"]["programs"]["mxi"]["version"] == "1.3.5"
+    assert [e for e in hub.events_after() if e["kind"] == "pool.versions_changed"] == []
+    newer = {"mxi": {"path": "/opt/mxi", "version": "1.4.0", "probed": "y"}}
+    _ready(hub, bus, "w1", has={"programs": newer})
+    dispatcher.tick()
+    changed = [e for e in hub.events_after() if e["kind"] == "pool.versions_changed"]
+    assert len(changed) == 1 and changed[0]["worker"] == "w1"
+    assert changed[0]["changes"] == [{"program": "mxi", "old": "1.3.5", "new": "1.4.0"}]
+    assert changed[0]["dataset_id"] is None and changed[0]["job_id"] is None
+    _ready(
+        hub,
+        bus,
+        "w1",
+        takes=[],
+        has={"programs": newer},
+        cannot={"stub-reduce": "mxi 1.2.0 is below 1.3.5"},
+    )
+    dispatcher.tick()
+    changed = [e for e in hub.events_after() if e["kind"] == "pool.versions_changed"]
+    assert changed[-1]["below_minimum"] == {"stub-reduce": "mxi 1.2.0 is below 1.3.5"}
+
+
+def test_a_real_worker_says_what_it_cannot_run(place, running):
+    hub, bus, results, dispatcher, _ = place
+    hub.add_worker("w1")
+    running(_worker(bus, results, takes=["stub-reduce", "mxi-reduce"]))
+    _until(dispatcher, lambda: hub.worker("w1").state == "idle")
+    ready = hub.worker("w1").ready
+    assert ready["takes"] == ["stub-reduce"]
+    assert ready["cannot"] == {"mxi-reduce": "not installed"}
+    assert "programs" in ready["has"]

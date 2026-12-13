@@ -307,6 +307,9 @@ def describe_event(event: dict) -> str:
         case "job.step":
             figures = _figures(event.get("summary_partial") or {})
             return f"{at}  {event['step']} done" + (f": {figures}" if figures else "")
+        case "job.waiting":
+            reasons = "; ".join(f"{w}: {r}" for w, r in event.get("workers", {}).items())
+            return f"{at}  waiting: {event['message']}" + (f" ({reasons})" if reasons else "")
         case "job.lost":
             again = "queued again" if event["requeued"] else "ended"
             return f"{at}  lost ({event['reason']}); {again}"

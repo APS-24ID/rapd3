@@ -85,6 +85,8 @@ class Job(Base):
     step: Mapped[str | None] = mapped_column(String(100))
     reason: Mapped[str | None] = mapped_column(String(2000))
     partial: Mapped[dict | None] = mapped_column(JSON)
+    # why no worker has taken it: {"why": "busy" | "none_can", "message", "workers"}
+    waiting: Mapped[dict | None] = mapped_column(JSON)
     result_id: Mapped[str | None] = mapped_column(ID)
 
     __table_args__ = (Index("ix_jobs_state_priority", "state", "priority", "queued_at"),)

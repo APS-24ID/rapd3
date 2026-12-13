@@ -41,6 +41,7 @@ class Place:
     """A whole single-machine rapd3, in threads: hub, dispatch, HTTP, and workers."""
 
     def __init__(self, tmp_path, stub):
+        self.stub = stub
         self.hub = Hub(open_store(tmp_path / "store.db"), pipelines=_finder(stub))
         self.bus = LocalBus(tmp_path / "bus.db")
         self.results, self.files = tmp_path / "results", tmp_path / "files"
@@ -84,6 +85,7 @@ class Place:
             expiry_s=2,
             resend_s=1,
             available=lambda: ["stub-reduce"],
+            find=_finder(self.stub),
             upload_to=HubClient(self.url, token=token) if upload else None,
         )
         thread = threading.Thread(target=worker.serve, args=(self.stop,), daemon=True)
@@ -155,7 +157,7 @@ def test_process_follows_a_job_live_to_its_result(place, nxmx):
     job = place.queue(nxmx)
     out = io.StringIO()
     assert follow(place.client, job["job_id"], out=out) == 0
-    lines = out.getvalue().splitlines()
+    lines = [line for line in out.getvalue().splitlines() if "waiting:" not in line]
     assert lines[0].endswith("queued") and "started on w1 (attempt 1)" in lines[1]
     assert "index done: 90% indexed" in lines[2]
     assert "succeeded: P 21 21 21" in lines[-2] and lines[-1].strip().startswith("result ")
@@ -241,3 +243,13 @@ def test_worker_start_hands_the_upload_setting_to_the_worker(tmp_path):
     client = HubClient("http://127.0.0.1:9")
     worker = _make_worker("up", place, LocalBus(tmp_path / "bus.db"), args, upload_to=client)
     assert worker.upload_to is client and worker.rank == 1
+
+
+def test_process_shows_why_a_job_waits(place, nxmx):
+    from rapd3.hub.command import describe_event
+
+    job = place.queue(nxmx)
+    events = place.client.events(job_id=job["job_id"])
+    next(events)  # queued
+    line = describe_event(next(events))
+    assert line.endswith("waiting: the pool has no workers")
