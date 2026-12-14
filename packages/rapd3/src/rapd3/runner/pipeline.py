@@ -118,7 +118,8 @@ class Output:
 class Pipeline(Protocol):
     """A pipeline. Two declarations are optional: `reads_images` (default True), and
     `needs`, the files it takes besides images, by name: each `result:<role>` for a
-    file of another job's result, or `project_file` for a file of a project.
+    file of another job's result, or `project_file` for a file of a project; with a
+    trailing `?` (`project_file?`) the file may be left out.
     """
 
     name: ClassVar[str]
@@ -137,7 +138,13 @@ def reads_images(pipeline: type) -> bool:
 
 
 def needs(pipeline: type) -> dict[str, str]:
-    return dict(getattr(pipeline, "needs", {}))
+    """The kind of each file the pipeline takes besides images, by name."""
+    return {k: v.removesuffix("?") for k, v in getattr(pipeline, "needs", {}).items()}
+
+
+def required(pipeline: type) -> list[str]:
+    """The names of the files it cannot run without."""
+    return [k for k, v in getattr(pipeline, "needs", {}).items() if not v.endswith("?")]
 
 
 def find_pipeline(name: str) -> type:
@@ -163,7 +170,7 @@ def describe(pipeline: type) -> dict:
         "programs": [w.program for w in pipeline.wrappers],
         "uses_gpu": pipeline.uses_gpu,
         "reads_images": reads_images(pipeline),
-        "needs": needs(pipeline),
+        "needs": dict(getattr(pipeline, "needs", {})),
         "settings": pipeline.Settings.model_json_schema(),
     }
 

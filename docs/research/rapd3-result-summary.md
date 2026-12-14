@@ -108,7 +108,7 @@ DIMPLE places the project's model in the new data, refines it and lists the dens
 |---|---|
 | `model` | Which project model was used (sha256 and the project file it came from), and how it was placed: `rigid_body` or `molecular_replacement`, naming the program |
 | `refinement` | `r_work` and `r_free`, each `before` and `after`; RMS deviations of bonds and angles; `d_high` used; number of cycles; program and version |
-| `free_set` | `reference`, with the sha256 and project file of the reference free set whose flags were copied and extended, or `fresh`, the flags from the reduction. With `fresh`, R-free is shown as "free set not matched to the model", because the model was refined against another free set (*added 2026-12-06*, P 8.1 decision 31) |
+| `free_set` | `reference`, with the sha256 and project file of the reference free set whose flags were copied and extended, and optionally how many reflections were `copied` and `extended` (*added 2026-12-14*), or `fresh`, the flags from the reduction. With `fresh`, R-free is shown as "free set not matched to the model", because the model was refined against another free set (*added 2026-12-06*, P 8.1 decision 31) |
 | `blobs` | Ordered by score, largest first, up to a site limit (default 10). Each: `position` (orthogonal Å), `peak_sigma` (mFo–DFc), `volume` (Å³), `score`, and `nearest`: up to three residues as chain, number and name, with distance in Å. An empty list is a valid success |
 
 - **No verdict on binding.** A rule that decides whether a ligand or fragment bound belongs later, to planner rules (ADR 0004) or the fragment-screening phase, where it can be tested against known hits. Until then people and later steps judge from `blobs`.

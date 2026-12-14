@@ -81,6 +81,7 @@ rapd3 process /data/sample_1_master.h5              # queue mxi-reduce and follo
 rapd3 process /data/sample_2_master.h5 --set d_min=1.8 --no-follow
 rapd3 process /data/sample_3_master.h5 --model apo.cif  # then DIMPLE, with nobody asking
 rapd3 refine <job or result id> --model apo.cif     # DIMPLE on a reduction already done
+rapd3 refine <job or result id> --model apo.cif --free-set apo-refined.mtz  # its free set
 rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this machine
 rapd3 verify --local ~/.local/share/rapd3 <result id> # check a result back to the data
 ```

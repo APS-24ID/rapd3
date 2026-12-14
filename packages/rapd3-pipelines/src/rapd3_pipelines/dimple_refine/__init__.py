@@ -3,13 +3,16 @@
 It answers `fit-ligand` with a `fit-ligand/1` summary: how the model was placed,
 R and R-free before and after refinement, the free set used, and the unmodelled
 blobs, measured. It reads no images: its inputs are the `merged` file of a
-reduction's result and a model, a project file (PDB or mmCIF).
+reduction's result, a model, and optionally a reference free set, both project
+files.
 
 DIMPLE runs with its normal refinement (decided 2026-11-30): rigid body, 4 cycles
 of jelly-body and 8 of restrained refinement, molecular replacement when R is
-above 0.4 after the rigid body. It keeps the reduction's own free-R flags
-(`dimple -R -`), so R-free is marked as not matched to the model; a project's
-reference free set (decision 31) comes later.
+above 0.4 after the rigid body. Given a reference free set (decision 31), usually
+the reflections the model was refined against, it copies that set's flags and
+extends them to the new data (`free_set.py`). Without one it keeps the
+reduction's own flags (`dimple -R -`), and R-free is marked as not matched to the
+model.
 
 DIMPLE stopping because no molecular replacement solution was found, or because
 the model cannot fit the cell, is a negative answer; any other stop is a failure.
@@ -21,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.runner.pipeline import Context, Failed, Negative, OutFile, Output
 from rapd3_pipelines.dimple_refine import summary as s
+from rapd3_pipelines.dimple_refine.free_set import FreeSetError, prepare
 from rapd3_pipelines.wrappers.dimple import Dimple, DimpleError
 
 
@@ -44,7 +48,11 @@ class DimpleRefine:
     wrappers: ClassVar[tuple[type, ...]] = (Dimple,)
     uses_gpu: ClassVar[bool] = False
     reads_images: ClassVar[bool] = False
-    needs: ClassVar[dict[str, str]] = {"merged": "result:merged", "model": "project_file"}
+    needs: ClassVar[dict[str, str]] = {
+        "merged": "result:merged",
+        "model": "project_file",
+        "free_set": "project_file?",
+    }
 
     def run(self, ctx: Context) -> Output:
         st: Settings = ctx.settings
@@ -54,10 +62,32 @@ class DimpleRefine:
             raise Failed("dimple", "dimple did not report its version; is CCP4 set up?")
         # DIMPLE tells PDB from mmCIF by the name, so the model keeps its own.
         name = model.ref["name"]
+        free_flags, free_set = "-", {"kind": "fresh"}
+        if reference := ctx.inputs.get("free_set"):
+            try:
+                ready = prepare(
+                    reference.path,
+                    merged.path,
+                    ctx.workdir / "reference-free.mtz",
+                    name=reference.ref["name"],
+                )
+            except FreeSetError as error:
+                raise Failed("free set", str(error)) from None
+            free_flags = str(ready.path)
+            free_set = {
+                "kind": "reference",
+                "sha256": reference.ref["sha256"],
+                "project_id": reference.ref["project_id"],
+                "file_name": reference.ref["name"],
+                "copied": ready.copied,
+                "extended": ready.extended,
+            }
+            ctx.progress("free set", {"free_set": free_set})
         try:
             run = dimple.run(
                 merged.path,
                 model.path,
+                free_flags=free_flags,
                 mr_when_r=st.mr_when_r,
                 jelly=st.jelly_cycles,
                 restr_cycles=st.restr_cycles,
@@ -69,7 +99,7 @@ class DimpleRefine:
             if error.negative:
                 raise Negative(error.negative, error.reason, files=[log]) from None
             raise Failed("dimple", error.reason) from None
-        result = s.fit_summary(run, model.ref, name)
+        result = s.fit_summary(run, model.ref, name, free_set)
         if result["refinement"] is None:
             raise Failed("dimple", "its log has no refinement")
         return Output(

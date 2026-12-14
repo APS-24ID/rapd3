@@ -75,6 +75,12 @@ class Place:
 def _model_options(parser: argparse.ArgumentParser, text: str, *, required=False) -> None:
     parser.add_argument("--model", type=Path, required=required, help=text)
     parser.add_argument(
+        "--free-set",
+        type=Path,
+        help="the reflections the model was refined against (MTZ or mmCIF), whose "
+        "free-R flags DIMPLE copies and extends; without it, the reduction's own",
+    )
+    parser.add_argument(
         "--project",
         help="the project to keep the model in (default: this machine's own, until "
         "projects are records)",
@@ -425,27 +431,36 @@ def main_process(args: argparse.Namespace) -> int:
 def _queue_refine(client: HubClient, place: Place, args, job_id: str, name: str) -> str | None:
     """Keep the model as a project file and queue dimple-refine on the job's merged data."""
     model = args.model.expanduser().resolve()
-    if not model.is_file():
-        print(f"rapd3 {name}: no file {model}", file=sys.stderr)
-        return None
+    free = args.free_set.expanduser().resolve() if args.free_set else None
+    for path in (model, free):
+        if path and not path.is_file():
+            print(f"rapd3 {name}: no file {path}", file=sys.stderr)
+            return None
     project = args.project or place.project_id()
+    inputs = [
+        {"as": "merged", "kind": "result", "job_id": job_id, "role": "merged"},
+        {"as": "model", "kind": "project_file", "project_id": project, "name": model.name},
+    ]
     try:
         kept = client.add_project_file(project, model, kind="model")
+        if free:
+            client.add_project_file(project, free, kind="free_set")
+            inputs.append(
+                {"as": "free_set", "kind": "project_file", "project_id": project, "name": free.name}
+            )
         fit = client.queue_job(
             pipeline="dimple-refine",
             settings=dict(_setting(t) for t in args.set_dimple),
             priority=args.priority,
             requester={"kind": "person", "id": os.environ.get("USER", "cli")},
-            inputs=[
-                {"as": "merged", "kind": "result", "job_id": job_id, "role": "merged"},
-                {"as": "model", "kind": "project_file", "project_id": project, "name": model.name},
-            ],
+            inputs=inputs,
         )
     except (HubError, httpx.HTTPError, ValueError) as error:
         print(f"rapd3 {name}: {error}", file=sys.stderr)
         return None
     print(
-        f"job {fit['job_id']} queued: dimple-refine with {model.name} "
+        f"job {fit['job_id']} queued: dimple-refine with {model.name}"
+        f"{f' and the free set of {free.name}' if free else ''} "
         f"({'kept' if kept['new'] else 'already kept'} in project {project})",
         flush=True,
     )
@@ -529,6 +544,8 @@ def _figures(summary: dict, step: str | None = None) -> str:
         placed = (summary.get("model") or {}).get("placement")
         if placed:
             parts.append(placed.replace("_", " "))
+        if (summary.get("free_set") or {}).get("kind") == "reference":
+            parts.append("reference free set")
         blobs = summary.get("blobs") or []
         if blobs:
             top = blobs[0]
@@ -539,6 +556,13 @@ def _figures(summary: dict, step: str | None = None) -> str:
         elif "blobs" in summary:
             parts.append("no blobs")
         return ", ".join(parts)
+    if step == "free set" and (free := summary.get("free_set")):
+        copied, extended = free.get("copied") or 0, free.get("extended") or 0
+        if copied + extended:
+            return (
+                f"{free.get('file_name')}: flags copied for {copied:,} reflections, "
+                f"extended to {extended:,}"
+            )
     processing = summary.get("processing") or {}
     if step == "index":
         spots = (summary.get("extras") or {}).get("mxi.spots")

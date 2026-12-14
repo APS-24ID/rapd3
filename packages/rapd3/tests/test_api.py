@@ -286,6 +286,12 @@ def test_each_step_shows_what_it_found():
     integrate = {**index, "processing": {**index["processing"], "mosaicity": {"value": 0.0802}}}
     assert _figures(integrate, "integrate") == "mosaicity 0.080°"
     assert _figures(index) == "98% indexed"
+    free = {
+        "free_set": {"kind": "reference", "file_name": "apo.mtz", "copied": 5467, "extended": 15955}
+    }
+    assert _figures(free, "free set") == (
+        "apo.mtz: flags copied for 5,467 reflections, extended to 15,955"
+    )
 
 
 # Jobs given files besides images: a model, and another job's merged file
@@ -411,6 +417,11 @@ def test_a_jobs_inputs_are_checked_when_it_is_queued(place, nxmx, tmp_path):
     refused([*good, {**good[0], "as": "extra"}], 422, "takes no input 'extra'")
     refused([{**good[0], "role": "unmerged"}, good[1]], 422, "is a result's merged")
     refused([good[0], {**good[1], "name": "missing.cif"}], 404, "no file 'missing.cif'")
+    free = {"as": "free_set", "kind": "project_file", "project_id": PROJECT, "name": "x.mtz"}
+    refused([*good, free], 404, "no file 'x.mtz'")  # optional, but if given it must exist
+    _model(place, tmp_path, name="x.mtz")
+    given = place.client.queue_job(pipeline="stub-fit", inputs=[*good, free])
+    assert [i["as"] for i in given["inputs"]] == ["merged", "model", "free_set"]
     refused([{**good[0], "job_id": "6b1f80000000000000000bbb"}, good[1]], 404, "no job")
     place.client.cancel(reduce["job_id"], "not wanted")
     refused(good, 409, "has ended cancelled")

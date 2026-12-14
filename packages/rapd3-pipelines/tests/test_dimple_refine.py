@@ -185,3 +185,158 @@ def test_dimples_log_is_read_section_by_section(tmp_path):
     assert log["refmac5 rigid"]["ncyc"] == 10
     assert log["refmac5 rigid"]["args"] == "HKLIN a.mtz\nXYZIN b.pdb"
     assert log["refmac5 rigid #2"]["output_cell"] == [1.0, 2.5]
+
+
+# The reference free set (decision 31)
+
+
+def _reflections(path, *, d_min=2.0, flags=None, sg="P 21 21 21", cell=(30, 40, 50, 90, 90, 90)):
+    """A small merged MTZ; `flags(index)` gives each FreeR_flag, else none."""
+    import gemmi
+    import numpy as np
+
+    mtz = gemmi.Mtz(with_base=True)
+    mtz.spacegroup = gemmi.SpaceGroup(sg)
+    mtz.set_cell_for_all(gemmi.UnitCell(*cell))
+    mtz.add_dataset("x")
+    mtz.add_column("F", "F")
+    if flags:
+        mtz.add_column("FreeR_flag", "I")
+    hkl = gemmi.make_miller_array(mtz.cell, mtz.spacegroup, d_min)
+    rows = [[*h, 10.0, *([flags(i)] if flags else [])] for i, h in enumerate(hkl.tolist())]
+    mtz.set_data(np.array(rows, dtype=np.float32))
+    mtz.write_to_file(str(path))
+    return path
+
+
+def _flags(path):
+    import gemmi
+    import numpy as np
+
+    mtz = gemmi.read_mtz_file(str(path))
+    return dict(
+        zip(
+            map(tuple, np.array(mtz.make_miller_array()).tolist()),
+            np.array(mtz.column_with_label("FreeR_flag")).tolist(),
+            strict=True,
+        )
+    )
+
+
+def test_phenix_flags_are_rewritten_as_ccp4s_and_counted(tmp_path):
+    from rapd3_pipelines.dimple_refine.free_set import prepare
+
+    data = _reflections(tmp_path / "data.mtz", d_min=1.5)
+    reference = _reflections(tmp_path / "ref.mtz", d_min=2.5, flags=lambda i: i % 10 == 3)
+    ready = prepare(reference, data, tmp_path / "ready.mtz")
+    assert (ready.column, ready.test_value) == ("FreeR_flag", 1)
+    assert ready.test_fraction == pytest.approx(0.1, abs=0.01)
+    before, after = _flags(reference), _flags(tmp_path / "ready.mtz")
+    assert after.keys() == before.keys()
+    assert all((after[h] == 0) == (before[h] == 1) for h in before)  # the same test set
+    assert max(after.values()) == 9  # so CCP4 extends it at 1 in 10
+    assert ready.copied == len(before)
+    assert ready.copied + ready.extended == len(_flags_or_hkl(data))
+
+
+def _flags_or_hkl(path):
+    import gemmi
+
+    return gemmi.read_mtz_file(str(path)).make_miller_array()
+
+
+def test_ccp4_flags_and_mmcif_structure_factors_are_read(tmp_path):
+    import gemmi
+
+    from rapd3_pipelines.dimple_refine.free_set import prepare
+
+    data = _reflections(tmp_path / "data.mtz")
+    ccp4 = _reflections(tmp_path / "ccp4.mtz", flags=lambda i: i % 20)
+    ready = prepare(ccp4, data, tmp_path / "a.mtz")
+    assert ready.test_value == 0 and ready.extended == 0
+    cif = tmp_path / "1abc-sf.cif"
+    cif.write_text(gemmi.MtzToCif().write_cif_to_string(gemmi.read_mtz_file(str(ccp4))))
+    ready = prepare(cif, data, tmp_path / "b.mtz")
+    assert ready.test_value == 0 and ready.test_fraction == pytest.approx(0.05, abs=0.01)
+    assert {h for h, v in _flags(tmp_path / "b.mtz").items() if v == 0} == {
+        h for h, v in _flags(ccp4).items() if v == 0
+    }
+
+
+@pytest.mark.parametrize(
+    ("reference", "message"),
+    [
+        (dict(sg="P 2 2 2"), "point group"),  # the same point group is fine
+        (dict(sg="P 1 21 1", cell=(30, 40, 50, 90, 100, 90)), "point group 2"),
+        (dict(cell=(33, 40, 50, 90, 90, 90)), "cell a is 33.00"),
+        (dict(flags=lambda i: 1), "the same free-R flag"),
+        (dict(flags=lambda i: i % 2), "50.0% of reflections"),
+        (dict(flags=None), "no free-R flags"),
+    ],
+)
+def test_a_reference_that_cannot_serve_is_refused(tmp_path, reference, message):
+    from rapd3_pipelines.dimple_refine.free_set import FreeSetError, prepare
+
+    data = _reflections(tmp_path / "data.mtz")
+    options = {"flags": lambda i: i % 20} | reference
+    path = _reflections(tmp_path / "ref.mtz", **options)
+    if message == "point group":
+        prepare(path, data, tmp_path / "ready.mtz")
+        return
+    with pytest.raises(FreeSetError, match=message):
+        prepare(path, data, tmp_path / "ready.mtz")
+    garbage = tmp_path / "garbage.cif"
+    garbage.write_text("data_x\n_cell.length_a 30\n")
+    with pytest.raises(FreeSetError, match="holds no reflections"):
+        prepare(garbage, data, tmp_path / "ready.mtz")
+
+
+def _with_reference(tmp_path, reference):
+    job = _job(tmp_path)
+    merged = _reflections(tmp_path / "merged.mtz", d_min=1.5)
+    job["inputs"][0]["sha256"] = _sha(merged)
+    job["inputs"].append(
+        {
+            "as": "free_set",
+            "kind": "project_file",
+            "project_id": PROJECT,
+            "name": reference.name,
+            "sha256": _sha(reference),
+            "path": str(reference),
+        }
+    )
+    return job
+
+
+def test_a_reference_free_set_is_copied_extended_and_recorded(tmp_path, fake_dimple):
+    reference = _reflections(tmp_path / "refined.mtz", d_min=2.5, flags=lambda i: i % 10 == 3)
+    done = run_job(DimpleRefine, _with_reference(tmp_path, reference), tmp_path / "work")
+    assert done.outcome == "succeeded", done.problems
+    s = done.document["summary"]
+    validate_summary("fit-ligand/1", s)
+    copied = len(_flags(reference))
+    assert s["free_set"] == {
+        "kind": "reference",
+        "sha256": _sha(reference),
+        "project_id": PROJECT,
+        "file_name": "refined.mtz",
+        "copied": copied,
+        "extended": len(_flags_or_hkl(tmp_path / "merged.mtz")) - copied,
+    }
+    p = done.document["provenance"]
+    assert [i.get("name") for i in p["inputs"]] == [None, "start.cif", "refined.mtz"]
+    command = p["execution"]["programs"][0]["command"]
+    assert command[1] == "-R" and command[2].endswith("reference-free.mtz")
+    overview = {i["label"]: i["value"] for i in done.document["blocks"][0]["items"]}
+    assert overview["Free set"].startswith("refined.mtz, the project's reference (copied for")
+
+
+def test_a_reference_in_another_crystal_form_fails_the_job_before_dimple(tmp_path, fake_dimple):
+    reference = _reflections(
+        tmp_path / "other.mtz", flags=lambda i: i % 20, cell=(36, 40, 50, 90, 90, 90)
+    )
+    done = run_job(DimpleRefine, _with_reference(tmp_path, reference), tmp_path / "work")
+    assert done.outcome == "failed"
+    assert done.document["step"] == "free set"
+    assert "cell a is 36.00" in done.document["reason"]
+    assert not (tmp_path / "work" / "dimple").exists()

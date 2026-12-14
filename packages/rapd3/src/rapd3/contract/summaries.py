@@ -119,13 +119,21 @@ class FreeSet(Model):
     sha256: Sha256 | None = None
     project_id: str | None = None
     file_name: str | None = None
+    copied: int | None = Field(
+        None, ge=0, description="reflections whose flags were copied from the reference"
+    )
+    extended: int | None = Field(
+        None, ge=0, description="reflections given new flags, usually beyond its resolution"
+    )
 
     @model_validator(mode="after")
     def _source(self):
         named = (self.sha256, self.project_id, self.file_name)
         if self.kind == "reference" and None in named:
             raise ValueError("a reference free set names its sha256, project and file")
-        if self.kind == "fresh" and any(v is not None for v in named):
+        if self.kind == "fresh" and any(
+            v is not None for v in (*named, self.copied, self.extended)
+        ):
             raise ValueError("a fresh free set names no file")
         return self
 

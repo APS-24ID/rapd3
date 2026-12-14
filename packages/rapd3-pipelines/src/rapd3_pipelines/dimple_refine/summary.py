@@ -147,7 +147,9 @@ def _nearest(st: gemmi.Structure, pos: gemmi.Position) -> list[dict]:
     ]
 
 
-def fit_summary(run: DimpleRun, model_ref: dict, model_name: str) -> dict:
+def fit_summary(
+    run: DimpleRun, model_ref: dict, model_name: str, free_set: dict | None = None
+) -> dict:
     where, program = placement(run)
     return {
         "model": {
@@ -158,9 +160,20 @@ def fit_summary(run: DimpleRun, model_ref: dict, model_name: str) -> dict:
             "program": program,
         },
         "refinement": refinement(run),
-        "free_set": {"kind": "fresh"},
+        "free_set": free_set or {"kind": "fresh"},
         "blobs": blobs(run),
     }
+
+
+def _free_set(free_set: dict) -> str:
+    if free_set["kind"] == "fresh":
+        return "the reduction's own, not matched to the model"
+    text = f"{free_set['file_name']}, the project's reference"
+    copied, extended = free_set.get("copied"), free_set.get("extended")
+    if copied is not None and extended is not None and copied + extended:
+        text += f" (copied for {copied / (copied + extended):.0%} of reflections"
+        text += f", extended for {extended:,})" if extended else ")"
+    return text
 
 
 def blocks(summary: dict) -> list[dict]:
@@ -188,9 +201,7 @@ def blocks(summary: dict) -> list[dict]:
         {"label": "R-free", "value": change(ref["r_free"]), "unit": None},
         {
             "label": "Free set",
-            "value": "the reduction's own, not matched to the model"
-            if summary["free_set"]["kind"] == "fresh"
-            else "the project's reference set",
+            "value": _free_set(summary["free_set"]),
             "unit": None,
         },
         {"label": "Resolution", "value": _fmt(ref.get("d_high"), "{:.2f}"), "unit": "Å"},

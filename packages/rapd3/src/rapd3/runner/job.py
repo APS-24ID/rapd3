@@ -47,6 +47,7 @@ from rapd3.runner.pipeline import (
     Negative,
     needs,
     reads_images,
+    required,
     secret_names,
     secret_values,
 )
@@ -307,7 +308,7 @@ def take_inputs(pipeline: type, given: list[dict]) -> dict[str, InputFile]:
     Raises ValueError naming the first input that is missing, of the wrong kind,
     unreadable, or not the file its sha256 says.
     """
-    wanted = needs(pipeline)
+    wanted, must = needs(pipeline), required(pipeline)
     by_name: dict[str, dict] = {}
     for item in given:
         name = item.get("as")
@@ -320,7 +321,9 @@ def take_inputs(pipeline: type, given: list[dict]) -> dict[str, InputFile]:
     for name, kind in wanted.items():
         item = by_name.get(name)
         if item is None:
-            raise ValueError(f"no input {name!r} ({kind})")
+            if name in must:
+                raise ValueError(f"no input {name!r} ({kind})")
+            continue
         if kind.startswith("result:"):
             if item.get("kind") != "result" or item.get("role") != kind.removeprefix("result:"):
                 raise ValueError(f"input {name!r} is not a result's {kind.removeprefix('result:')}")

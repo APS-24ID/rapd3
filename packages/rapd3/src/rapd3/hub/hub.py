@@ -38,7 +38,7 @@ from rapd3.hub.models import (
 )
 from rapd3.hub.store import WRITE
 from rapd3.ids import new_id
-from rapd3.runner.pipeline import find_pipeline, needs
+from rapd3.runner.pipeline import find_pipeline, needs, required
 
 log = logging.getLogger(__name__)
 
@@ -298,7 +298,7 @@ class Hub:
                 raise BadSettings(f"{declared.name} takes no input {name!r}")
         if len(set(names)) != len(names):
             raise BadSettings("an input is given twice")
-        if missing := [n for n in wanted if n not in names]:
+        if missing := [n for n in required(declared) if n not in names]:
             raise BadSettings(f"{declared.name} needs {', '.join(missing)}")
         for item in inputs:
             name, kind = item["as"], wanted[item["as"]]

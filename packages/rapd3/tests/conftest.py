@@ -204,7 +204,11 @@ class StubFit:
     wrappers: ClassVar[tuple] = ()
     uses_gpu: ClassVar[bool] = False
     reads_images: ClassVar[bool] = False
-    needs: ClassVar[dict] = {"merged": "result:merged", "model": "project_file"}
+    needs: ClassVar[dict] = {
+        "merged": "result:merged",
+        "model": "project_file",
+        "free_set": "project_file?",
+    }
     data = None
 
     def run(self, ctx):

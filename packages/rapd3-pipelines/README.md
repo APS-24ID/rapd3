@@ -59,19 +59,28 @@ crystal's answer; any other is a failure.
 
 ```bash
 rapd3 process /data/sample_1_master.h5 --model apo.cif     # mxi-reduce, then this
-rapd3 refine <reduction job or result> --model apo.cif
+rapd3 refine <reduction job or result> --model apo.cif --free-set apo-refined.mtz
 rapd3 describe dimple-refine
 ```
 
 - Reads no images. It `needs` the `merged` file of a reduction's result and a model,
-  a project file (PDB or mmCIF).
+  a project file (PDB or mmCIF), and takes a reference free set if given one.
 - DIMPLE runs with its normal refinement: rigid body, 4 jelly-body and 8 restrained
   cycles, molecular replacement when R stays above 0.4 (`mr_when_r`, `jelly_cycles`,
   `restr_cycles`, `blob_search`).
-- It keeps the reduction's own free-R flags (`dimple -R -`; mxi marks the test set
-  0, as CCP4 does), so the summary's free set is `fresh`: not matched to the model.
-  Without `-R -` DIMPLE replaces the flags with its own. A project's reference free
-  set (decision 31) comes later.
+- **The free set.** Given a reference free set (decision 31), usually the
+  reflections the model was refined against, as MTZ or as mmCIF structure factors
+  from the PDB, it takes that set's flags (`free_set.py`). Which value marks the test
+  set is read from them: 0 for CCP4's 0 to 19, the rarer of 0 and 1 otherwise
+  (PHENIX writes 1; the PDB's `status` 'f' is read as 0). They are rewritten in
+  CCP4's convention so that DIMPLE (`-R`) copies them and gives reflections the
+  reference lacks, usually those beyond its resolution, flags in the same fraction.
+  The summary's free set is `reference`, with the file's sha256 and how many
+  reflections were copied and extended. A reference in another point group, or
+  with a cell more than 5% away, fails the job before DIMPLE starts.
+- Without one it keeps the reduction's own flags (`dimple -R -`; mxi marks the
+  test set 0, as CCP4 does), so the summary's free set is `fresh`: not matched to
+  the model. Without `-R` DIMPLE replaces the flags with its own.
 - The summary: how the model was placed (rigid body or molecular replacement, and
   by what), R and R-free before and after, RMSDs, cycles, REFMAC's version, and each
   blob find-blobs reports, measured here with gemmi: its peak in the mFo–DFc map in
