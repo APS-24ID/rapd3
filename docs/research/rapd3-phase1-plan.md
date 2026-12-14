@@ -152,6 +152,16 @@ Inference: on these figures mxi's integration step alone takes about 27 seconds 
 
 **Results in users' directories (decided 2026-11-30).** RAPD 2 copies each result's archive files into the user's process directory and adds their checksums to `SHA1SUMS` there (`src/sites/site_adapters/necat_remote.py`). rapd3 keeps this at NE-CAT through a *copier* in `rapd3-necat`: a small program that reads the `events` stream and copies each finished result's files, with checksums. It is the only rapd3 process with write access to users' file space. It is built in M4 and stays switched off, by a site setting, until M6 (decision 25).
 
+**Getting results to remote (added 2026-12-14).** A read of remote's code shows its page lists collections from the beamline's own events, keyed by the controls' record id, with no RAPD 2 results shown yet: nothing there depends on RAPD 2's messages, so decision 25 stands as written. remote's server already reads a Redis stream through a consumer group, so following `events` is a pattern it has. The record id is the join: the sender carries it as `source_ids`, and the hub keeps it as the dataset's source id. rapd3's side, each a small item:
+
+- *M3:* every `job.*` event carries its dataset's source and source id, not only `dataset_id`, so a consumer can place a job on its row without asking the hub.
+- *M3:* a reader's Redis user, made like a sender's (`rapd3 redis --reader USER`), which may read `events` through its own consumer group and acknowledge, and nothing else: no adding, no other keys.
+- *M2 and M4:* `session_id` and `group_id` on dataset and job events once datasets belong to sessions, so a consumer can filter by both; an event with no session is for staff only.
+- *M4:* the shared record (`rapd3-mongo`), from which remote reads a result in full.
+- *Open:* files and full results for remote before the shared record (section 8.2, item 10), and what one collection with several detector series is (item 9).
+
+What remote's developers would change, and their questions, are kept in NE-CAT's own notes. Until M6 remote shows rapd3's results to staff only, behind a switch of its own.
+
 A pipeline reports progress through the shared runner with one call, so no pipeline knows who is listening. The worker sends those events to the hub through Redis, and the hub records them before passing them on. This replaces RAPD 2's arrangement, in which each compute node pushes its result onto a Redis list that nothing tracks (D 3.3).
 
 ### 3.5 Wrappers and pipelines built from RAPD 2's code (goal 5)
@@ -357,6 +367,8 @@ Each has a recommendation. M1 can start without any of them; the milestone that 
 6. ~~**Records in phase 1.**~~ *Decided 2026-12-03* as proposed (section 8.1, decision 21).
 7. ~~**Where the tests that need real data run.**~~ *Decided 2026-12-04* (section 8.1, decision 22).
 8. **When each beamline writes NXmx, and what marks a dataset complete** (D 9.1, questions 8 and 9). Both systems must read the same files for M5's comparison. *Asked in M0; needed for M4 and before M5.*
+9. **One collection, several detector series (added 2026-12-14).** remote's notes say a run at several points on a crystal is one record in the controls with a detector series for each point. The hub knows a dataset by its source and record id (signalling note, section 4), so it would take every point after the first as a repeat and drop it. The test collections seen on 2026-12-14 had one series each; no such run was seen. *Recommendation:* ask the controls' developer; if so, the sender adds the detector's series id to `source_ids` and the hub knows a dataset by record and series. *Needed before M4.*
+10. **How remote reaches files and full results before the shared record (added 2026-12-14).** The hub's HTTP interface is on localhost until sign-in (decision 36), and the shared record comes in M4. *Recommendation:* until then remote shows the summaries carried in `job.step` and `job.finished`, and users get files from the copier (M4, switched on in M6); a download through remote waits for the shared record, or for a second listener for named readers with their own tokens, which would amend decision 36 again. *Needed in M4.*
 
 ---
 
