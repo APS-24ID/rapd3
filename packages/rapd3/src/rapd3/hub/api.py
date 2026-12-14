@@ -138,8 +138,14 @@ def worker_dict(w: Worker) -> dict:
 
 
 def make_app(
-    hub: Hub, *, storages: dict[str, Path] | None = None, files_root: Path | None = None
+    hub: Hub,
+    *,
+    storages: dict[str, Path] | None = None,
+    files_root: Path | None = None,
+    worker_bus=None,
 ) -> FastAPI:
+    """The app. `worker_bus(name)` says what a worker is told of the message layer
+    when it is added: on Redis, its own user and password."""
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
     app = FastAPI(
@@ -352,9 +358,11 @@ def make_app(
 
     @app.post("/pool/workers/{name}", status_code=201)
     def add_worker(name: str) -> dict:
-        """Add a worker (or give it a new token): the token is shown only here."""
+        """Add a worker (or give it a new token, and a new Redis password): both are
+        shown only here."""
         worker = hub.add_worker(name)
-        return worker_dict(worker) | {"token": hub.issue_token(name)}
+        told = worker_bus(name) if worker_bus else {"kind": "local"}
+        return worker_dict(worker) | {"token": hub.issue_token(name), "bus": told}
 
     # The ledger and the event log
 

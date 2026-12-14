@@ -173,6 +173,13 @@ class LocalBus:
                 "DELETE FROM entries WHERE stream = ? AND id <= ?", (self._name(stream), int(upto))
             ).rowcount
 
+    def trim_older(self, stream: str, age_s: float) -> int:
+        cutoff = datetime.fromtimestamp(time.time() - age_s, UTC).isoformat(timespec="milliseconds")
+        with self._tx() as db:
+            return db.execute(
+                "DELETE FROM entries WHERE stream = ? AND at < ?", (self._name(stream), cutoff)
+            ).rowcount
+
     def entries(self, stream: str, after: str = "0") -> list[Message]:
         rows = (
             self._db()

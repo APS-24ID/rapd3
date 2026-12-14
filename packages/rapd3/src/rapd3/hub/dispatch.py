@@ -60,6 +60,7 @@ class Dispatcher:
         expiry_s: float = 15.0,
         cancel_grace_s: float = 30.0,
         retries: int = 1,
+        events_kept_s: float = 7 * 86400.0,
         clock: Callable[[], float] = time.monotonic,
     ):
         self.hub, self.bus = hub, bus
@@ -73,6 +74,7 @@ class Dispatcher:
         self.offered: dict[str, float] = {}  # job id: when its offer went out
         self.cancel_sent: dict[str, float] = {}
         self.timed_out: set[str] = set()
+        self.events_kept_s, self.events_trimmed = events_kept_s, None
         hub.listeners.append(self._publish)
 
     def _publish(self, event: dict) -> None:
@@ -93,7 +95,24 @@ class Dispatcher:
         self.check_heartbeats()
         self.check_cancels()
         self.assign()
+        self.trim_events()
         return handled
+
+    def forgive(self) -> None:
+        """Judge no heartbeat for one expiry period, as after the hub's own restart:
+        the message layer was away, and workers need time to beat again."""
+        self.started = self.clock()
+
+    def trim_events(self) -> None:
+        """Once an hour, drop `events` entries older than a week (signalling note,
+        section 11): the hub's table keeps them all, served by `GET /events`."""
+        now = self.clock()
+        if self.events_trimmed is not None and now - self.events_trimmed < 3600:
+            return
+        self.events_trimmed = now
+        removed = self.bus.trim_older("events", self.events_kept_s)
+        if removed:
+            log.info("trimmed %d events older than %.0f s", removed, self.events_kept_s)
 
     # 1. Reports
 

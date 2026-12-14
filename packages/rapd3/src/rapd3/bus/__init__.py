@@ -6,13 +6,19 @@ reader in a group gets each entry once, and it stays pending until acknowledged,
 so a reader that crashes gets it again; every handler is safe to repeat.
 
 `LocalBus` keeps all of it in one SQLite file, for a single machine with no Redis.
-A Redis back end, with the same operations, comes in M3 (decision 35).
+`RedisBus` keeps it in Redis or Valkey, for workers on other machines (M3,
+decision 35); `open_bus` chooses.
 """
 
+import os
+import stat
+from pathlib import Path
 from typing import Protocol
 
 from rapd3.bus.local import LocalBus
 from rapd3.bus.message import Message
+
+CREDENTIALS = Path("~/.config/rapd3").expanduser()
 
 
 class Bus(Protocol):
@@ -32,6 +38,9 @@ class Bus(Protocol):
     def trim(self, stream: str, upto: str) -> int:
         """Remove entries up to and including `upto`; how many."""
 
+    def trim_older(self, stream: str, age_s: float) -> int:
+        """Remove entries older than `age_s` seconds; how many."""
+
     def entries(self, stream: str, after: str = "0") -> list[Message]:
         """Every entry after an id, without a group (XRANGE)."""
 
@@ -42,4 +51,46 @@ class Bus(Protocol):
     def delete_key(self, key: str) -> None: ...
 
 
-__all__ = ["Bus", "LocalBus", "Message"]
+def prefix_for(site: str) -> str:
+    return f"rapd3:{site}:"
+
+
+def redis_password(user: str | None, path: Path | None = None) -> str | None:
+    """A Redis password: from `$RAPD3_REDIS_PASSWORD`, else from a file readable by
+    its owner alone, `~/.config/rapd3/redis-<user>.password` unless named."""
+    if os.environ.get("RAPD3_REDIS_PASSWORD"):
+        return os.environ["RAPD3_REDIS_PASSWORD"]
+    path = path or (CREDENTIALS / f"redis-{user or 'default'}.password")
+    if not path.exists():
+        return None
+    if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise PermissionError(f"{path} must be readable by its owner alone (chmod 600)")
+    return path.read_text().strip() or None
+
+
+def open_bus(
+    *,
+    local: Path,
+    redis: str | None = None,
+    site: str = "local",
+    username: str | None = None,
+    password: str | None = None,
+) -> "Bus":
+    """`RedisBus` when a Redis address is given, else `LocalBus` in the file `local`.
+
+    The address names the user, never the password: `redis://rapd3-hub@host:6379/0`,
+    or `rediss://` for TLS.
+    """
+    if not redis:
+        return LocalBus(local, prefix=prefix_for(site))
+    from urllib.parse import urlsplit
+
+    from rapd3.bus.redis_bus import RedisBus
+
+    username = username or urlsplit(redis).username
+    if password is None:
+        password = redis_password(username)
+    return RedisBus(redis, prefix=prefix_for(site), username=username, password=password)
+
+
+__all__ = ["Bus", "LocalBus", "Message", "open_bus", "prefix_for", "redis_password"]

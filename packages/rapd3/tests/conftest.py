@@ -243,3 +243,120 @@ STUBS = {"stub-reduce": Stub, "stub-fit": StubFit}
 def stubs(cd):
     Stub.data = StubFit.data = cd
     return STUBS
+
+
+# A Redis server of the tests' own, when one is installed
+
+
+class RedisServer:
+    """`redis-server` on a free port, keeping an append-only file it syncs on every
+    write, as rapd3 asks of a Redis it uses. `restart()` kills it and starts it again
+    on the same files."""
+
+    def __init__(self, folder: Path):
+        import shutil
+        import socket
+
+        self.exe = shutil.which("redis-server")
+        self.folder = folder
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.url = f"redis://127.0.0.1:{self.port}/0"
+        self.process = None
+        self.start()
+
+    def start(self):
+        import subprocess
+        import time
+
+        import redis
+
+        self.process = subprocess.Popen(
+            [
+                self.exe,
+                "--port",
+                str(self.port),
+                "--bind",
+                "127.0.0.1",
+                "--dir",
+                str(self.folder),
+                "--appendonly",
+                "yes",
+                "--appendfsync",
+                "always",
+                "--save",
+                "",
+                "--logfile",
+                str(self.folder / "redis.log"),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        client = redis.Redis(port=self.port)
+        for _ in range(200):
+            try:
+                client.ping()
+                return
+            except redis.ConnectionError:
+                time.sleep(0.02)
+        raise RuntimeError("redis-server did not start")
+
+    def stop(self, *, kill: bool = False):
+        if self.process:
+            (self.process.kill if kill else self.process.terminate)()
+            self.process.wait()
+            self.process = None
+
+    def restart(self, *, down_s: float = 0.0):
+        import time
+
+        self.stop(kill=True)
+        time.sleep(down_s)
+        self.start()
+
+
+def _redis_server(folder: Path):
+    import shutil
+
+    if shutil.which("redis-server") is None:
+        pytest.skip("redis-server is not installed")
+    return RedisServer(folder)
+
+
+@pytest.fixture(scope="session")
+def redis_server(tmp_path_factory):
+    server = _redis_server(tmp_path_factory.mktemp("redis"))
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def own_redis(tmp_path):
+    """A Redis server for one test alone, which it may restart."""
+    server = _redis_server(tmp_path)
+    yield server
+    server.stop()
+
+
+@pytest.fixture(params=["local", "redis"])
+def new_bus(request, tmp_path):
+    """Makes buses of one installation, on each back end in turn."""
+    import uuid
+
+    if request.param == "local":
+        from rapd3.bus import LocalBus
+
+        def make(prefix="rapd3:t:"):
+            return LocalBus(tmp_path / "bus.db", prefix=prefix)
+
+        return make
+    server = request.getfixturevalue("redis_server")
+    from rapd3.bus.redis_bus import RedisBus
+
+    own = f"rapd3:t{uuid.uuid4().hex[:8]}"
+
+    def make(prefix="rapd3:t:"):
+        return RedisBus(server.url, prefix=own + prefix.removeprefix("rapd3:t"), retry_s=5)
+
+    return make

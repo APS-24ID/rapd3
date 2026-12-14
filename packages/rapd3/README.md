@@ -161,11 +161,11 @@ Everything is kept in one folder (`--data`, default `~/.local/share/rapd3`, or
 files workers send the hub, and project files. Only one hub runs on a folder. It listens on
 `http://127.0.0.1:8730` (`--port`), on this machine only until sign-in exists,
 and writes its address to `hub.json` in the folder, where `rapd3 process` and
-`rapd3 worker start` find it (or give `--hub`). Workers still share the hub's
-local message layer, so they run on its machine until the Redis back end (M3).
-`rapd3 worker start --upload` behaves as a worker on another machine will: it
-sends its result files to the hub over HTTP instead of writing them to the
-results location.
+`rapd3 worker start` find it (or give `--hub`). Without `--redis`, workers share
+the hub's local message layer, so they run on its machine. `rapd3 worker start
+--upload` behaves as a worker on another machine: it sends its result files to
+the hub over HTTP instead of writing them to the results location, and fetches
+inputs it cannot read from the hub.
 
 ## The hub: `rapd3.hub`
 
@@ -219,7 +219,35 @@ lock.
 
 Streams with consumer groups and keys that expire, as Redis has them, with
 rapd3's envelope on every entry (`rapd3-redis-signalling.md`). `LocalBus` keeps
-them in one SQLite file for a single machine; the Redis back end comes in M3.
+them in one SQLite file for a single machine; `RedisBus` keeps them in Redis or
+Valkey, for workers on other machines. One test suite runs on both, the whole
+hub-and-worker suite included.
+
+```bash
+rapd3 redis --site necat                     # what an admin runs once in redis-cli
+rapd3 start --redis redis://rapd3-hub@HOST:6379/0 --site necat
+rapd3 worker start dimple-box --hub http://HUB:8730 --takes dimple-refine --upload
+```
+
+- **Users.** The hub connects as its own Redis user, set up once by an
+  administrator (`rapd3 redis` prints the commands), its password in
+  `~/.config/rapd3/redis-<user>.password` (mode 600) or `$RAPD3_REDIS_PASSWORD`,
+  never on a command line. Adding a worker makes it a Redis user of its own,
+  `rapd3-<site>-worker-<name>`, which may use its own `jobs:`, `control:` and
+  `worker-events:` streams and `hb:` key and nothing else (ADR 0014); the worker
+  is given its address, user and password by the hub when it starts, so
+  `rapd3 worker start` needs only `--hub`. A limit: Redis cannot narrow the right
+  to make users, so the hub's user could make any user; it is the hub's to keep.
+- **Restarts.** Every operation waits and retries for up to a minute while Redis
+  is away. rapd3 needs Redis to keep its append-only file; then nothing
+  unacknowledged is lost, and a worker sends `job.finished` again until the hub
+  confirms it. The hub notices a restart by Redis's run id, gives workers one
+  heartbeat expiry before judging any job lost, and makes again any worker's user
+  Redis forgot (it keeps each password's sha256, which Redis accepts). Killed
+  during mxi's integration, Redis came back in 3 s and the run finished without
+  a lost job.
+- **Housekeeping.** The hub trims each report stream as it reads it, and
+  `events` by age, keeping 7 days.
 
 ## The worker: `rapd3.worker`
 

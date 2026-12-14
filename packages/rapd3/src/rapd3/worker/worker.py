@@ -127,10 +127,20 @@ class Worker:
 
     # The loop
 
-    def serve(self, stop: threading.Event) -> None:
+    def serve(self, stop: threading.Event, *, again_s: float = 5.0) -> None:
+        """Serve until `stop`. A failure, such as the message layer gone for longer
+        than its retries, is logged and the worker starts again, as after a restart."""
         beating = threading.Thread(target=self._beat, args=(stop,), daemon=True)
-        self._beat_once()
         beating.start()
+        while not stop.is_set():
+            try:
+                self._serve(stop)
+            except Exception:
+                log.exception("worker %s failed; starting again in %.0f s", self.name, again_s)
+                stop.wait(again_s)
+
+    def _serve(self, stop: threading.Event) -> None:
+        self._beat_once()
         self.probe()
         self._send("worker.ready", self.ready_body(self._abandon()))
         log.info("worker %s ready for %s", self.name, ", ".join(self.pipelines()) or "nothing")
@@ -348,7 +358,8 @@ class Worker:
         return json.loads(lines[-1])["after"] if lines else None
 
     def _report(self, finished: dict, ids: dict, stop: threading.Event) -> None:
-        """Send `job.finished` until the hub says it has recorded it."""
+        """Send `job.finished` until the hub says it has recorded it, or that the job
+        is no longer this worker's (it was judged lost and given out again)."""
         while True:
             self._send("job.finished", finished)
             deadline = time.monotonic() + self.resend_s
@@ -356,6 +367,19 @@ class Worker:
                 for message in self.bus.read(self.name, self.name, [self.control], block_s=0.5):
                     self.bus.ack(self.name, self.control, message.entry_id)
                     if message.type == "job.recorded" and message.body == ids:
+                        return
+                    body = message.body
+                    if (
+                        message.type == "job.cancel"
+                        and {
+                            "job_id": body.get("job_id"),
+                            "attempt": body.get("attempt"),
+                        }
+                        == ids
+                    ):
+                        log.warning(
+                            "the hub will not record %s (%s); giving it up", ids, body.get("reason")
+                        )
                         return
                 if stop.is_set() and time.monotonic() > deadline - self.resend_s + 5:
                     log.warning("stopping without the hub's word on %s", ids)

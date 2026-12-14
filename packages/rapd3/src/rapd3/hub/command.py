@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -25,7 +26,14 @@ from pathlib import Path
 
 import httpx
 
-from rapd3.bus import LocalBus
+from rapd3.bus import Bus, open_bus
+from rapd3.bus.redis_bus import (
+    RedisBus,
+    missing_users,
+    secret_hash,
+    set_worker_user,
+    setup_text,
+)
 from rapd3.hub.api import make_app
 from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.dispatch import Dispatcher
@@ -69,8 +77,14 @@ class Place:
     def hub(self, project_id: str | None = None) -> Hub:
         return Hub(open_store(self.data / "store.db"), project_id=project_id)
 
-    def bus(self) -> LocalBus:
-        return LocalBus(self.data / "bus.db")
+    def bus(self, args=None, **credentials):
+        """The message layer: Redis if `--redis` is given, else the local one."""
+        return open_bus(
+            local=self.data / "bus.db",
+            redis=getattr(args, "redis", None),
+            site=getattr(args, "site", None) or "local",
+            **credentials,
+        )
 
 
 FREE_SET_HELP = (
@@ -132,6 +146,24 @@ def add_parsers(commands, worker_commands) -> None:
     _data(start)
     _worker_options(start)
     start.add_argument("--no-worker", action="store_true", help="run the hub only")
+    start.add_argument(
+        "--redis",
+        metavar="URL",
+        help="carry messages through Redis, for workers on other machines: "
+        "redis://USER@HOST:PORT/DB (rediss:// for TLS), the password in "
+        "~/.config/rapd3/redis-USER.password (mode 600) or $RAPD3_REDIS_PASSWORD. "
+        "Default: a file in --data, for this machine alone",
+    )
+    start.add_argument(
+        "--redis-for-workers",
+        metavar="URL",
+        help="the Redis address workers are told (default: --redis without its user)",
+    )
+    start.add_argument(
+        "--site",
+        default="local",
+        help="the installation's name, in every Redis key: rapd3:SITE: (default: local)",
+    )
     start.add_argument(
         "--hold",
         type=_hold,
@@ -208,6 +240,16 @@ def add_parsers(commands, worker_commands) -> None:
     _data(refine)
     refine.set_defaults(func=main_refine)
 
+    redis_command = commands.add_parser(
+        "redis",
+        help="what to run once in Redis before rapd3 uses it",
+        description="Print the redis-cli commands that set up a Redis for rapd3: "
+        "persistence, and the hub's user with its access rules. Run them as an admin.",
+    )
+    redis_command.add_argument("--site", default="local", help="the installation's name")
+    redis_command.add_argument("--user", default="rapd3-hub", help="the hub's Redis user")
+    redis_command.set_defaults(func=lambda a: print(setup_text(a.site, a.user), end="") or 0)
+
     project = commands.add_parser(
         "project",
         help="the files of this machine's project: models and reference free sets",
@@ -262,7 +304,7 @@ def _stop_on_signals() -> threading.Event:
 def _make_worker(
     name: str,
     place: Place,
-    bus: LocalBus,
+    bus: Bus,
     args,
     upload_to: HubClient | None = None,
     fetch_from: HubClient | None = None,
@@ -319,9 +361,13 @@ def _logging(log_file: Path | None) -> None:
 
 
 def _holder_alive(holder: str) -> bool:
-    """Whether the hub holding the lock on this machine is still running."""
+    """Whether the hub holding the lock is still running: asked of the process if it
+    is on this machine; one on another machine is trusted while its lock lasts."""
+    pid, _, host = holder.removeprefix("pid ").partition(" on ")
+    if host and host != socket.gethostname():
+        return True
     try:
-        os.kill(int(holder.removeprefix("pid ")), 0)
+        os.kill(int(pid), 0)
     except (ValueError, ProcessLookupError):
         return False
     except PermissionError:
@@ -332,14 +378,19 @@ def _holder_alive(holder: str) -> bool:
 def main_start(args: argparse.Namespace) -> int:
     place = Place(args.data)
     _logging(None if args.no_log_file else place.data / "logs" / "hub.log")
-    bus = place.bus()
-    holder = bus.get_key(LOCK)
+    try:
+        bus = place.bus(args)
+        holder = bus.get_key(LOCK)
+    except Exception as error:  # an unreachable Redis, a refused password, a loose file
+        print(f"rapd3 start: the message layer: {error}", file=sys.stderr)
+        return 2
+    where = args.redis or place.data
     if holder is not None and _holder_alive(holder):
-        print(f"rapd3 start: a hub is already running on {place.data} ({holder})", file=sys.stderr)
+        print(f"rapd3 start: a hub is already running on {where} ({holder})", file=sys.stderr)
         return 2
     if holder is not None:
         logging.getLogger(__name__).warning("taking over the lock of %s, which has stopped", holder)
-    me = f"pid {os.getpid()}"
+    me = f"pid {os.getpid()} on {socket.gethostname()}"
     bus.set_key(LOCK, me, 15)
     hub = place.hub(project_id=place.project_id())
     planner = start_planner(hub, without=args.without_rule)
@@ -358,7 +409,13 @@ def main_start(args: argparse.Namespace) -> int:
     )
     try:
         http, server = _serve_http(
-            make_app(hub, storages=storages, files_root=place.files), args.port
+            make_app(
+                hub,
+                storages=storages,
+                files_root=place.files,
+                worker_bus=_worker_bus(bus, args, hub),
+            ),
+            args.port,
         )
     except OSError as error:
         bus.delete_key(LOCK)
@@ -370,13 +427,18 @@ def main_start(args: argparse.Namespace) -> int:
     threads = [threading.Thread(target=dispatcher.serve, args=(stop,), daemon=True)]
     if not args.no_worker:
         hub.add_worker("local")
-        worker = _make_worker("local", place, place.bus(), args)
+        own = _worker_bus(bus, args, hub)("local")
+        worker_bus = place.bus(args, **_credentials(own)) if own["kind"] == "redis" else bus
+        worker = _make_worker("local", place, worker_bus, args)
         threads.append(threading.Thread(target=worker.serve, args=(stop,), daemon=True))
     for t in threads:
         t.start()
     print(f"rapd3 is running on {place.data}, at {url}; stop with Ctrl-C", flush=True)
+    redis_run = bus.run_id() if isinstance(bus, RedisBus) else None
     while not stop.wait(5):
         bus.set_key(LOCK, me, 15)
+        if isinstance(bus, RedisBus):
+            redis_run = _watch_redis(bus, hub, dispatcher, redis_run)
     for t in threads:
         t.join(30)
     server.should_exit = True
@@ -398,6 +460,62 @@ def _client(args, place: Place, name: str) -> HubClient | None:
     return HubClient(url)
 
 
+def _worker_bus(bus, args, hub):
+    """What a worker is told of the message layer when it is added: on Redis, a user
+    of its own, limited to its own streams and key (ADR 0014), and where to find it."""
+
+    def tell(name: str) -> dict:
+        if not isinstance(bus, RedisBus):
+            return {"kind": "local"}
+        user, password = set_worker_user(bus, name)
+        hub.set_bus_secret(name, secret_hash(password))
+        url = args.redis_for_workers or _without_user(args.redis)
+        return {"kind": "redis", "url": url, "site": args.site, "user": user, "password": password}
+
+    return tell
+
+
+def _watch_redis(bus, hub, dispatcher, last: str | None) -> str | None:
+    """Every 5 s: if Redis has restarted, give workers time to beat again before any
+    job is judged lost; and make again any worker's user it has forgotten."""
+    try:
+        run = bus.run_id()
+    except Exception:
+        logging.getLogger(__name__).exception("could not ask Redis how it is")
+        return last
+    if last is not None and run != last:
+        logging.getLogger(__name__).warning("Redis restarted; workers have one expiry to beat")
+        dispatcher.forgive()
+    _keep_users(bus, hub)
+    return run
+
+
+def _keep_users(bus, hub) -> None:
+    """Make again any worker's Redis user that Redis has forgotten."""
+    known = {w.name: w.bus_secret_hash for w in hub.workers() if w.bus_secret_hash}
+    try:
+        made = missing_users(bus, known)
+    except Exception:
+        logging.getLogger(__name__).exception("could not check the workers' Redis users")
+        return
+    for name in made:
+        logging.getLogger(__name__).warning(
+            "Redis had forgotten worker %s's user; made again", name
+        )
+
+
+def _without_user(url: str) -> str:
+    from urllib.parse import urlsplit, urlunsplit
+
+    parts = urlsplit(url)
+    host = parts.hostname + (f":{parts.port}" if parts.port else "")
+    return urlunsplit(parts._replace(netloc=host))
+
+
+def _credentials(told: dict) -> dict:
+    return {"username": told["user"], "password": told["password"]}
+
+
 def main_worker(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     place = Place(args.data)
@@ -405,7 +523,17 @@ def main_worker(args: argparse.Namespace) -> int:
     if client is None:
         return 2
     try:
-        token = client.add_worker(args.name)["token"]
+        added = client.add_worker(args.name)
+        token, told = added["token"], added.get("bus") or {"kind": "local"}
+        if told["kind"] == "redis":
+            bus = open_bus(
+                local=place.data / "bus.db",
+                redis=told["url"],
+                site=told["site"],
+                **_credentials(told),
+            )
+        else:
+            bus = place.bus()
     except (HubError, httpx.HTTPError) as error:
         print(f"rapd3 worker start: {error}", file=sys.stderr)
         return 2
@@ -413,7 +541,7 @@ def main_worker(args: argparse.Namespace) -> int:
     worker = _make_worker(
         args.name,
         place,
-        place.bus(),
+        bus,
         args,
         upload_to=own if args.upload else None,
         fetch_from=own,

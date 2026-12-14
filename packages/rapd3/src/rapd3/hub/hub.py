@@ -683,6 +683,10 @@ class Hub:
             self._worker(s, name).token_hash = hashlib.sha256(token.encode()).hexdigest()
         return token
 
+    def set_bus_secret(self, name: str, secret_hash: str | None) -> None:
+        with self._write() as (s, _added):
+            self._worker(s, name).bus_secret_hash = secret_hash
+
     def worker_for_token(self, token: str) -> str | None:
         digest = hashlib.sha256(token.encode()).hexdigest()
         with self.sessions() as s:
@@ -695,6 +699,7 @@ class Hub:
         with self._write() as (s, _added):
             worker = self._worker(s, name)
             worker.removed, worker.state, worker.token_hash = self.clock(), "offline", None
+            worker.bus_secret_hash = None
             return worker
 
     def workers(self, *, include_removed: bool = False) -> list[Worker]:

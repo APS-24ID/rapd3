@@ -1,11 +1,11 @@
+"""The message layer, on both back ends: one suite (signalling note, section 14)."""
+
 import threading
 import time
 
-from rapd3.bus import LocalBus
 
-
-def test_a_group_gets_each_entry_once_and_keeps_it_pending_until_acknowledged(tmp_path):
-    bus = LocalBus(tmp_path / "bus.db")
+def test_a_group_gets_each_entry_once_and_keeps_it_pending_until_acknowledged(new_bus):
+    bus = new_bus()
     first = bus.add("jobs:w1", "job.offer", {"job_id": "a"}, sender="hub")
     bus.add("jobs:w1", "job.offer", {"job_id": "b"}, sender="hub")
     got = bus.read("w1", "w1", ["jobs:w1"], count=1)
@@ -19,28 +19,44 @@ def test_a_group_gets_each_entry_once_and_keeps_it_pending_until_acknowledged(tm
     bus.ack("w1", "jobs:w1", first)
     assert [m.body["job_id"] for m in bus.pending("w1", "jobs:w1")] == ["b"]
     assert [m.body["job_id"] for m in bus.read("other", "x", ["jobs:w1"])] == ["a", "b"]
+    assert bus.pending("nobody", "jobs:w1") == [] and bus.pending("w1", "nothing") == []
 
 
-def test_streams_are_read_together_and_trimmed(tmp_path):
-    bus = LocalBus(tmp_path / "bus.db")
+def test_streams_are_read_together_and_trimmed(new_bus):
+    bus = new_bus()
     bus.add("a", "t", {"n": 1}, sender="s")
-    last = bus.add("b", "t", {"n": 2}, sender="s")
-    assert [m.stream for m in bus.read("g", "c", ["a", "b"])] == ["a", "b"]
+    first = bus.add("b", "t", {"n": 2}, sender="s")
+    last = bus.add("b", "t", {"n": 3}, sender="s")
+    assert [m.stream for m in bus.read("g", "c", ["a", "b"])] == ["a", "b", "b"]
+    assert [m.body["n"] for m in bus.entries("b", after=first)] == [3]
+    assert bus.trim("b", first) == 1 and [m.entry_id for m in bus.entries("b")] == [last]
     assert bus.trim("b", last) == 1 and bus.entries("b") == []
     assert len(bus.entries("a")) == 1
 
 
-def test_a_reader_waits_for_an_entry_from_another_process(tmp_path):
-    reader, writer = LocalBus(tmp_path / "bus.db"), LocalBus(tmp_path / "bus.db")
+def test_old_entries_are_trimmed_by_age(new_bus):
+    bus = new_bus()
+    bus.add("events", "t", {"n": 1}, sender="s")
+    time.sleep(0.3)
+    bus.add("events", "t", {"n": 2}, sender="s")
+    assert bus.trim_older("events", 0.2) == 1
+    assert [m.body["n"] for m in bus.entries("events")] == [2]
+
+
+def test_a_reader_waits_for_an_entry_from_another_process(new_bus):
+    reader, writer = new_bus(), new_bus()
     threading.Timer(0.2, lambda: writer.add("s", "t", {}, sender="x")).start()
     started = time.monotonic()
     got = reader.read("g", "c", ["s"], block_s=5)
     assert len(got) == 1 and 0.1 < time.monotonic() - started < 2
+    started = time.monotonic()
     assert reader.read("g", "c", ["s"], block_s=0.1) == []
+    assert time.monotonic() - started < 1
+    assert reader.read("g", "c", ["s"]) == []  # no wait at all
 
 
-def test_keys_expire(tmp_path):
-    bus = LocalBus(tmp_path / "bus.db")
+def test_keys_expire(new_bus):
+    bus = new_bus()
     bus.set_key("hb:w1", "idle", 0.2)
     bus.set_key("lock", "me")
     assert bus.get_key("hb:w1") == "idle"
@@ -50,9 +66,9 @@ def test_keys_expire(tmp_path):
     assert bus.get_key("lock") is None
 
 
-def test_the_prefix_keeps_installations_apart(tmp_path):
-    a = LocalBus(tmp_path / "bus.db", prefix="rapd3:a:")
-    b = LocalBus(tmp_path / "bus.db", prefix="rapd3:b:")
+def test_the_prefix_keeps_installations_apart(new_bus):
+    a = new_bus("rapd3:t:a:")
+    b = new_bus("rapd3:t:b:")
     a.add("signals", "t", {}, sender="s")
     a.set_key("k", "1")
     assert b.entries("signals") == [] and b.get_key("k") is None

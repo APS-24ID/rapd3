@@ -263,6 +263,7 @@ The core defines no outward message beyond the events of section 10.
 3. **A crash after acting on a message but before acknowledging it.** The message is delivered again, and every handler is safe to repeat: signals by source id or by original location and path (section 4), upserts by `feed_updated_at` (section 12), worker reports by job, attempt and the job's current condition.
 4. **The local back end**, a SQLite file on one machine, implements the same operations: add, read through a group, acknowledge, list pending, trim, expiring keys. One test suite, the kill tests included, runs against both back ends.
 5. **Names.** Every key carries the installation's prefix (ADR 0003): `rapd3:<site>:signals`, `rapd3:<site>:jobs:<worker>`, `rapd3:<site>:hb:<worker>` and so on.
+6. **Redis restarting (added 2026-12-14).** rapd3 requires Redis to keep its append-only file. The hub watches Redis's run id; when it changes, the hub gives workers one heartbeat expiry before judging any job lost, as after its own restart, and makes again any worker's Redis user that Redis forgot, from the sha256 of its password, which the hub keeps (Redis accepts a password by its hash). The hub's own user is the administrator's to keep, in an ACL file or the configuration.
 
 ## 15. Summary of streams and keys
 

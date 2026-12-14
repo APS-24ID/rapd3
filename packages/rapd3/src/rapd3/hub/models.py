@@ -176,3 +176,6 @@ class Worker(Base):
     job_id: Mapped[str | None] = mapped_column(ID)
     # sha256 of its HTTP token, good only for the job it holds (ADR 0014)
     token_hash: Mapped[str | None] = mapped_column(String(64))
+    # sha256 of its Redis password, which Redis accepts as `#<hash>`, so the hub can
+    # make the worker's user again if Redis forgets it; the password is not kept
+    bus_secret_hash: Mapped[str | None] = mapped_column(String(64))
