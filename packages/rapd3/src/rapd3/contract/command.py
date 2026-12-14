@@ -26,7 +26,11 @@ def add_parser(subparsers) -> None:
             "Anything that cannot be reached is reported as not checked."
         ),
     )
-    p.add_argument("result", type=Path, help="the result document, JSON")
+    p.add_argument(
+        "result",
+        type=Path,
+        help="the result document, JSON; or, with --local, a result or job id",
+    )
     p.add_argument(
         "--ledger", type=Path, help="the ledger: a JSON Lines file, or a hub's store or its folder"
     )
@@ -51,18 +55,44 @@ def add_parser(subparsers) -> None:
     p.set_defaults(func=main)
 
 
-def main(args: argparse.Namespace) -> int:
+def stored_results(store: Path) -> dict[str, dict]:
+    """Every result document in a hub's store, opened read-only, by result id."""
+    import sqlite3
+
+    if not store.exists():
+        raise FileNotFoundError(f"no hub store {store}")
+    db = sqlite3.connect(f"file:{store.resolve()}?mode=ro", uri=True)
     try:
-        document = json.loads(args.result.read_text())
-    except (OSError, json.JSONDecodeError) as error:
-        print(f"rapd3 verify: cannot read {args.result}: {error}", file=sys.stderr)
-        return 2
+        rows = db.execute("SELECT id, document FROM results").fetchall()
+    finally:
+        db.close()
+    return {result_id: json.loads(document) for result_id, document in rows}
+
+
+def main(args: argparse.Namespace) -> int:
+    stored: dict[str, dict] = {}
     if args.local:
         local = args.local.expanduser()
         args.ledger = args.ledger or local
         args.storage = [("results", local / "results"), *args.storage]
         args.hub_files = args.hub_files or local / "files"
-    results = load_results(args.results)
+        try:
+            stored = stored_results(local / "store.db")
+        except (OSError, ValueError) as error:
+            print(f"rapd3 verify: cannot read the store in {local}: {error}", file=sys.stderr)
+            return 2
+    by_job = {d.get("job_id"): d for d in stored.values()}
+    name = str(args.result)
+    if not args.result.exists() and (name in stored or name in by_job):
+        document = stored.get(name) or by_job[name]
+    else:
+        try:
+            document = json.loads(args.result.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            hint = "" if args.local else " (give --local DATA to name a result by its id)"
+            print(f"rapd3 verify: cannot read {args.result}: {error}{hint}", file=sys.stderr)
+            return 2
+    results = {**by_job, **load_results(args.results)}
     results.pop(document.get("job_id"), None)
     v = verify(
         document,

@@ -75,7 +75,7 @@ rapd3 start --gpu                                   # the hub and a worker; Ctrl
 rapd3 process /data/sample_1_master.h5              # queue mxi-reduce and follow it
 rapd3 process /data/sample_2_master.h5 --set d_min=1.8 --no-follow
 rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this machine
-rapd3 verify result.json --local ~/.local/share/rapd3
+rapd3 verify --local ~/.local/share/rapd3 <result id> # check a result back to the data
 ```
 
 To keep it running, as a service of your user (a launchd agent on macOS, a
@@ -223,12 +223,16 @@ rapd3 verify result.json --results results/ --ledger ledger.jsonl \
 - Recomputes each result's record hash and input hash from the stored document, and
   checks its summary against its version.
 - Checks each file against its sha256 where this machine can read it. `--storage
-  NAME=ROOT` says where a storage location is mounted. Files held on the hub are not
-  checked yet.
+  NAME=ROOT` says where a storage location is mounted, `--hub-files` where the hub
+  keeps the files workers sent it.
 - Follows each input result (from the documents in `--results`) back to the
   diffraction data, whose files it hashes (`--no-data` skips that), and checks project
   files in `--projects`.
 - Checks the result's place in the ledger, and that the ledger's chain is whole.
+
+With `--local DATA`, a single-machine rapd3's folder, the result can be named by its
+id or its job's id, and its documents, ledger, results location and received files
+are read from that folder.
 
 Anything it cannot reach is reported as "not checked". It exits 0 when everything is
 verified, 3 when it is only partly verified, and 1 when a check fails. A matching hash

@@ -253,3 +253,31 @@ def test_process_shows_why_a_job_waits(place, nxmx):
     next(events)  # queued
     line = describe_event(next(events))
     assert line.endswith("waiting: the pool has no workers")
+
+
+def test_verify_names_a_result_by_its_id_in_a_single_machine_folder(place, nxmx, capsys):
+    from rapd3.cli import build_parser
+
+    place.worker()
+    job = place.wait(place.queue(nxmx)["job_id"])
+    folder = place.results.parent
+
+    def verify(*argv):
+        args = build_parser().parse_args(["verify", *argv])
+        return args.func(args)
+
+    assert verify("--local", str(folder), job["result_id"]) == 0
+    assert "verified" in capsys.readouterr().out
+    assert verify("--local", str(folder), job["job_id"]) == 0  # a job id names its result
+    assert verify(job["result_id"]) == 2
+    assert "give --local DATA" in capsys.readouterr().err
+
+
+def test_each_step_shows_what_it_found():
+    from rapd3.hub.command import _figures
+
+    index = {"extras": {"mxi.spots": 164173}, "processing": {"fraction_indexed": 0.977}}
+    assert _figures(index, "index") == "164,173 spots, 98% indexed"
+    integrate = {**index, "processing": {**index["processing"], "mosaicity": {"value": 0.0802}}}
+    assert _figures(integrate, "integrate") == "mosaicity 0.080°"
+    assert _figures(index) == "98% indexed"

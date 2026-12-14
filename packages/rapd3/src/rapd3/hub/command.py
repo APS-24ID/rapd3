@@ -374,7 +374,7 @@ def describe_event(event: dict) -> str:
         case "job.started":
             return f"{at}  started on {event['worker']} (attempt {event['attempt']})"
         case "job.step":
-            figures = _figures(event.get("summary_partial") or {})
+            figures = _figures(event.get("summary_partial") or {}, event.get("step"))
             return f"{at}  {event['step']} done" + (f": {figures}" if figures else "")
         case "job.waiting":
             reasons = "; ".join(f"{w}: {r}" for w, r in event.get("workers", {}).items())
@@ -397,8 +397,21 @@ def describe_event(event: dict) -> str:
             return f"{at}  {kind}"
 
 
-def _figures(summary: dict) -> str:
-    """The few figures a person looks at first, from a reduce summary so far."""
+def _figures(summary: dict, step: str | None = None) -> str:
+    """The few figures a person looks at first, from a reduce summary so far.
+
+    For a step before scaling, what that step found: spots and the fraction
+    indexed after indexing, the mosaicity after integration.
+    """
+    processing = summary.get("processing") or {}
+    if step == "index":
+        spots = (summary.get("extras") or {}).get("mxi.spots")
+        found = [f"{spots:,} spots"] if spots is not None else []
+        if processing.get("fraction_indexed") is not None:
+            found.append(f"{processing['fraction_indexed']:.0%} indexed")
+        return ", ".join(found)
+    if step == "integrate" and (processing.get("mosaicity") or {}).get("value") is not None:
+        return f"mosaicity {processing['mosaicity']['value']:.3f}°"
     parts = []
     cs = summary.get("cell_symmetry") or {}
     if cs.get("space_group"):
@@ -414,7 +427,6 @@ def _figures(summary: dict) -> str:
         parts.append(f"{overall['percent_possible']:.1f}% complete")
     if overall.get("cc_half") is not None:
         parts.append(f"CC½ {overall['cc_half']:.3f}")
-    processing = summary.get("processing") or {}
     if not parts and processing.get("fraction_indexed") is not None:
         parts.append(f"{processing['fraction_indexed']:.0%} indexed")
     return ", ".join(parts)
