@@ -7,6 +7,7 @@ transaction taking the write lock at its start, so that two writes never
 interleave (the ledger's chain depends on it).
 """
 
+import logging
 from pathlib import Path
 
 from alembic import command
@@ -16,6 +17,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import sessionmaker
 
+log = logging.getLogger(__name__)
 MIGRATIONS = Path(__file__).with_name("migrations")
 WRITE = "rapd3_write"  # the execution option that marks a transaction that writes
 
@@ -68,11 +70,37 @@ def head_revision() -> str:
     return ScriptDirectory.from_config(_config()).get_current_head()
 
 
+def backup(path: Path, to: Path) -> Path:
+    """A consistent copy of a SQLite store, taken with SQLite's own backup, even while open."""
+    import sqlite3
+
+    source = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    target = sqlite3.connect(to)
+    try:
+        source.backup(target)
+        target.execute("PRAGMA journal_mode=DELETE")  # one plain file, whole by itself
+    finally:
+        target.close()
+        source.close()
+    return to
+
+
 def open_store(path: Path | str) -> sessionmaker:
-    """A session factory on the store at `path` (a file, or a database URL), migrated."""
+    """A session factory on the store at `path` (a file, or a database URL), migrated.
+
+    Before a SQLite store that already holds data is migrated, it is copied beside
+    itself as `<name>.before-<revision>`, so an upgrade can be undone by putting the
+    copy back and installing the earlier rapd3.
+    """
     url = str(path) if "://" in str(path) else f"sqlite:///{Path(path).resolve()}"
-    if url.startswith("sqlite:///"):
-        Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     engine = engine_for(url)
+    if url.startswith("sqlite:///"):
+        file = Path(url.removeprefix("sqlite:///"))
+        file.parent.mkdir(parents=True, exist_ok=True)
+        if file.exists() and file.stat().st_size:
+            current = current_revision(engine)
+            if current is not None and current != head_revision():
+                kept = backup(file, file.with_name(f"{file.name}.before-{head_revision()}"))
+                log.warning("store at revision %s copied to %s before upgrading", current, kept)
     upgrade(engine)
     return sessionmaker(engine, expire_on_commit=False)

@@ -367,3 +367,50 @@ def test_a_real_worker_says_what_it_cannot_run(place, running):
     assert ready["takes"] == ["stub-reduce"]
     assert ready["cannot"] == {"mxi-reduce": "not installed"}
     assert "programs" in ready["has"]
+
+
+# Holding an important job for the best worker
+
+
+def test_an_important_job_waits_for_a_busy_better_worker_up_to_its_hold(place, nxmx):
+    hub, bus, _, dispatcher, clock = place
+    dispatcher.holds, dispatcher.hold_priority = {"stub-reduce": 20}, 5
+    _ready(hub, bus, "gpu", rank=1)
+    _ready(hub, bus, "cpu", rank=8)
+    first = _queue(hub, nxmx)
+    dispatcher.tick()
+    assert hub.job(first.id).worker == "gpu"
+    dataset = hub.job(first.id).dataset_id
+    urgent = hub.queue_job(pipeline="stub-reduce", dataset_id=dataset, requester=PERSON, priority=5)
+    background = hub.queue_job(pipeline="stub-reduce", dataset_id=dataset, requester=PERSON)
+    dispatcher.tick()
+    assert _state(hub, urgent) == "queued"
+    assert _waiting(hub, urgent)["why"] == "held"
+    assert _waiting(hub, urgent)["message"] == "held up to 20 s for a worker of rank 1"
+    assert hub.job(background.id).worker == "cpu"  # below the hold priority: no wait
+    clock.now += 19
+    dispatcher.tick()
+    assert _state(hub, urgent) == "queued"
+
+
+def test_a_held_job_goes_to_a_worse_worker_when_its_hold_runs_out(place, nxmx):
+    hub, bus, _, dispatcher, clock = place
+    dispatcher.holds = {"stub-reduce": 20}
+    _ready(hub, bus, "gpu", rank=1)
+    _ready(hub, bus, "cpu", rank=8)
+    first, second = _queue(hub, nxmx), _queue(hub, nxmx)
+    dispatcher.tick()
+    assert hub.job(first.id).worker == "gpu" and _state(hub, second) == "queued"
+    clock.now += 21
+    dispatcher.tick()
+    assert hub.job(second.id).worker == "cpu"
+
+
+def test_a_job_is_not_held_when_the_best_worker_is_free_or_gone(place, nxmx):
+    hub, bus, _, dispatcher, _ = place
+    dispatcher.holds = {"stub-reduce": 20}
+    _ready(hub, bus, "cpu", rank=8)
+    _ready(hub, bus, "gpu", rank=1, takes=[])  # cannot run it: does not count
+    job = _queue(hub, nxmx)
+    dispatcher.tick()
+    assert hub.job(job.id).worker == "cpu"

@@ -97,6 +97,25 @@ def add_parsers(commands, worker_commands) -> None:
     _worker_options(start)
     start.add_argument("--no-worker", action="store_true", help="run the hub only")
     start.add_argument(
+        "--hold",
+        type=_hold,
+        action="append",
+        default=[],
+        metavar="PIPELINE=SECONDS",
+        help="hold an important job up to SECONDS for the best-ranked worker; may be repeated",
+    )
+    start.add_argument(
+        "--hold-priority",
+        type=int,
+        default=0,
+        help="the priority from which jobs are held (default: 0, all)",
+    )
+    start.add_argument(
+        "--no-log-file",
+        action="store_true",
+        help="log to the terminal only, not to logs/hub.log in --data",
+    )
+    start.add_argument(
         "--port",
         type=int,
         default=DEFAULT_PORT,
@@ -141,6 +160,16 @@ def add_parsers(commands, worker_commands) -> None:
     worker.set_defaults(func=main_worker)
 
 
+def _hold(text: str) -> tuple[str, float]:
+    name, sep, seconds = text.partition("=")
+    try:
+        if not sep or not name:
+            raise ValueError
+        return name, float(seconds)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not PIPELINE=SECONDS") from None
+
+
 def _stop_on_signals() -> threading.Event:
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -180,18 +209,58 @@ def _serve_http(app, port: int) -> tuple:
     return thread, server
 
 
+def _logging(log_file: Path | None) -> None:
+    """To the terminal, and to a file that rotates at 10 MB, five kept."""
+    from logging.handlers import RotatingFileHandler
+
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if log_file is not None:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(RotatingFileHandler(log_file, maxBytes=10_000_000, backupCount=5))
+    logging.basicConfig(
+        level=logging.INFO,
+        handlers=handlers,
+        force=True,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    for quiet in ("alembic", "httpx"):
+        logging.getLogger(quiet).setLevel(logging.WARNING)
+
+
+def _holder_alive(holder: str) -> bool:
+    """Whether the hub holding the lock on this machine is still running."""
+    try:
+        os.kill(int(holder.removeprefix("pid ")), 0)
+    except (ValueError, ProcessLookupError):
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def main_start(args: argparse.Namespace) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     place = Place(args.data)
-    hub, bus = place.hub(), place.bus()
+    _logging(None if args.no_log_file else place.data / "logs" / "hub.log")
+    bus = place.bus()
     holder = bus.get_key(LOCK)
-    if holder is not None:
+    if holder is not None and _holder_alive(holder):
         print(f"rapd3 start: a hub is already running on {place.data} ({holder})", file=sys.stderr)
         return 2
+    if holder is not None:
+        logging.getLogger(__name__).warning("taking over the lock of %s, which has stopped", holder)
     me = f"pid {os.getpid()}"
     bus.set_key(LOCK, me, 15)
+    hub = place.hub()
     storages = {"results": place.results}
-    dispatcher = Dispatcher(hub, bus, storages=storages, files_root=place.files)
+    holds = dict(args.hold)
+    dispatcher = Dispatcher(
+        hub,
+        bus,
+        storages=storages,
+        files_root=place.files,
+        holds=holds,
+        hold_priority=args.hold_priority,
+    )
     try:
         http, server = _serve_http(
             make_app(hub, storages=storages, files_root=place.files), args.port

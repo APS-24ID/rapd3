@@ -78,6 +78,26 @@ rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this mac
 rapd3 verify result.json --local ~/.local/share/rapd3
 ```
 
+To keep it running, as a service of your user (a launchd agent on macOS, a
+systemd user unit on Linux), which starts at login and restarts after a crash:
+
+```bash
+rapd3 service show --gpu           # what it would install
+rapd3 service install --gpu --now  # write it and start it
+rapd3 service uninstall --now      # stop it and remove it
+```
+
+The service runs `rapd3 start` with the PATH of the shell that installed it, so it
+finds the same programs. Logs go to `logs/hub.log` in the data folder, rotated at
+10 MB. Upgrading rapd3 upgrades the store when the hub next starts, after copying
+it to `store.db.before-<revision>`: to undo an upgrade, put that copy back and
+install the earlier rapd3. A hub that crashed leaves its lock behind; the next one
+takes it over.
+
+An important job can wait a little for the best worker rather than go at once to
+a slower one: `rapd3 start --hold mxi-reduce=20 --hold-priority 5` holds jobs of
+priority 5 and above up to 20 s for a busy worker of the best rank.
+
 `rapd3 process` prints each step as the hub records it:
 
 ```

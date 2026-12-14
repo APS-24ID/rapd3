@@ -20,7 +20,10 @@ offline, or none in the pool can, with each worker's reason. A worker's program
 versions changing, or falling below a pipeline's minimum, is a
 `pool.versions_changed` event for staff.
 
-Not yet here: hold times for high-priority jobs, a site's own minimum versions,
+A job at or above the hold priority waits up to its pipeline's hold time for a
+busy worker of the best rank before going to a worse-ranked one (ADR 0006).
+
+Not yet here: a site's own minimum versions,
 a worker's paused pipelines, and resending events after a crash between the
 store and the stream (section 14, item 2).
 """
@@ -51,6 +54,8 @@ class Dispatcher:
         *,
         storages: dict[str, Path],
         files_root: Path | None = None,
+        holds: dict[str, float] | None = None,
+        hold_priority: int = 0,
         expiry_s: float = 15.0,
         cancel_grace_s: float = 30.0,
         retries: int = 1,
@@ -59,6 +64,8 @@ class Dispatcher:
         self.hub, self.bus = hub, bus
         self.storages = {name: Path(root) for name, root in storages.items()}
         self.files_root = Path(files_root) if files_root else None
+        self.holds, self.hold_priority = dict(holds or {}), hold_priority
+        self.held_since: dict[str, float] = {}  # job id: when it was first held
         self.expiry_s, self.cancel_grace_s, self.retries = expiry_s, cancel_grace_s, retries
         self.clock = clock
         self.started = clock()
@@ -298,6 +305,18 @@ class Dispatcher:
             free = [f for f in fits if f[3].name in available]
             if free:
                 best = min(free, key=lambda f: f[:3])
+                if self._hold(job, best, fits, available, taken):
+                    rank = min(f[0] for f in fits if f[3].state == "busy" or f[3].name in taken)
+                    why = {
+                        "why": "held",
+                        "message": f"held up to {self.holds[job.pipeline]:g} s for a "
+                        f"worker of rank {rank}",
+                        "workers": {f[3].name: f"rank {f[0]}" for f in fits},
+                    }
+                    if why != job.waiting:
+                        self.hub.set_waiting(job.id, why)
+                    continue
+                self.held_since.pop(job.id, None)
                 self.offer(job, best[3].name, best[4])
                 available.discard(best[3].name)
                 taken.add(best[3].name)
@@ -316,6 +335,27 @@ class Dispatcher:
             if why != job.waiting:
                 self.hub.set_waiting(job.id, why)
         return offered
+
+    def _hold(self, job: Job, best: tuple, fits: list, available: set, taken: set) -> bool:
+        """Whether to keep an important job back for a better-ranked worker that is busy.
+
+        A job at or above the hold priority, whose pipeline has a hold time, waits that
+        long for a worker of the best rank among those alive, rather than go to a
+        worse-ranked one now (ADR 0006). No running job is stopped to make room.
+        """
+        hold = self.holds.get(job.pipeline)
+        if not hold or job.priority < self.hold_priority:
+            return False
+        alive = [
+            f for f in fits if f[3].name in available or f[3].name in taken or f[3].state == "busy"
+        ]
+        if best[0] <= min(f[0] for f in alive):
+            return False
+        since = self.held_since.setdefault(job.id, self.clock())
+        if self.clock() - since < hold:
+            return True
+        self.held_since.pop(job.id, None)
+        return False
 
     @staticmethod
     def _why(job: Job, fits: list, reasons: dict[str, str]) -> dict:
