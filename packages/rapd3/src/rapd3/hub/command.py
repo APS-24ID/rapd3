@@ -29,8 +29,10 @@ from rapd3.bus import LocalBus
 from rapd3.hub.api import make_app
 from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.dispatch import Dispatcher
+from rapd3.hub.files import PROJECTS
 from rapd3.hub.hub import Hub
 from rapd3.hub.store import open_store
+from rapd3.ids import new_id
 from rapd3.runner.command import _setting
 from rapd3.worker import Worker
 
@@ -47,7 +49,15 @@ class Place:
         self.results = self.data / "results"
         self.results.mkdir(parents=True, exist_ok=True)
         self.files = self.data / "files"
+        self.projects = self.data / PROJECTS
         self.address = self.data / "hub.json"
+
+    def project_id(self) -> str:
+        """This machine's own project, until projects are records (M2): made once, kept."""
+        path = self.data / "project.id"
+        if not path.exists():
+            path.write_text(new_id() + "\n")
+        return path.read_text().strip()
 
     def hub_url(self) -> str | None:
         """The address of the hub running on this folder, if one is."""
@@ -60,6 +70,22 @@ class Place:
 
     def bus(self) -> LocalBus:
         return LocalBus(self.data / "bus.db")
+
+
+def _model_options(parser: argparse.ArgumentParser, text: str, *, required=False) -> None:
+    parser.add_argument("--model", type=Path, required=required, help=text)
+    parser.add_argument(
+        "--project",
+        help="the project to keep the model in (default: this machine's own, until "
+        "projects are records)",
+    )
+    parser.add_argument(
+        "--set-dimple",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="a dimple-refine setting; may be repeated",
+    )
 
 
 def _data(parser: argparse.ArgumentParser) -> None:
@@ -143,8 +169,23 @@ def add_parsers(commands, worker_commands) -> None:
     process.add_argument("--priority", type=int, default=0)
     process.add_argument("--no-follow", action="store_true", help="queue it and return")
     process.add_argument("--hub", help="the hub's address (default: the one running on --data)")
+    _model_options(process, "then place this model (PDB or mmCIF) with DIMPLE")
     _data(process)
     process.set_defaults(func=main_process)
+
+    refine = commands.add_parser(
+        "refine",
+        help="place a model in a reduction's merged data with DIMPLE",
+        description="Queue dimple-refine on the merged data of a reduction job, which may "
+        "still be running, with a model kept as a project file, and follow it.",
+    )
+    refine.add_argument("job", help="the reduction job (or its result) whose merged data to use")
+    _model_options(refine, "the model, PDB or mmCIF", required=True)
+    refine.add_argument("--priority", type=int, default=0)
+    refine.add_argument("--no-follow", action="store_true", help="queue it and return")
+    refine.add_argument("--hub", help="the hub's address (default: the one running on --data)")
+    _data(refine)
+    refine.set_defaults(func=main_refine)
 
     worker = worker_commands.add_parser("start", help="run a worker on this machine")
     worker.add_argument("name")
@@ -178,9 +219,17 @@ def _stop_on_signals() -> threading.Event:
 
 
 def _make_worker(
-    name: str, place: Place, bus: LocalBus, args, upload_to: HubClient | None = None
+    name: str,
+    place: Place,
+    bus: LocalBus,
+    args,
+    upload_to: HubClient | None = None,
+    fetch_from: HubClient | None = None,
 ) -> Worker:
-    storage = dict(item.split("=", 1) for item in args.storage) or {"local": "/"}
+    storage = dict(item.split("=", 1) for item in args.storage) or {
+        "local": "/",
+        PROJECTS: str(place.projects),
+    }
     takes = args.takes.split(",") if args.takes else None
     return Worker(
         name,
@@ -192,6 +241,7 @@ def _make_worker(
         gpu=args.gpu,
         rank=args.rank,
         upload_to=upload_to,
+        fetch_from=fetch_from,
     )
 
 
@@ -251,7 +301,7 @@ def main_start(args: argparse.Namespace) -> int:
     me = f"pid {os.getpid()}"
     bus.set_key(LOCK, me, 15)
     hub = place.hub()
-    storages = {"results": place.results}
+    storages = {"results": place.results, PROJECTS: place.projects}
     holds = dict(args.hold)
     dispatcher = Dispatcher(
         hub,
@@ -314,8 +364,15 @@ def main_worker(args: argparse.Namespace) -> int:
     except (HubError, httpx.HTTPError) as error:
         print(f"rapd3 worker start: {error}", file=sys.stderr)
         return 2
-    upload = HubClient(client.url, token=token) if args.upload else None
-    worker = _make_worker(args.name, place, place.bus(), args, upload_to=upload)
+    own = HubClient(client.url, token=token)
+    worker = _make_worker(
+        args.name,
+        place,
+        place.bus(),
+        args,
+        upload_to=own if args.upload else None,
+        fetch_from=own,
+    )
     worker.serve(_stop_on_signals())
     return 0
 
@@ -349,9 +406,70 @@ def main_process(args: argparse.Namespace) -> int:
         f"(dataset {dataset['dataset_id']})",
         flush=True,
     )
+    jobs = [job["job_id"]]
+    if args.model:
+        fit = _queue_refine(client, place, args, job["job_id"], "process")
+        if fit is None:
+            return 2
+        jobs.append(fit)
     if args.no_follow:
         return 0
-    return follow(client, job["job_id"])
+    codes = []
+    for j in jobs:
+        if len(jobs) > 1:
+            print(f"-- job {j}", flush=True)
+        codes.append(follow(client, j))
+    return max(codes)
+
+
+def _queue_refine(client: HubClient, place: Place, args, job_id: str, name: str) -> str | None:
+    """Keep the model as a project file and queue dimple-refine on the job's merged data."""
+    model = args.model.expanduser().resolve()
+    if not model.is_file():
+        print(f"rapd3 {name}: no file {model}", file=sys.stderr)
+        return None
+    project = args.project or place.project_id()
+    try:
+        kept = client.add_project_file(project, model, kind="model")
+        fit = client.queue_job(
+            pipeline="dimple-refine",
+            settings=dict(_setting(t) for t in args.set_dimple),
+            priority=args.priority,
+            requester={"kind": "person", "id": os.environ.get("USER", "cli")},
+            inputs=[
+                {"as": "merged", "kind": "result", "job_id": job_id, "role": "merged"},
+                {"as": "model", "kind": "project_file", "project_id": project, "name": model.name},
+            ],
+        )
+    except (HubError, httpx.HTTPError, ValueError) as error:
+        print(f"rapd3 {name}: {error}", file=sys.stderr)
+        return None
+    print(
+        f"job {fit['job_id']} queued: dimple-refine with {model.name} "
+        f"({'kept' if kept['new'] else 'already kept'} in project {project})",
+        flush=True,
+    )
+    return fit["job_id"]
+
+
+def main_refine(args: argparse.Namespace) -> int:
+    place = Place(args.data)
+    client = _client(args, place, "refine")
+    if client is None:
+        return 2
+    job_id = args.job
+    try:
+        client.job(job_id)
+    except HubError:
+        try:  # a result id names its job
+            job_id = client.result(args.job)["job_id"]
+        except (HubError, httpx.HTTPError) as error:
+            print(f"rapd3 refine: no job or result {args.job}: {error}", file=sys.stderr)
+            return 2
+    fit = _queue_refine(client, place, args, job_id, "refine")
+    if fit is None:
+        return 2
+    return 0 if args.no_follow else follow(client, fit)
 
 
 def follow(client: HubClient, job_id: str, *, out=sys.stdout) -> int:
@@ -402,7 +520,25 @@ def _figures(summary: dict, step: str | None = None) -> str:
 
     For a step before scaling, what that step found: spots and the fraction
     indexed after indexing, the mosaicity after integration.
+    A `fit-ligand` summary gives R and R-free after refinement and the largest blob.
     """
+    if (ref := summary.get("refinement")) and (ref.get("r_free") or {}).get("after") is not None:
+        parts = [f"R {ref['r_work']['after']:.3f}, R-free {ref['r_free']['after']:.3f}"]
+        if ref.get("d_high"):
+            parts.append(f"{ref['d_high']:.2f} Å")
+        placed = (summary.get("model") or {}).get("placement")
+        if placed:
+            parts.append(placed.replace("_", " "))
+        blobs = summary.get("blobs") or []
+        if blobs:
+            top = blobs[0]
+            parts.append(
+                f"{len(blobs)} blob{'s' if len(blobs) > 1 else ''}, largest "
+                f"{top['peak_sigma']:.1f}σ {top['volume']:.0f} Å³"
+            )
+        elif "blobs" in summary:
+            parts.append("no blobs")
+        return ", ".join(parts)
     processing = summary.get("processing") or {}
     if step == "index":
         spots = (summary.get("extras") or {}).get("mxi.spots")

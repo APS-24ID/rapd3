@@ -76,6 +76,7 @@ def main(args: argparse.Namespace) -> int:
         args.ledger = args.ledger or local
         args.storage = [("results", local / "results"), *args.storage]
         args.hub_files = args.hub_files or local / "files"
+        args.projects = args.projects or local / "projects"
         try:
             stored = stored_results(local / "store.db")
         except (OSError, ValueError) as error:

@@ -65,8 +65,13 @@ rapd3 describe mxi-reduce # what one declares: question, programs, settings
   that times out, an exception or a result the hub would refuse is a `failed` job,
   written to `failure.json` with the step and the reason.
 
-The job file stands in for the hub's job record until M1 defines it: a `job_id`, a
-`requester` by id, `settings`, and a `dataset` with its master file and image range.
+The job file is what a worker writes for each job it runs: a `job_id`, a `requester`
+by id, `settings`, a `dataset` with its master file and image range (left out for a
+pipeline that reads no images), and `inputs`, the other files the pipeline `needs`:
+another job's result file by role, or a project file. Each input is checked against
+its sha256 before anything runs, and is recorded in the result's provenance by job
+and role, or by project and name, never by path; the jobs it came from are the
+result's lineage.
 
 ## rapd3 on one machine: `rapd3 start` and `rapd3 process`
 
@@ -74,6 +79,8 @@ The job file stands in for the hub's job record until M1 defines it: a `job_id`,
 rapd3 start --gpu                                   # the hub and a worker; Ctrl-C stops them
 rapd3 process /data/sample_1_master.h5              # queue mxi-reduce and follow it
 rapd3 process /data/sample_2_master.h5 --set d_min=1.8 --no-follow
+rapd3 process /data/sample_3_master.h5 --model apo.cif  # then DIMPLE, with nobody asking
+rapd3 refine <job or result id> --model apo.cif     # DIMPLE on a reduction already done
 rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this machine
 rapd3 verify --local ~/.local/share/rapd3 <result id> # check a result back to the data
 ```
@@ -98,21 +105,38 @@ An important job can wait a little for the best worker rather than go at once to
 a slower one: `rapd3 start --hold mxi-reduce=20 --hold-priority 5` holds jobs of
 priority 5 and above up to 20 s for a busy worker of the best rank.
 
-`rapd3 process` prints each step as the hub records it:
+`rapd3 process` prints each step as the hub records it. With `--model`, it keeps the
+model as a project file and queues `dimple-refine` on the reduction's merged data,
+which waits for the reduction and starts as soon as it succeeds:
 
 ```
-17:16:29  queued
-17:16:29  started on local (attempt 1)
-17:17:04  index done: 98% indexed
-17:17:23  integrate done: 98% indexed
-17:17:27  scale done: I 2 3, 77.88 77.88 77.88, 1.26 Å, 100.0% complete, CC½ 1.000
-17:17:29  succeeded: I 2 3, 77.88 77.88 77.88, 1.26 Å, 100.0% complete, CC½ 1.000
-          result 6b1f2788984a69bf62d8196b
+job 6b1f79d65d2ca3a965ae8168 queued: mxi-reduce on ins10_1_master.h5 (dataset 6b1f79d65d2ca3a965ae8167)
+job 6b1f79d65d2ca3a965ae8169 queued: dimple-refine with 9ins.cif (kept in project 6b1f79d6cf6e9dbcba911706)
+-- job 6b1f79d65d2ca3a965ae8168
+23:08:38  queued
+23:08:38  started on local (attempt 1)
+23:09:13  index done: 164,173 spots, 98% indexed
+23:09:29  integrate done: mosaicity 0.080°
+23:09:33  scale done: I 2 3, 77.88 77.88 77.88, 1.26 Å, 100.0% complete, CC½ 1.000
+23:09:34  succeeded: I 2 3, 77.88 77.88 77.88, 1.26 Å, 100.0% complete, CC½ 1.000
+          result 6b1f7a0ef527efa5d4fadc7e
+-- job 6b1f79d65d2ca3a965ae8169
+23:08:38  queued
+23:09:34  started on local (attempt 1)
+23:09:49  succeeded: R 0.194, R-free 0.202, 1.26 Å, rigid body, 3 blobs, largest 3.5σ 13 Å³
+          result 6b1f7a1d1d41374af4522b43
 ```
+
+Projects are records only from M2. Until then a model is kept in this machine's
+own project, whose id is made once and kept in `project.id` in the data folder
+(`--project` names another). Project files are kept in `projects/<project
+id>/<name>`; the same file again changes nothing, and a different file under a
+name already used is refused, so a result's provenance always names the bytes it
+was made from.
 
 Everything is kept in one folder (`--data`, default `~/.local/share/rapd3`, or
 `$RAPD3_DATA`): the hub's store, the message layer, the results location and the
-files workers send the hub. Only one hub runs on a folder. It listens on
+files workers send the hub, and project files. Only one hub runs on a folder. It listens on
 `http://127.0.0.1:8730` (`--port`), on this machine only until sign-in exists,
 and writes its address to `hub.json` in the folder, where `rapd3 process` and
 `rapd3 worker start` find it (or give `--hub`). Workers still share the hub's
@@ -178,6 +202,10 @@ them in one SQLite file for a single machine; the Redis back end comes in M3.
 ## The worker: `rapd3.worker`
 
 It says what it takes and reads, waits on its own stream, and runs each job as a
+`rapd3 run` child process. A job's input files (another job's result file, a
+project file) come in the offer with their sha256: the worker reads each from a
+storage location it reads, or else fetches it from the hub
+(`GET /jobs/<job>/inputs/<name>`, with its own token, for the job it holds). It runs each job as a
 `rapd3 run` child process in its own process group, so a crash cannot take the
 worker with it and a cancel stops every program the job started. It sends each
 step, renews its heartbeat, and acknowledges a job only once the hub has recorded

@@ -35,9 +35,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from rapd3.bus import Bus, Message
-from rapd3.hub.files import resolve
+from rapd3.hub.files import PROJECTS, resolve
 from rapd3.hub.hub import ANSWERS, Hub, HubError, StaleReport
 from rapd3.hub.models import Job
+from rapd3.runner.pipeline import reads_images
 
 log = logging.getLogger(__name__)
 
@@ -317,7 +318,8 @@ class Dispatcher:
                         self.hub.set_waiting(job.id, why)
                     continue
                 self.held_since.pop(job.id, None)
-                self.offer(job, best[3].name, best[4])
+                if not self.offer(job, best[3].name, best[4]):
+                    continue
                 available.discard(best[3].name)
                 taken.add(best[3].name)
                 offered += 1
@@ -381,7 +383,9 @@ class Dispatcher:
     def _qualify(self, job: Job, workers: list) -> tuple[list, dict[str, str]]:
         """The workers that could run the job, ignoring whether they are free, and why
         each other worker cannot."""
-        dataset = self.hub.dataset(job.dataset_id) if job.dataset_id else None
+        dataset = None
+        if job.dataset_id and reads_images(self.hub.find_pipeline(job.pipeline)):
+            dataset = self.hub.dataset(job.dataset_id)
         fits, reasons = [], {}
         for worker in workers:
             ready = worker.ready
@@ -410,8 +414,31 @@ class Dispatcher:
             )
         return fits, reasons
 
-    def offer(self, job: Job, worker: str, location) -> None:
+    def artefacts(self, job: Job) -> list[dict]:
+        """The job's input files as its offer carries them (signalling section 5).
+
+        Each names its job and role, or its project and name, with its sha256 and
+        size; `fetch` is where the worker can ask the hub for it, and `storage` and
+        `key` where it can read it itself, if it reads that storage location.
+        """
+        out = []
+        for item in self.hub.resolved_inputs(job):
+            where = item.pop("where", None) or {}
+            item["fetch"] = f"jobs/{job.id}/inputs/{item['as']}"
+            if where.get("kind") == "storage":
+                item |= {"storage": where["storage"], "key": where["path"]}
+            elif item["kind"] == "project_file" and PROJECTS in self.storages:
+                item |= {"storage": PROJECTS, "key": f"{item['project_id']}/{item['name']}"}
+            out.append(item)
+        return out
+
+    def offer(self, job: Job, worker: str, location) -> bool:
         """Record the job as the worker's, then put the offer on the worker's stream."""
+        try:
+            artefacts = self.artefacts(job)
+        except HubError as error:
+            log.error("job %s cannot be offered: %s", job.id, error)
+            return False
         job = self.hub.start_job(job.id, worker)
         self.hub.set_worker(worker, "busy", job_id=job.id)
         dataset = None
@@ -435,12 +462,13 @@ class Dispatcher:
                 "pipeline": job.pipeline,
                 "settings": job.settings,
                 "requester": job.requester,
-                "inputs": {"dataset": dataset, "artefacts": []},
+                "inputs": {"dataset": dataset, "artefacts": artefacts},
                 "time_limit_s": job.time_limit_s,
                 "priority": job.priority,
             },
             sender=SENDER,
         )
+        return True
 
     def _control(self, worker: str, type_: str, body: dict) -> None:
         self.bus.add(f"control:{worker}", type_, body, sender=SENDER)

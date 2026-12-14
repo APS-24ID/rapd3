@@ -58,6 +58,7 @@ class Worker:
         command: list[str] | None = None,
         available: Callable[[], list[str]] = installed,
         upload_to: HubClient | None = None,
+        fetch_from: HubClient | None = None,
         find: Callable[[str], type] = find_pipeline,
         reprobe_s: float = 3600.0,
     ):
@@ -74,6 +75,7 @@ class Worker:
         self.found: tuple[list[str], dict, dict] | None = None  # takes, cannot, programs
         self.probed_at = 0.0
         self.upload_to = upload_to  # files go to the hub, not the results location
+        self.fetch_from = fetch_from or upload_to  # inputs it cannot read come from the hub
         self.holding: str | None = None
         self.jobs, self.control = f"jobs:{name}", f"control:{name}"
 
@@ -189,6 +191,26 @@ class Worker:
         self.holding = None
         self._beat_once()
 
+    def _inputs(self, artefacts: list[dict], folder: Path) -> list[dict]:
+        """Each input file where this worker can read it: from a storage location it
+        reads, or else fetched from the hub. `rapd3 run` checks each against its sha256."""
+        out = []
+        for a in artefacts:
+            path = None
+            storage, key = a.get("storage"), a.get("key")
+            if storage == RESULTS:
+                path = Path(self.results_root) / key
+            elif storage in self.storage:
+                path = Path(self.storage[storage]) / key
+            if (path is None or not path.is_file()) and self.fetch_from and a.get("fetch"):
+                try:
+                    path = self.fetch_from.fetch(a["fetch"], folder / a["as"] / a["name"])
+                except Exception as error:  # the run then fails, naming the input
+                    log.warning("could not fetch %s: %s", a["fetch"], error)
+            item = {k: v for k, v in a.items() if k not in ("fetch", "storage", "key", "size")}
+            out.append(item | {"path": str(path or folder / a["as"] / a["name"])})
+        return out
+
     def _run(self, offer: dict, workdir: Path, ids: dict, stop: threading.Event) -> dict:
         dataset = (offer.get("inputs") or {}).get("dataset")
         job = {
@@ -197,6 +219,9 @@ class Worker:
             "requester": offer["requester"],
             "settings": offer.get("settings") or {},
         }
+        artefacts = (offer.get("inputs") or {}).get("artefacts") or []
+        if artefacts:
+            job["inputs"] = self._inputs(artefacts, workdir.parent / f"{workdir.name}.inputs")
         if dataset:
             master = Path(self.storage[dataset["storage"]]) / dataset["key"]
             job["dataset"] = {

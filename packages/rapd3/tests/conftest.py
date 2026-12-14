@@ -188,3 +188,54 @@ class Stub:
 def stub(cd):
     Stub.data = cd
     return Stub
+
+
+class StubFit:
+    """A fit-ligand pipeline that reads no images: the merged file of a result and a model.
+
+    It writes which input files it was given, and their sizes, to inputs.json.
+    """
+
+    name: ClassVar[str] = "stub-fit"
+    version: ClassVar[str] = "0.1"
+    question: ClassVar[str] = "fit-ligand"
+    summary_version: ClassVar[str] = "fit-ligand/1"
+    Settings: ClassVar[type] = Settings
+    wrappers: ClassVar[tuple] = ()
+    uses_gpu: ClassVar[bool] = False
+    reads_images: ClassVar[bool] = False
+    needs: ClassVar[dict] = {"merged": "result:merged", "model": "project_file"}
+    data = None
+
+    def run(self, ctx):
+        cd, w = self.data, ctx.workdir
+        given = {
+            k: {"path": str(i.path), "size": i.path.stat().st_size} for k, i in ctx.inputs.items()
+        }
+        (w / "inputs.json").write_text(json.dumps(given))
+        model = ctx.inputs["model"].ref
+        summary = json.loads(json.dumps(cd.FIT_SUMMARY))
+        summary["model"] |= {
+            "sha256": model["sha256"],
+            "project_id": model["project_id"],
+            "file_name": model["name"],
+        }
+        log = w / "fit.log"
+        log.write_text("fitted\n")
+        return Output(
+            summary=summary,
+            files=[
+                OutFile("model", cd.write_model(w / "final.cif"), "mmcif"),
+                OutFile("map_coefficients", cd.write_map_coefficients(w / "final.mtz"), "mtz"),
+                OutFile("log", log, "text"),
+            ],
+        )
+
+
+STUBS = {"stub-reduce": Stub, "stub-fit": StubFit}
+
+
+@pytest.fixture
+def stubs(cd):
+    Stub.data = StubFit.data = cd
+    return STUBS

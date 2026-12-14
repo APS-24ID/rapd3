@@ -26,10 +26,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
-from rapd3.hub.models import Dataset, Event, Job, LedgerEntry, Location, Result, Worker
+from rapd3.hub.models import (
+    Dataset,
+    Event,
+    Job,
+    LedgerEntry,
+    Location,
+    ProjectFile,
+    Result,
+    Worker,
+)
 from rapd3.hub.store import WRITE
 from rapd3.ids import new_id
-from rapd3.runner.pipeline import find_pipeline
+from rapd3.runner.pipeline import find_pipeline, needs
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +66,16 @@ class StaleReport(HubError):
 
 class BadSettings(HubError, ValueError):
     pass
+
+
+class Conflict(HubError):
+    """The change would contradict what the hub already holds."""
+
+
+PROJECT_FILE_KINDS = frozenset({"model", "sequence", "free_set", "other"})
+
+
+_INPUT_KEYS = frozenset({"as", "kind", "job_id", "role", "project_id", "name"})
 
 
 def _now() -> str:
@@ -214,15 +233,26 @@ class Hub:
         standard: bool = False,
         waits_for: str | None = None,
         time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+        inputs: list[dict] | None = None,
     ) -> Job:
-        """A job, its settings checked against the pipeline's before it is queued."""
+        """A job, its settings and inputs checked against the pipeline's before it is queued.
+
+        `inputs` are the files the pipeline needs besides images, each named `as` for
+        what it needs: `{"as", "kind": "result", "job_id", "role"}` or `{"as", "kind":
+        "project_file", "project_id", "name"}`. A result input from a job not yet
+        finished makes this job wait for it; the job's dataset is then that job's.
+        """
         declared = self.find_pipeline(pipeline)
         settings = dict(settings or {})
         try:
             declared.Settings.model_validate(settings)
         except ValidationError as error:
             raise BadSettings(f"{pipeline}: {first_error(error)}") from None
+        inputs = [dict(i) for i in inputs or []]
         with self._write() as (s, added):
+            waits_for, dataset_id = self._check_inputs(
+                s, declared, inputs, waits_for=waits_for, dataset_id=dataset_id
+            )
             if dataset_id is not None and s.get(Dataset, dataset_id) is None:
                 raise NotFound(f"no dataset {dataset_id}")
             if waits_for is not None:
@@ -245,11 +275,150 @@ class Hub:
                 waits_for=waits_for,
                 time_limit_s=time_limit_s,
                 queued_at=self.clock(),
+                inputs=inputs or None,
             )
             s.add(job)
             s.flush()
             self._event(s, added, "job.queued", job=job, priority=priority, waits_for=waits_for)
             return job
+
+    def _check_inputs(
+        self,
+        s: Session,
+        declared: type,
+        inputs: list[dict],
+        *,
+        waits_for: str | None,
+        dataset_id: str | None,
+    ) -> tuple[str | None, str | None]:
+        wanted = needs(declared)
+        names = [i.get("as") for i in inputs]
+        for name in names:
+            if name not in wanted:
+                raise BadSettings(f"{declared.name} takes no input {name!r}")
+        if len(set(names)) != len(names):
+            raise BadSettings("an input is given twice")
+        if missing := [n for n in wanted if n not in names]:
+            raise BadSettings(f"{declared.name} needs {', '.join(missing)}")
+        for item in inputs:
+            name, kind = item["as"], wanted[item["as"]]
+            if kind.startswith("result:"):
+                role = kind.removeprefix("result:")
+                if item.get("kind") != "result" or item.get("role") != role:
+                    raise BadSettings(f"input {name!r} is a result's {role}")
+                before = s.get(Job, item.get("job_id") or "")
+                if before is None:
+                    raise NotFound(f"no job {item.get('job_id')}")
+                if before.state == "succeeded":
+                    document = s.get(Result, before.result_id).document
+                    if not any(f["role"] == role for f in document.get("files", [])):
+                        raise BadSettings(f"the result of job {before.id} has no {role} file")
+                elif before.state in FINAL:
+                    raise JobStateError(f"job {before.id} has ended {before.state}")
+                elif waits_for not in (None, before.id):
+                    raise BadSettings("a job can wait for one job only")
+                else:
+                    waits_for = before.id
+                dataset_id = dataset_id or before.dataset_id
+                item.update(kind="result", job_id=before.id, role=role)
+            else:
+                if item.get("kind") != "project_file":
+                    raise BadSettings(f"input {name!r} is a project file")
+                if s.get(ProjectFile, (item.get("project_id"), item.get("name"))) is None:
+                    raise NotFound(
+                        f"no file {item.get('name')!r} in project {item.get('project_id')}"
+                    )
+            for key in [k for k in item if k not in _INPUT_KEYS]:
+                item.pop(key)
+        return waits_for, dataset_id
+
+    def resolved_inputs(self, job: Job) -> list[dict]:
+        """The job's inputs as its offer carries them: each file with its sha256 and size,
+        and a result's record hash and where the result says the file is."""
+        out = []
+        with self.sessions() as s:
+            for item in job.inputs or []:
+                if item["kind"] == "result":
+                    before = s.get(Job, item["job_id"])
+                    result = s.get(Result, before.result_id) if before.result_id else None
+                    if result is None:
+                        raise JobStateError(f"job {before.id} has no result")
+                    f = next(
+                        (f for f in result.document["files"] if f["role"] == item["role"]), None
+                    )
+                    if f is None:
+                        raise JobStateError(f"the result of job {before.id} has no {item['role']}")
+                    out.append(
+                        item
+                        | {
+                            "name": f["name"],
+                            "sha256": f["sha256"],
+                            "size": f["size"],
+                            "record_hash": result.record_hash,
+                            "where": f["where"],
+                        }
+                    )
+                else:
+                    pf = s.get(ProjectFile, (item["project_id"], item["name"]))
+                    out.append(item | {"sha256": pf.sha256, "size": pf.size})
+        return out
+
+    # Project files
+
+    def add_project_file(
+        self, project_id: str, name: str, *, kind: str, sha256: str, size: int
+    ) -> tuple[ProjectFile, bool]:
+        """Record a project file; the same file again is no change. Returns it, and
+        whether it is new. A different file under a name already used is a Conflict."""
+        if kind not in PROJECT_FILE_KINDS:
+            raise BadSettings(
+                f"kind {kind!r} is not one of {', '.join(sorted(PROJECT_FILE_KINDS))}"
+            )
+        with self._write() as (s, added):
+            found = s.get(ProjectFile, (project_id, name))
+            if found is not None:
+                if found.sha256 != sha256:
+                    raise Conflict(
+                        f"project {project_id} already has a different {name}; give it a new name"
+                    )
+                return found, False
+            record = ProjectFile(
+                project_id=project_id,
+                name=name,
+                kind=kind,
+                sha256=sha256,
+                size=size,
+                added=self.clock(),
+            )
+            s.add(record)
+            s.flush()
+            self._event(
+                s,
+                added,
+                "project.file_added",
+                project_id=project_id,
+                name=name,
+                kind=kind,
+                sha256=sha256,
+            )
+            return record, True
+
+    def project_file(self, project_id: str, name: str) -> ProjectFile:
+        with self.sessions() as s:
+            found = s.get(ProjectFile, (project_id, name))
+            if found is None:
+                raise NotFound(f"no file {name!r} in project {project_id}")
+            return found
+
+    def project_files(self, project_id: str) -> list[ProjectFile]:
+        with self.sessions() as s:
+            return list(
+                s.scalars(
+                    select(ProjectFile)
+                    .where(ProjectFile.project_id == project_id)
+                    .order_by(ProjectFile.added, ProjectFile.name)
+                )
+            )
 
     def job(self, job_id: str) -> Job:
         with self.sessions() as s:

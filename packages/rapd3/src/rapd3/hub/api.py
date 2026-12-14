@@ -3,8 +3,9 @@
 For people, the page and the command line: datasets, jobs, results and their
 files, the ledger, and the event log, read in pages (`GET /events?after=`) or
 followed live with Server-Sent Events (`GET /events/stream`), resuming from
-`Last-Event-ID`. For workers: uploading a result's files, with the worker's own
-token, good only for the job it holds (ADR 0014).
+`Last-Event-ID`; and project files, such as a reference model. For workers:
+fetching a job's input files and uploading its result's files, with the
+worker's own token, good only for the job it holds (ADR 0014).
 
 Sign-in is not here yet, so the hub listens on localhost only (decision 36):
 anyone who can reach it is someone on this machine.
@@ -26,9 +27,9 @@ from starlette.concurrency import run_in_threadpool
 from rapd3 import __version__
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import file_sha256
-from rapd3.hub.files import held_path, resolve
-from rapd3.hub.hub import BadSettings, Hub, JobStateError, NotFound
-from rapd3.hub.models import Dataset, Job, Worker
+from rapd3.hub.files import PROJECTS, held_path, project_path, resolve
+from rapd3.hub.hub import BadSettings, Conflict, Hub, JobStateError, NotFound
+from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
 
 PING_S = 15.0
 
@@ -54,6 +55,11 @@ class NewJob(BaseModel):
     waits_for: str | None = None
     time_limit_s: float = 3600.0
     requester: dict = Field(default_factory=lambda: {"kind": "person", "id": "local"})
+    inputs: list[dict] = Field(
+        default_factory=list,
+        description='files besides images: {"as", "kind": "result", "job_id", "role"} '
+        'or {"as", "kind": "project_file", "project_id", "name"}',
+    )
 
 
 class Cancel(BaseModel):
@@ -99,11 +105,23 @@ JOB_FIELDS = (
     "reason",
     "partial",
     "result_id",
+    "inputs",
 )
 
 
 def job_dict(j: Job) -> dict:
     return {"job_id": j.id} | {k: getattr(j, k) for k in JOB_FIELDS}
+
+
+def project_file_dict(f: ProjectFile) -> dict:
+    return {
+        "project_id": f.project_id,
+        "name": f.name,
+        "kind": f.kind,
+        "sha256": f.sha256,
+        "size": f.size,
+        "added": f.added,
+    }
 
 
 def worker_dict(w: Worker) -> dict:
@@ -122,6 +140,7 @@ def make_app(
     hub: Hub, *, storages: dict[str, Path] | None = None, files_root: Path | None = None
 ) -> FastAPI:
     storages = {k: Path(v) for k, v in (storages or {}).items()}
+    projects_root = storages.get(PROJECTS)
     app = FastAPI(
         title="rapd3 hub",
         version=__version__,
@@ -133,9 +152,9 @@ def make_app(
             return call(*args, **kw)
         except NotFound as error:
             raise HTTPException(404, str(error)) from None
-        except (JobStateError, BadSettings) as error:
+        except (JobStateError, Conflict, BadSettings) as error:
             raise HTTPException(
-                409 if isinstance(error, JobStateError) else 422, str(error)
+                422 if isinstance(error, BadSettings) else 409, str(error)
             ) from None
         except LookupError as error:
             raise HTTPException(422, str(error)) from None
@@ -198,7 +217,76 @@ def make_app(
         path = (root / where["path"]).resolve()
         return path if path.is_relative_to(root.resolve()) else None
 
-    # A worker's upload
+    # Project files
+
+    @app.put("/projects/{project_id}/files/{name}")
+    async def add_project_file(
+        project_id: str, name: str, request: Request, kind: str = "other"
+    ) -> dict:
+        """Keep a project file. The same file again changes nothing; a different file
+        under a name already used is refused (409)."""
+        if projects_root is None:
+            raise HTTPException(503, "this hub keeps no project files")
+        try:
+            path = project_path(projects_root, project_id, name)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as part:
+            async for chunk in request.stream():
+                part.write(chunk)
+        try:
+            sha, size = await run_in_threadpool(file_sha256, Path(part.name))
+            record, new = await run_in_threadpool(
+                found, hub.add_project_file, project_id, name, kind=kind, sha256=sha, size=size
+            )
+            if new or not path.exists():
+                shutil.move(part.name, path)
+        finally:
+            Path(part.name).unlink(missing_ok=True)
+        return project_file_dict(record) | {"new": new}
+
+    @app.get("/projects/{project_id}/files")
+    def list_project_files(project_id: str) -> list[dict]:
+        return [project_file_dict(f) for f in hub.project_files(project_id)]
+
+    @app.get("/projects/{project_id}/files/{name}")
+    def get_project_file(project_id: str, name: str) -> FileResponse:
+        found(hub.project_file, project_id, name)
+        path = _project_path(project_id, name)
+        if path is None or not path.is_file():
+            raise HTTPException(404, f"{name} is not held where the hub can read it")
+        return FileResponse(path, filename=name)
+
+    def _project_path(project_id: str, name: str) -> Path | None:
+        if projects_root is None:
+            return None
+        try:
+            return project_path(projects_root, project_id, name)
+        except ValueError:
+            return None
+
+    # A worker's inputs and upload
+
+    @app.get("/jobs/{job_id}/inputs/{name}")
+    def get_input(
+        job_id: str, name: str, authorization: Annotated[str | None, Header()] = None
+    ) -> FileResponse:
+        """One of a job's input files, by the name its pipeline needs it as."""
+        worker = _worker(authorization)
+        job = found(hub.job, job_id)
+        if job.worker != worker or job.state != "running":
+            raise HTTPException(403, f"{worker} does not hold job {job_id}")
+        item = next((i for i in found(hub.resolved_inputs, job) if i["as"] == name), None)
+        if item is None:
+            raise HTTPException(404, f"job {job_id} has no input {name!r}")
+        if item["kind"] == "result":
+            path = _where(item["where"])
+        else:
+            path = _project_path(item["project_id"], item["name"])
+        if path is None or not path.is_file():
+            raise HTTPException(404, f"{item['name']} is not held where the hub can read it")
+        return FileResponse(path, filename=item["name"])
 
     @app.put("/jobs/{job_id}/{attempt}/files/{name}", status_code=201)
     async def upload(

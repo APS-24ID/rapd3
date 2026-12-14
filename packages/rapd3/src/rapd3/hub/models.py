@@ -87,6 +87,9 @@ class Job(Base):
     partial: Mapped[dict | None] = mapped_column(JSON)
     # why no worker has taken it: {"why": "busy" | "none_can", "message", "workers"}
     waiting: Mapped[dict | None] = mapped_column(JSON)
+    # files besides images, by the names the pipeline needs: [{"as", "kind": "result",
+    # "job_id", "role"} or {"as", "kind": "project_file", "project_id", "name"}]
+    inputs: Mapped[list | None] = mapped_column(JSON)
     result_id: Mapped[str | None] = mapped_column(ID)
 
     __table_args__ = (Index("ix_jobs_state_priority", "state", "priority", "queued_at"),)
@@ -135,6 +138,24 @@ class LedgerEntry(Base):
     prev_entry_hash: Mapped[str | None] = mapped_column(String(64))
     entry_hash: Mapped[str] = mapped_column(String(64))
     time: Mapped[str] = mapped_column(TIME)
+
+
+class ProjectFile(Base):
+    """A file of a project, such as the model DIMPLE places: kept by the hub, never changed.
+
+    A different file under a name already used is refused, so provenance that names
+    a project file by project and name always names the same bytes. Projects
+    themselves are records from M2; until then a project id is just an id.
+    """
+
+    __tablename__ = "project_files"
+
+    project_id: Mapped[str] = mapped_column(ID, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))  # model, sequence, free_set or other
+    sha256: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    added: Mapped[str] = mapped_column(TIME)
 
 
 class Worker(Base):

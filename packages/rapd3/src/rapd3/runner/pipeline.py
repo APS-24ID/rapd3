@@ -44,6 +44,19 @@ class DatasetRequest:
     last: int | None = None
 
 
+@dataclass
+class InputFile:
+    """A file a job is given besides its images: from another job's result, or a project.
+
+    `ref` is the input as provenance records it: for a result, its job id, role,
+    sha256 and record hash; for a project file, its project id, name and sha256.
+    """
+
+    path: Path
+    kind: str  # result or project_file
+    ref: dict
+
+
 class Negative(Exception):
     """The crystal said no: the job ends `negative` with what it got so far."""
 
@@ -74,13 +87,17 @@ class Failed(Exception):
 
 @dataclass
 class Context:
+    """What a pipeline is given. `dataset` is None for a pipeline that reads no images;
+    `inputs` holds its other files by the names it declares in `needs`."""
+
     workdir: Path
-    dataset: DatasetRequest
+    dataset: DatasetRequest | None
     settings: Any
     runner: Runner
     threads: int = 0
     gpu: bool = False
     progress: Callable[[str, dict], None] = lambda step, partial: None
+    inputs: dict[str, InputFile] = field(default_factory=dict)
 
 
 @dataclass
@@ -99,6 +116,11 @@ class Output:
 
 
 class Pipeline(Protocol):
+    """A pipeline. Two declarations are optional: `reads_images` (default True), and
+    `needs`, the files it takes besides images, by name: each `result:<role>` for a
+    file of another job's result, or `project_file` for a file of a project.
+    """
+
     name: ClassVar[str]
     version: ClassVar[str]
     question: ClassVar[str]
@@ -108,6 +130,14 @@ class Pipeline(Protocol):
     uses_gpu: ClassVar[bool]
 
     def run(self, ctx: Context) -> Output: ...
+
+
+def reads_images(pipeline: type) -> bool:
+    return getattr(pipeline, "reads_images", True)
+
+
+def needs(pipeline: type) -> dict[str, str]:
+    return dict(getattr(pipeline, "needs", {}))
 
 
 def find_pipeline(name: str) -> type:
@@ -132,6 +162,8 @@ def describe(pipeline: type) -> dict:
         "summary_version": pipeline.summary_version,
         "programs": [w.program for w in pipeline.wrappers],
         "uses_gpu": pipeline.uses_gpu,
+        "reads_images": reads_images(pipeline),
+        "needs": needs(pipeline),
         "settings": pipeline.Settings.model_json_schema(),
     }
 

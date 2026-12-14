@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import socket
 import sys
 import threading
@@ -28,11 +29,11 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _finder(stub):
+def _finder(stubs):
     def find(name):
-        if name != "stub-reduce":
+        if name not in stubs:
             raise LookupError(f"no pipeline {name!r}")
-        return stub
+        return stubs[name]
 
     return find
 
@@ -40,12 +41,13 @@ def _finder(stub):
 class Place:
     """A whole single-machine rapd3, in threads: hub, dispatch, HTTP, and workers."""
 
-    def __init__(self, tmp_path, stub):
-        self.stub = stub
-        self.hub = Hub(open_store(tmp_path / "store.db"), pipelines=_finder(stub))
+    def __init__(self, tmp_path, stubs):
+        self.stubs = stubs
+        self.hub = Hub(open_store(tmp_path / "store.db"), pipelines=_finder(stubs))
         self.bus = LocalBus(tmp_path / "bus.db")
         self.results, self.files = tmp_path / "results", tmp_path / "files"
-        storages = {"results": self.results}
+        self.projects = tmp_path / "projects"
+        storages = {"results": self.results, "projects": self.projects}
         self.dispatcher = Dispatcher(
             self.hub, self.bus, storages=storages, files_root=self.files, expiry_s=2
         )
@@ -74,19 +76,22 @@ class Place:
         self.threads[0].start()
         self.client = HubClient(self.url)
 
-    def worker(self, name="w1", *, upload=False):
+    def worker(self, name="w1", *, upload=False, results=None, storage=None):
         token = self.client.add_worker(name)["token"]
+        own = HubClient(self.url, token=token)
         worker = Worker(
             name,
             LocalBus(self.bus.path),
-            results_root=self.results,
+            results_root=results or self.results,
+            storage=storage,
             command=STUB_RUN,
             heartbeat_s=0.2,
             expiry_s=2,
             resend_s=1,
-            available=lambda: ["stub-reduce"],
-            find=_finder(self.stub),
-            upload_to=HubClient(self.url, token=token) if upload else None,
+            available=lambda: sorted(self.stubs),
+            find=_finder(self.stubs),
+            upload_to=own if upload else None,
+            fetch_from=own,
         )
         thread = threading.Thread(target=worker.serve, args=(self.stop,), daemon=True)
         thread.start()
@@ -117,8 +122,8 @@ class Place:
 
 
 @pytest.fixture
-def place(tmp_path, stub):
-    p = Place(tmp_path, stub)
+def place(tmp_path, stubs):
+    p = Place(tmp_path, stubs)
     yield p
     p.close()
 
@@ -281,3 +286,141 @@ def test_each_step_shows_what_it_found():
     integrate = {**index, "processing": {**index["processing"], "mosaicity": {"value": 0.0802}}}
     assert _figures(integrate, "integrate") == "mosaicity 0.080°"
     assert _figures(index) == "98% indexed"
+
+
+# Jobs given files besides images: a model, and another job's merged file
+
+PROJECT = "6b1f80000000000000000aaa"
+
+
+def _model(place, tmp_path, name="apo.cif", text="data_apo\n"):
+    path = tmp_path / name
+    path.write_text(text)
+    return place.client.add_project_file(PROJECT, path, kind="model")
+
+
+def _fit_inputs(job_id, name="apo.cif"):
+    return [
+        {"as": "merged", "kind": "result", "job_id": job_id, "role": "merged"},
+        {"as": "model", "kind": "project_file", "project_id": PROJECT, "name": name},
+    ]
+
+
+def test_project_files_are_kept_and_never_changed(place, tmp_path):
+    kept = _model(place, tmp_path)
+    assert kept["new"] is True and kept["kind"] == "model" and kept["size"] == 9
+    assert (place.projects / PROJECT / "apo.cif").read_text() == "data_apo\n"
+    assert _model(place, tmp_path)["new"] is False  # the same file again: no change
+    with pytest.raises(HubError, match="409: .*already has a different apo.cif"):
+        _model(place, tmp_path, text="data_other\n")
+    assert (place.projects / PROJECT / "apo.cif").read_text() == "data_apo\n"
+    assert sorted(p.name for p in (place.projects / PROJECT).iterdir()) == ["apo.cif"]
+    listed = httpx.get(f"{place.url}/projects/{PROJECT}/files").json()
+    assert [f["name"] for f in listed] == ["apo.cif"]
+    got = httpx.get(f"{place.url}/projects/{PROJECT}/files/apo.cif")
+    assert got.text == "data_apo\n"
+    bad = httpx.put(f"{place.url}/projects/not-an-id/files/apo.cif", content=b"x")
+    assert bad.status_code == 422
+    bad = httpx.put(f"{place.url}/projects/{PROJECT}/files/..%2Fx", content=b"x")
+    assert bad.status_code in (404, 422)
+
+
+def test_a_job_waits_for_the_job_whose_file_it_needs_and_then_runs_on_it(place, nxmx, tmp_path):
+    from rapd3.contract.verify import verify
+
+    _model(place, tmp_path)
+    reduce = place.queue(nxmx)  # no worker yet: the fit job is queued before it ends
+    fit = place.client.queue_job(pipeline="stub-fit", inputs=_fit_inputs(reduce["job_id"]))
+    assert fit["waits_for"] == reduce["job_id"]
+    assert fit["dataset_id"] == reduce["dataset_id"]
+    assert fit["inputs"] == _fit_inputs(reduce["job_id"])
+    place.worker(storage={"local": "/", "projects": str(place.projects)})
+    done = place.wait(fit["job_id"], timeout=60)
+    assert done["state"] == "succeeded", done
+    reduced = place.client.job(reduce["job_id"])
+    document = place.client.result(done["result_id"])
+    p = document["provenance"]
+    assert p["lineage"] == [reduce["job_id"]]
+    merged = next(
+        f for f in place.client.result(reduced["result_id"])["files"] if f["role"] == "merged"
+    )
+    assert p["inputs"][0]["sha256"] == merged["sha256"]
+    assert p["inputs"][1] == {
+        "kind": "project_file",
+        "project_id": PROJECT,
+        "name": "apo.cif",
+        "sha256": hashlib.sha256(b"data_apo\n").hexdigest(),
+    }
+    given = _inputs_given(place, done)
+    assert given["model"]["path"] == str(place.projects / PROJECT / "apo.cif")  # read in place
+    v = verify(
+        document,
+        results={reduced["job_id"]: place.client.result(reduced["result_id"])},
+        storages={"results": place.results},
+        projects=place.projects,
+        data=False,
+    )
+    assert not v.failed, v
+
+
+def _inputs_given(place, job):
+    found = list(place.results.rglob(f"{job['job_id']}.{job['attempt']}/inputs.json"))
+    return json.loads(found[0].read_text())
+
+
+def test_a_worker_that_cannot_read_an_input_fetches_it_from_the_hub(place, nxmx, tmp_path):
+    _model(place, tmp_path)
+    place.worker("near")
+    reduce = place.wait(place.queue(nxmx)["job_id"])
+    away = tmp_path / "away"
+    place.worker("far", upload=True, results=away)
+    place.hub.remove_worker("near")  # so the far worker gets the job
+    fit = place.client.queue_job(pipeline="stub-fit", inputs=_fit_inputs(reduce["job_id"]))
+    done = place.wait(fit["job_id"])
+    assert done["state"] == "succeeded" and done["worker"] == "far", done
+    given = json.loads(next(away.rglob("inputs.json")).read_text())
+    for name in ("merged", "model"):
+        assert ".inputs" in given[name]["path"]  # fetched, not read from the hub's folders
+    assert given["model"]["size"] == 9
+
+
+def test_only_the_worker_holding_a_job_fetches_its_inputs(place, nxmx, tmp_path):
+    _model(place, tmp_path)
+    token = place.client.add_worker("other")["token"]
+    place.worker()
+    reduce = place.wait(place.queue(nxmx)["job_id"])
+    fit = place.client.queue_job(
+        pipeline="stub-fit", inputs=_fit_inputs(reduce["job_id"]), settings={"mode": "good"}
+    )
+    url = f"{place.url}/jobs/{fit['job_id']}/inputs/model"
+    assert httpx.get(url).status_code == 401
+    assert httpx.get(url, headers={"Authorization": f"Bearer {token}"}).status_code == 403
+    assert place.wait(fit["job_id"])["state"] == "succeeded"
+
+
+def test_a_jobs_inputs_are_checked_when_it_is_queued(place, nxmx, tmp_path):
+    _model(place, tmp_path)
+    reduce = place.queue(nxmx)
+
+    def refused(inputs, status, text):
+        with pytest.raises(HubError, match=f"{status}: .*{text}"):
+            place.client.queue_job(pipeline="stub-fit", inputs=inputs)
+
+    good = _fit_inputs(reduce["job_id"])
+    refused(good[:1], 422, "stub-fit needs model")
+    refused([*good, {**good[0], "as": "extra"}], 422, "takes no input 'extra'")
+    refused([{**good[0], "role": "unmerged"}, good[1]], 422, "is a result's merged")
+    refused([good[0], {**good[1], "name": "missing.cif"}], 404, "no file 'missing.cif'")
+    refused([{**good[0], "job_id": "6b1f80000000000000000bbb"}, good[1]], 404, "no job")
+    place.client.cancel(reduce["job_id"], "not wanted")
+    refused(good, 409, "has ended cancelled")
+
+
+def test_a_job_waiting_on_one_that_fails_is_cancelled(place, nxmx, tmp_path):
+    _model(place, tmp_path)
+    reduce = place.queue(nxmx, mode="failed")
+    fit = place.client.queue_job(pipeline="stub-fit", inputs=_fit_inputs(reduce["job_id"]))
+    place.worker()
+    done = place.wait(fit["job_id"])
+    assert done["state"] == "cancelled"
+    assert done["reason"] == f"the job it waits for, {reduce['job_id']}, ended failed"

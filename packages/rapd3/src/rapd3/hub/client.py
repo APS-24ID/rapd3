@@ -53,6 +53,29 @@ class HubClient:
         with open(path, "rb") as f:
             return self._call("PUT", f"/{url}", content=f, timeout=600)
 
+    def fetch(self, url: str, dest: Path) -> Path:
+        """Fetch a file the hub serves, such as a job's input (`fetch` in its offer)."""
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with self.http.stream("GET", f"/{url}", timeout=600) as r:
+            if r.is_error:
+                raise HubError(f"{r.status_code}: {r.read().decode()}")
+            with open(dest, "wb") as out:
+                for chunk in r.iter_bytes():
+                    out.write(chunk)
+        return dest
+
+    def add_project_file(
+        self, project_id: str, path: Path, *, name: str | None = None, kind: str = "other"
+    ) -> dict:
+        with open(path, "rb") as f:
+            return self._call(
+                "PUT",
+                f"/projects/{project_id}/files/{name or path.name}",
+                params={"kind": kind},
+                content=f,
+                timeout=600,
+            )
+
     def events(
         self, *, after: int = 0, job_id: str | None = None, dataset_id: str | None = None
     ) -> Iterator[dict]:

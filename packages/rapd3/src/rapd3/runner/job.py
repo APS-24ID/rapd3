@@ -10,7 +10,16 @@ The job file is a stand-in until the hub defines the job record (M1):
 
     {"job_id": "...", "requester": {"kind": "person", "id": "..."},
      "settings": {...}, "dataset": {"dataset_id": "...", "master": "...",
-     "first": 1, "last": 3600}}
+     "first": 1, "last": 3600},
+     "inputs": [{"as": "merged", "kind": "result", "job_id": "...", "role": "merged",
+                 "sha256": "...", "record_hash": "...", "path": "..."},
+                {"as": "model", "kind": "project_file", "project_id": "...",
+                 "name": "model.cif", "sha256": "...", "path": "..."}]}
+
+`dataset` is left out for a pipeline that reads no images. Each of `inputs` is
+named (`as`) for what the pipeline needs, checked against its sha256 before the
+pipeline starts, and recorded in provenance by job and role, or by project and
+name; never by path.
 """
 
 import json
@@ -34,7 +43,10 @@ from rapd3.runner.pipeline import (
     Context,
     DatasetRequest,
     Failed,
+    InputFile,
     Negative,
+    needs,
+    reads_images,
     secret_names,
     secret_values,
 )
@@ -120,25 +132,33 @@ def run_job(
         settings = pipeline.Settings.model_validate(given)
     except ValidationError as error:
         return fail("settings", first_error(error))
-    d = job["dataset"]
     try:
-        dataset = read_dataset(Path(d["master"]))
-    except (OSError, FileNotFoundError) as error:
-        return fail("inputs", f"cannot read the dataset: {error}")
-    request = DatasetRequest(
-        dataset_id=d["dataset_id"],
-        master=dataset.master,
-        first=d.get("first") or 1,
-        last=d.get("last") or dataset.images,
-    )
-    if request.last is None:
-        return fail("inputs", "the image range is not given and the master file does not say")
-
+        inputs = take_inputs(pipeline, job.get("inputs") or [])
+    except ValueError as error:
+        return fail("inputs", str(error))
+    dataset = request = hasher = None
     hashed: dict = {}
-    hasher = threading.Thread(
-        target=lambda: hashed.update(r=hash_files(dataset.files)), daemon=True
-    )
-    hasher.start()
+    if reads_images(pipeline):
+        d = job.get("dataset")
+        if not d:
+            return fail("inputs", f"{pipeline.name} reads images, and the job names no dataset")
+        try:
+            dataset = read_dataset(Path(d["master"]))
+        except (OSError, FileNotFoundError) as error:
+            return fail("inputs", f"cannot read the dataset: {error}")
+        request = DatasetRequest(
+            dataset_id=d["dataset_id"],
+            master=dataset.master,
+            first=d.get("first") or 1,
+            last=d.get("last") or dataset.images,
+        )
+        if request.last is None:
+            return fail("inputs", "the image range is not given and the master file does not say")
+        files_to_hash = dataset.files
+        hasher = threading.Thread(
+            target=lambda: hashed.update(r=hash_files(files_to_hash)), daemon=True
+        )
+        hasher.start()
 
     secrets = secret_names(settings)
     runner = Runner(workdir, secrets=secret_values(settings), timeout_s=timeout_s)
@@ -166,6 +186,7 @@ def run_job(
         threads=threads,
         gpu=gpu,
         progress=progress,
+        inputs=inputs,
     )
     try:
         output = pipeline().run(ctx)
@@ -183,17 +204,29 @@ def run_job(
         (workdir / "traceback.txt").write_text(traceback.format_exc())
         return fail("pipeline", f"{type(error).__name__}: {error}", runner)
 
-    hasher.join()
-    data = hashed["r"]
-    folder = dataset.master.parent
-    data_files = [
-        {
-            "name": str(p.relative_to(folder)) if p.is_relative_to(folder) else str(p),
-            "sha256": data.digests[p.name],
-            "size": p.stat().st_size,
-        }
-        for p in dataset.files
-    ]
+    recorded = [i.ref for i in inputs.values()]
+    if dataset is not None:
+        hasher.join()
+        data = hashed["r"]
+        folder = dataset.master.parent
+        recorded.insert(
+            0,
+            {
+                "kind": "dataset",
+                "dataset_id": request.dataset_id,
+                "master": str(request.master),
+                "first": request.first,
+                "last": request.last,
+                "files": [
+                    {
+                        "name": str(p.relative_to(folder)) if p.is_relative_to(folder) else str(p),
+                        "sha256": data.digests[p.name],
+                        "size": p.stat().st_size,
+                    }
+                    for p in dataset.files
+                ],
+            },
+        )
 
     refs, held = [], {}
     for f in files:
@@ -246,17 +279,8 @@ def run_job(
                 "outcome": outcome,
                 "programs": [_program(c) for c in runner.calls],
             },
-            "lineage": [],
-            "inputs": [
-                {
-                    "kind": "dataset",
-                    "dataset_id": request.dataset_id,
-                    "master": str(request.master),
-                    "first": request.first,
-                    "last": request.last,
-                    "files": data_files,
-                }
-            ],
+            "lineage": sorted({i["job_id"] for i in recorded if i["kind"] == "result"}),
+            "inputs": recorded,
             "input_hash": "0" * 64,
         },
         "supersedes": None,
@@ -271,6 +295,55 @@ def run_job(
     path = workdir / "result.json"
     path.write_text(json.dumps(document, indent=2) + "\n")
     return JobOutcome(outcome, path, document, [])
+
+
+_RESULT_KEYS = ("job_id", "role", "sha256", "record_hash")
+_PROJECT_KEYS = ("project_id", "name", "sha256")
+
+
+def take_inputs(pipeline: type, given: list[dict]) -> dict[str, InputFile]:
+    """The job's files besides images, by the names the pipeline needs, each checked.
+
+    Raises ValueError naming the first input that is missing, of the wrong kind,
+    unreadable, or not the file its sha256 says.
+    """
+    wanted = needs(pipeline)
+    by_name: dict[str, dict] = {}
+    for item in given:
+        name = item.get("as")
+        if name not in wanted:
+            raise ValueError(f"{pipeline.name} takes no input {name!r}")
+        if name in by_name:
+            raise ValueError(f"input {name!r} is given twice")
+        by_name[name] = item
+    out = {}
+    for name, kind in wanted.items():
+        item = by_name.get(name)
+        if item is None:
+            raise ValueError(f"no input {name!r} ({kind})")
+        if kind.startswith("result:"):
+            if item.get("kind") != "result" or item.get("role") != kind.removeprefix("result:"):
+                raise ValueError(f"input {name!r} is not a result's {kind.removeprefix('result:')}")
+            keys = _RESULT_KEYS
+        elif kind == "project_file":
+            if item.get("kind") != "project_file":
+                raise ValueError(f"input {name!r} is not a project file")
+            keys = _PROJECT_KEYS
+        else:
+            raise ValueError(f"{pipeline.name} declares input {name!r} of unknown kind {kind!r}")
+        missing = [k for k in (*keys, "path") if not item.get(k)]
+        if missing:
+            raise ValueError(f"input {name!r} lacks {', '.join(missing)}")
+        path = Path(item["path"])
+        try:
+            sha, _size = file_sha256(path)
+        except OSError as error:
+            raise ValueError(f"input {name!r}: cannot read {path}: {error}") from None
+        if sha != item["sha256"]:
+            raise ValueError(f"input {name!r}: {path.name} is not the file its sha256 names")
+        ref = {"kind": item["kind"], **{k: item[k] for k in keys}}
+        out[name] = InputFile(path=path, kind=item["kind"], ref=ref)
+    return out
 
 
 def _hide(settings: dict, secrets: set[str]) -> dict:

@@ -75,7 +75,7 @@ def test_ids_are_object_ids():
 def test_store_is_migrated_on_opening_and_matches_the_tables(tmp_path):
     sessions = open_store(tmp_path / "s.db")
     engine = sessions.kw["bind"]
-    assert current_revision(engine) == head_revision() == "0004"
+    assert current_revision(engine) == head_revision() == "0005"
     with engine.connect() as c:
         assert compare_metadata(MigrationContext.configure(c), Base.metadata) == []
         assert c.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"

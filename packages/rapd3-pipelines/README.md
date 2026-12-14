@@ -44,3 +44,43 @@ rapd3 describe mxi-reduce
 The tests run against a stand-in mxi that writes the summary group recorded from a
 real mxi 1.3.5 run (`tests/data/mxi-1.3.5-summary.h5`), so they need neither mxi nor
 data.
+
+## `dimple` (wrapper)
+
+`rapd3_pipelines.wrappers.dimple`. Runs DIMPLE and reads `dimple.log`, which DIMPLE
+writes for configparser, section by section: never the printed screen. CCP4's
+programs need CCP4's environment, not only its folder on the PATH; when `$CCP4` is
+not set, the wrapper takes the environment from the `ccp4.setup-sh` beside the
+`dimple` it finds, so a worker started by `rapd3 service` runs it too. DIMPLE's
+errors "No phaser solution" and "Model too big to fit in the unit cell" are the
+crystal's answer; any other is a failure.
+
+## `dimple-refine` (pipeline, question `fit-ligand`, summary `fit-ligand/1`)
+
+```bash
+rapd3 process /data/sample_1_master.h5 --model apo.cif     # mxi-reduce, then this
+rapd3 refine <reduction job or result> --model apo.cif
+rapd3 describe dimple-refine
+```
+
+- Reads no images. It `needs` the `merged` file of a reduction's result and a model,
+  a project file (PDB or mmCIF).
+- DIMPLE runs with its normal refinement: rigid body, 4 jelly-body and 8 restrained
+  cycles, molecular replacement when R stays above 0.4 (`mr_when_r`, `jelly_cycles`,
+  `restr_cycles`, `blob_search`).
+- It keeps the reduction's own free-R flags (`dimple -R -`; mxi marks the test set
+  0, as CCP4 does), so the summary's free set is `fresh`: not matched to the model.
+  Without `-R -` DIMPLE replaces the flags with its own. A project's reference free
+  set (decision 31) comes later.
+- The summary: how the model was placed (rigid body or molecular replacement, and
+  by what), R and R-free before and after, RMSDs, cycles, REFMAC's version, and each
+  blob find-blobs reports, measured here with gemmi: its peak in the mFo–DFc map in
+  σ, its volume, and the three residues nearest it, waters left out. Nothing says
+  whether a ligand is bound.
+- Files: `model` (`final.mmcif`), `map_coefficients` (`final.mtz`, with FWT/PHWT and
+  DELFWT/PHDELWT) and `log` (DIMPLE's output and every program's log in one file).
+
+The tests run against a stand-in DIMPLE that writes DIMPLE's log format, a small
+model and a map with gemmi (`tests/data/fake_dimple.py`), so they need neither CCP4
+nor data.
+
