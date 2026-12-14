@@ -7,15 +7,33 @@ from pathlib import Path
 import httpx
 
 
+def _ssl_context(ca):
+    import ssl
+
+    return ssl.create_default_context(cafile=str(ca))
+
+
 class HubError(Exception):
     """The hub refused a request; the message is the hub's own."""
 
 
 class HubClient:
-    def __init__(self, url: str, *, token: str | None = None, timeout_s: float = 30.0):
+    def __init__(
+        self,
+        url: str,
+        *,
+        token: str | None = None,
+        timeout_s: float = 30.0,
+        ca: str | Path | None = None,
+    ):
+        """`ca`: the certificate authority to check an `https://` hub against, if
+        not one the system trusts."""
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.url = url.rstrip("/")
-        self.http = httpx.Client(base_url=self.url, headers=headers, timeout=timeout_s)
+        verify = _ssl_context(ca) if ca else True
+        self.http = httpx.Client(
+            base_url=self.url, headers=headers, timeout=timeout_s, verify=verify
+        )
 
     def _call(self, method: str, path: str, **kw) -> dict | list:
         response = self.http.request(method, path, **kw)
@@ -44,6 +62,16 @@ class HubClient:
 
     def result(self, result_id: str) -> dict:
         return self._call("GET", f"/results/{result_id}")
+
+    def join(self, token: str) -> dict:
+        """Join with a one-time token: the worker's name, HTTP token and message layer."""
+        return self._call("POST", "/join", json={"token": token})
+
+    def join_token(self, name: str) -> dict:
+        return self._call("POST", f"/pool/workers/{name}/join")
+
+    def remove_worker(self, name: str) -> dict:
+        return self._call("DELETE", f"/pool/workers/{name}")
 
     def add_worker(self, name: str) -> dict:
         return self._call("POST", f"/pool/workers/{name}")

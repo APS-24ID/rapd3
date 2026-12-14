@@ -179,3 +179,7 @@ class Worker(Base):
     # sha256 of its Redis password, which Redis accepts as `#<hash>`, so the hub can
     # make the worker's user again if Redis forgets it; the password is not kept
     bus_secret_hash: Mapped[str | None] = mapped_column(String(64))
+    # sha256 of a one-time token by which it joins from another machine, and when
+    # that token stops working
+    join_hash: Mapped[str | None] = mapped_column(String(64))
+    join_expires: Mapped[str | None] = mapped_column(TIME)

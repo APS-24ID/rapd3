@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from rapd3 import __version__
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import file_sha256
-from rapd3.hub.files import PROJECTS, held_path, project_path, resolve
+from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
 from rapd3.hub.hub import BadSettings, Conflict, Hub, JobStateError, NotFound
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
 
@@ -60,6 +60,11 @@ class NewJob(BaseModel):
         description='files besides images: {"as", "kind": "result", "job_id", "role"} '
         'or {"as", "kind": "project_file", "project_id", "name"}',
     )
+
+
+class Join(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=200)
 
 
 class Cancel(BaseModel):
@@ -143,9 +148,11 @@ def make_app(
     storages: dict[str, Path] | None = None,
     files_root: Path | None = None,
     worker_bus=None,
+    forget_worker=None,
 ) -> FastAPI:
     """The app. `worker_bus(name)` says what a worker is told of the message layer
-    when it is added: on Redis, its own user and password."""
+    when it is added: on Redis, its own user and password; `forget_worker(name)`
+    undoes that when it is removed."""
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
     app = FastAPI(
@@ -360,9 +367,38 @@ def make_app(
     def add_worker(name: str) -> dict:
         """Add a worker (or give it a new token, and a new Redis password): both are
         shown only here."""
-        worker = hub.add_worker(name)
-        told = worker_bus(name) if worker_bus else {"kind": "local"}
-        return worker_dict(worker) | {"token": hub.issue_token(name), "bus": told}
+        return _credentials(hub.add_worker(name))
+
+    def _credentials(worker: Worker) -> dict:
+        told = worker_bus(worker.name) if worker_bus else {"kind": "local"}
+        return worker_dict(worker) | {"token": hub.issue_token(worker.name), "bus": told}
+
+    @app.post("/pool/workers/{name}/join", status_code=201)
+    def join_token(name: str) -> dict:
+        """A one-time token by which the worker joins from its own machine, good for
+        24 hours; shown only here."""
+        if not NAME.match(name):
+            raise HTTPException(422, f"not a worker name rapd3 accepts: {name!r}")
+        token, expires = hub.issue_join(name)
+        return {"name": name, "token": token, "expires": expires}
+
+    @app.delete("/pool/workers/{name}")
+    def remove_worker(name: str) -> dict:
+        """The worker is removed: its tokens stop working, and its Redis user is deleted."""
+        worker = found(hub.remove_worker, name)
+        if forget_worker:
+            forget_worker(name)
+        return worker_dict(worker)
+
+    @app.post("/join")
+    def join(given: Join) -> dict:
+        """A worker on another machine joins with its one-time token, and is given its
+        HTTP token and how to reach the message layer: shown only here."""
+        try:
+            name = hub.redeem_join(given.token)
+        except NotFound as error:
+            raise HTTPException(403, str(error)) from None
+        return _credentials(hub.worker(name))
 
     # The ledger and the event log
 
@@ -406,4 +442,28 @@ def make_app(
                 quiet = 0.0
                 yield ServerSentEvent(comment="ping")
 
+    return app
+
+
+# What workers on other machines reach (decision 36, as amended 2026-12-14)
+
+WORKER_PATHS = frozenset(
+    {
+        "/health",
+        "/join",
+        "/jobs/{job_id}/inputs/{name}",
+        "/jobs/{job_id}/{attempt}/files/{name}",
+    }
+)
+
+
+def make_worker_app(hub: Hub, **options) -> FastAPI:
+    """The hub's app with only what a worker on another machine needs: joining with
+    a one-time token, and fetching and uploading the files of the job it holds, with
+    its own token. No record, list, result or event is served, nor the API's
+    description. Served over HTTPS on its own address; everything else stays on
+    localhost until sign-in (decision 36)."""
+    app = make_app(hub, **options)
+    app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) in WORKER_PATHS]
+    app.openapi_url = app.docs_url = app.redoc_url = None
     return app

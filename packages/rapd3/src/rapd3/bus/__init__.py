@@ -75,6 +75,7 @@ def open_bus(
     site: str = "local",
     username: str | None = None,
     password: str | None = None,
+    ca: str | None = None,
 ) -> "Bus":
     """`RedisBus` when a Redis address is given, else `LocalBus` in the file `local`.
 
@@ -90,7 +91,7 @@ def open_bus(
     username = username or urlsplit(redis).username
     if password is None:
         password = redis_password(username)
-    return RedisBus(redis, prefix=prefix_for(site), username=username, password=password)
+    return RedisBus(redis, prefix=prefix_for(site), username=username, password=password, ca=ca)
 
 
 __all__ = ["Bus", "LocalBus", "Message", "open_bus", "prefix_for", "redis_password"]

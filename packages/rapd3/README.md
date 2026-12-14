@@ -226,8 +226,25 @@ hub-and-worker suite included.
 ```bash
 rapd3 redis --site necat                     # what an admin runs once in redis-cli
 rapd3 start --redis redis://rapd3-hub@HOST:6379/0 --site necat
-rapd3 worker start dimple-box --hub http://HUB:8730 --takes dimple-refine --upload
+rapd3 start --redis rediss://rapd3-hub@HOST:6380/0 --redis-ca ca.pem --site necat \
+    --workers-listen 0.0.0.0:8731 --tls-cert hub.pem --tls-key hub.key
+rapd3 pool add-worker dimple-box             # prints a one-time token
+# on the worker's own machine:
+rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
+    --takes dimple-refine --upload
 ```
+
+- **Workers on other machines.** `rapd3 pool add-worker NAME` prints a one-time
+  token, good for 24 hours; the hub keeps only its hash. The worker spends it
+  with `--join` on its own machine and is given its HTTP token and its Redis
+  user, which it keeps in `~/.config/rapd3/worker-NAME.json` (mode 600), so later
+  starts need only `--hub` and `--ca`. `rapd3 pool remove-worker NAME` ends its
+  tokens and deletes its Redis user. The hub serves such workers on a second
+  address, HTTPS only, with nothing but joining and the files of the job a
+  worker holds (decision 36): no record, list, result or event is served there,
+  and everything else stays on localhost until sign-in. If Redis is reached at
+  another address from the workers than from the hub, give it with
+  `--redis-for-workers`; `--ca` checks both the hub's and Redis's certificates.
 
 - **Users.** The hub connects as its own Redis user, set up once by an
   administrator (`rapd3 redis` prints the commands), its password in

@@ -30,11 +30,12 @@ from rapd3.bus import Bus, open_bus
 from rapd3.bus.redis_bus import (
     RedisBus,
     missing_users,
+    remove_worker_user,
     secret_hash,
     set_worker_user,
     setup_text,
 )
-from rapd3.hub.api import make_app
+from rapd3.hub.api import make_app, make_worker_app
 from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.dispatch import Dispatcher
 from rapd3.hub.files import PROJECTS
@@ -83,6 +84,7 @@ class Place:
             local=self.data / "bus.db",
             redis=getattr(args, "redis", None),
             site=getattr(args, "site", None) or "local",
+            ca=getattr(args, "redis_ca", None),
             **credentials,
         )
 
@@ -159,6 +161,20 @@ def add_parsers(commands, worker_commands) -> None:
         metavar="URL",
         help="the Redis address workers are told (default: --redis without its user)",
     )
+    start.add_argument(
+        "--redis-ca",
+        metavar="FILE",
+        help="the certificate authority to check a rediss:// server against",
+    )
+    start.add_argument(
+        "--workers-listen",
+        metavar="HOST:PORT",
+        help="also serve what workers on other machines need (joining, and their "
+        "job's files), and only that, over HTTPS on this address, e.g. 0.0.0.0:8731; "
+        "everything else stays on localhost until sign-in",
+    )
+    start.add_argument("--tls-cert", type=Path, metavar="FILE", help="its certificate (PEM)")
+    start.add_argument("--tls-key", type=Path, metavar="FILE", help="its private key (PEM)")
     start.add_argument(
         "--site",
         default="local",
@@ -250,6 +266,22 @@ def add_parsers(commands, worker_commands) -> None:
     redis_command.add_argument("--user", default="rapd3-hub", help="the hub's Redis user")
     redis_command.set_defaults(func=lambda a: print(setup_text(a.site, a.user), end="") or 0)
 
+    pool = commands.add_parser("pool", help="the workers: add one on another machine, remove one")
+    pool_commands = pool.add_subparsers(dest="pool_command", required=True)
+    pool_add = pool_commands.add_parser(
+        "add-worker",
+        help="a one-time token by which a worker joins from its own machine",
+        description="Print a one-time token, good for 24 hours, and the command that "
+        "starts the worker on its own machine with it.",
+    )
+    pool_remove = pool_commands.add_parser("remove-worker", help="remove a worker")
+    for sub in (pool_add, pool_remove):
+        sub.add_argument("name")
+        sub.add_argument("--hub", help="the hub's address (default: the one running on --data)")
+        _data(sub)
+    pool_add.set_defaults(func=main_pool_add)
+    pool_remove.set_defaults(func=main_pool_remove)
+
     project = commands.add_parser(
         "project",
         help="the files of this machine's project: models and reference free sets",
@@ -274,7 +306,22 @@ def add_parsers(commands, worker_commands) -> None:
     worker.add_argument("name")
     _data(worker)
     _worker_options(worker)
-    worker.add_argument("--hub", help="the hub's address (default: the one running on --data)")
+    worker.add_argument(
+        "--hub",
+        help="the hub's address (default: the one running on --data); for a worker on "
+        "another machine, the hub's workers' address, https://HUB:8731",
+    )
+    worker.add_argument(
+        "--join",
+        metavar="TOKEN",
+        help="join from this machine with the one-time token from `rapd3 pool add-worker`; "
+        "what the hub gives is kept in ~/.config/rapd3/worker-NAME.json for later starts",
+    )
+    worker.add_argument(
+        "--ca",
+        metavar="FILE",
+        help="the certificate authority to check the hub's and Redis's certificates against",
+    )
     worker.add_argument(
         "--upload",
         action="store_true",
@@ -328,17 +375,19 @@ def _make_worker(
     )
 
 
-def _serve_http(app, port: int) -> tuple:
+def _serve_http(app, port: int, host: str = "127.0.0.1", tls: tuple | None = None) -> tuple:
     import uvicorn
 
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    keys = {"ssl_certfile": str(tls[0]), "ssl_keyfile": str(tls[1])} if tls else {}
+    config = uvicorn.Config(app, host=host, port=port, log_level="warning", **keys)
+    server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.05)
     if not server.started:
-        raise OSError(f"the hub could not listen on 127.0.0.1:{port}")
+        raise OSError(f"the hub could not listen on {host}:{port}")
     return thread, server
 
 
@@ -376,6 +425,13 @@ def _holder_alive(holder: str) -> bool:
 
 
 def main_start(args: argparse.Namespace) -> int:
+    if args.workers_listen and not (args.tls_cert and args.tls_key):
+        print(
+            "rapd3 start: the workers' address is served over HTTPS only: give "
+            "--tls-cert and --tls-key",
+            file=sys.stderr,
+        )
+        return 2
     place = Place(args.data)
     _logging(None if args.no_log_file else place.data / "logs" / "hub.log")
     try:
@@ -398,6 +454,12 @@ def main_start(args: argparse.Namespace) -> int:
         "planner rules: %s", ", ".join(r.name for r, _ in planner.rules) or "none"
     )
     storages = {"results": place.results, PROJECTS: place.projects}
+    app_options = {
+        "storages": storages,
+        "files_root": place.files,
+        "worker_bus": _worker_bus(bus, args, hub),
+        "forget_worker": _forget_worker(bus),
+    }
     holds = dict(args.hold)
     dispatcher = Dispatcher(
         hub,
@@ -409,18 +471,30 @@ def main_start(args: argparse.Namespace) -> int:
     )
     try:
         http, server = _serve_http(
-            make_app(
-                hub,
-                storages=storages,
-                files_root=place.files,
-                worker_bus=_worker_bus(bus, args, hub),
-            ),
+            make_app(hub, **app_options),
             args.port,
         )
     except OSError as error:
         bus.delete_key(LOCK)
         print(f"rapd3 start: {error}", file=sys.stderr)
         return 2
+    if args.workers_listen:
+        host, _, port = args.workers_listen.rpartition(":")
+        try:
+            _serve_http(
+                make_worker_app(hub, **app_options),
+                int(port),
+                host or "0.0.0.0",
+                (args.tls_cert, args.tls_key),
+            )
+        except (OSError, ValueError) as error:
+            server.should_exit = True
+            bus.delete_key(LOCK)
+            print(f"rapd3 start: workers' address: {error}", file=sys.stderr)
+            return 2
+        logging.getLogger(__name__).info(
+            "workers on other machines reach the hub at https://%s", args.workers_listen
+        )
     url = f"http://127.0.0.1:{args.port}"
     place.address.write_text(json.dumps({"url": url, "pid": os.getpid()}) + "\n")
     stop = _stop_on_signals()
@@ -490,6 +564,14 @@ def _watch_redis(bus, hub, dispatcher, last: str | None) -> str | None:
     return run
 
 
+def _forget_worker(bus):
+    def forget(name: str) -> None:
+        if isinstance(bus, RedisBus):
+            remove_worker_user(bus, name)
+
+    return forget
+
+
 def _keep_users(bus, hub) -> None:
     """Make again any worker's Redis user that Redis has forgotten."""
     known = {w.name: w.bus_secret_hash for w in hub.workers() if w.bus_secret_hash}
@@ -518,27 +600,57 @@ def _credentials(told: dict) -> dict:
 
 def main_worker(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
-    place = Place(args.data)
-    client = _client(args, place, "worker start")
-    if client is None:
-        return 2
     try:
-        added = client.add_worker(args.name)
-        token, told = added["token"], added.get("bus") or {"kind": "local"}
-        if told["kind"] == "redis":
-            bus = open_bus(
-                local=place.data / "bus.db",
-                redis=told["url"],
-                site=told["site"],
-                **_credentials(told),
-            )
-        else:
-            bus = place.bus()
-    except (HubError, httpx.HTTPError) as error:
+        worker = connect_worker(args)
+    except (HubError, httpx.HTTPError, OSError, ValueError) as error:
         print(f"rapd3 worker start: {error}", file=sys.stderr)
         return 2
-    own = HubClient(client.url, token=token)
-    worker = _make_worker(
+    worker.serve(_stop_on_signals())
+    return 0
+
+
+def worker_credentials(name: str) -> Path:
+    from rapd3 import bus as bus_module
+
+    return bus_module.CREDENTIALS / f"worker-{name}.json"
+
+
+def connect_worker(args: argparse.Namespace) -> Worker:
+    """A worker, connected: joined with a one-time token (`--join`), started again
+    from the credentials kept when it joined, or added by the hub on this machine."""
+    place = Place(args.data)
+    kept = worker_credentials(args.name)
+    if args.join:
+        if not args.hub:
+            raise ValueError("--join needs --hub, the hub's workers' address")
+        joined = HubClient(args.hub, ca=args.ca).join(args.join)
+        if joined["name"] != args.name:
+            raise ValueError(f"that token is for worker {joined['name']}, not {args.name}")
+        given = {"hub": args.hub, "ca": args.ca, "token": joined["token"], "bus": joined["bus"]}
+        _keep_secret(kept, given)
+        logging.getLogger(__name__).info("joined %s; credentials kept in %s", args.hub, kept)
+    elif kept.exists() and (args.hub is None or args.hub == json.loads(kept.read_text())["hub"]):
+        given = _read_secret(kept)
+    else:
+        client = _client(args, place, "worker start")
+        if client is None:
+            raise ValueError("no hub to join")
+        added = client.add_worker(args.name)
+        given = {"hub": client.url, "ca": args.ca, "token": added["token"], "bus": added["bus"]}
+    told = given["bus"] or {"kind": "local"}
+    ca = args.ca or given.get("ca")
+    if told["kind"] == "redis":
+        bus = open_bus(
+            local=place.data / "bus.db",
+            redis=told["url"],
+            site=told["site"],
+            ca=ca,
+            **_credentials(told),
+        )
+    else:
+        bus = place.bus()
+    own = HubClient(given["hub"], token=given["token"], ca=ca)
+    return _make_worker(
         args.name,
         place,
         bus,
@@ -546,7 +658,55 @@ def main_worker(args: argparse.Namespace) -> int:
         upload_to=own if args.upload else None,
         fetch_from=own,
     )
-    worker.serve(_stop_on_signals())
+
+
+def _keep_secret(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(value, f, indent=2)
+    path.chmod(0o600)
+
+
+def _read_secret(path: Path) -> dict:
+    import stat
+
+    if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise PermissionError(f"{path} must be readable by its owner alone (chmod 600)")
+    return json.loads(path.read_text())
+
+
+def main_pool_add(args: argparse.Namespace) -> int:
+    place = Place(args.data)
+    client = _client(args, place, "pool add-worker")
+    if client is None:
+        return 2
+    try:
+        given = client.join_token(args.name)
+    except (HubError, httpx.HTTPError) as error:
+        print(f"rapd3 pool add-worker: {error}", file=sys.stderr)
+        return 2
+    print(f"worker {args.name}: a one-time token, good until {given['expires'][:19]} UTC:")
+    print(f"  {given['token']}")
+    print("On the worker's machine, with the hub's certificate authority:")
+    print(
+        f"  rapd3 worker start {args.name} --hub https://HUB:PORT --ca CA.pem "
+        f"--join {given['token']}"
+    )
+    return 0
+
+
+def main_pool_remove(args: argparse.Namespace) -> int:
+    place = Place(args.data)
+    client = _client(args, place, "pool remove-worker")
+    if client is None:
+        return 2
+    try:
+        client.remove_worker(args.name)
+    except (HubError, httpx.HTTPError) as error:
+        print(f"rapd3 pool remove-worker: {error}", file=sys.stderr)
+        return 2
+    print(f"worker {args.name} removed: its tokens and Redis user no longer work")
     return 0
 
 

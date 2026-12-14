@@ -55,7 +55,9 @@ class RedisBus:
         password: str | None = None,
         retry_s: float = RETRY_S,
         client: redis.Redis | None = None,
+        ca: str | None = None,
     ):
+        """`ca`: the certificate authority to check a `rediss://` server against."""
         # A user in the address would override `username` (redis-py takes the URL's
         # over its arguments), so the address is kept without one.
         parts = urlsplit(url)
@@ -72,6 +74,7 @@ class RedisBus:
             socket_keepalive=True,
             retry=Retry(ExponentialBackoff(cap=2.0, base=0.1), attempts),
             retry_on_error=[RedisConnectionError, RedisTimeoutError],
+            **({"ssl_ca_certs": str(ca)} if ca and self.url.startswith("rediss://") else {}),
         )
         self._groups: set[tuple[str, str]] = set()
 

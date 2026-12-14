@@ -1,0 +1,267 @@
+"""A worker on another machine: joining with a one-time token, over HTTPS and Redis
+with TLS, and what the hub's workers' address serves (decision 36, as amended)."""
+
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from rapd3.hub import FINAL, Hub, NotFound, open_store
+from rapd3.hub.api import make_app, make_worker_app
+from rapd3.hub.client import HubClient, HubError
+
+STUB_RUN = [sys.executable, str(Path(__file__).with_name("stub_run.py"))]
+PERSON = {"kind": "person", "id": "u1"}
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def tls(tmp_path_factory):
+    """A certificate authority of the tests' own, and a certificate for this machine."""
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl is not installed")
+    d = tmp_path_factory.mktemp("tls")
+
+    def openssl(*args):
+        subprocess.run(["openssl", *args], cwd=d, check=True, capture_output=True)
+
+    openssl(
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        "ca.key",
+        "-out",
+        "ca.pem",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=rapd3 test CA",
+    )
+    openssl(
+        "req",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        "server.key",
+        "-out",
+        "server.csr",
+        "-subj",
+        "/CN=localhost",
+    )
+    (d / "ext").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\n")
+    openssl(
+        "x509",
+        "-req",
+        "-in",
+        "server.csr",
+        "-CA",
+        "ca.pem",
+        "-CAkey",
+        "ca.key",
+        "-CAcreateserial",
+        "-out",
+        "server.pem",
+        "-days",
+        "2",
+        "-extfile",
+        "ext",
+    )
+    return SimpleNamespace(ca=d / "ca.pem", cert=d / "server.pem", key=d / "server.key")
+
+
+@pytest.fixture
+def tls_redis(tmp_path, tls):
+    """A Redis serving TLS only."""
+    import redis
+
+    if shutil.which("redis-server") is None:
+        pytest.skip("redis-server is not installed")
+    port = _free_port()
+    process = subprocess.Popen(
+        [
+            "redis-server",
+            "--port",
+            "0",
+            "--tls-port",
+            str(port),
+            "--bind",
+            "127.0.0.1",
+            "--tls-cert-file",
+            str(tls.cert),
+            "--tls-key-file",
+            str(tls.key),
+            "--tls-ca-cert-file",
+            str(tls.ca),
+            "--tls-auth-clients",
+            "no",
+            "--appendonly",
+            "yes",
+            "--save",
+            "",
+            "--dir",
+            str(tmp_path),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    url = f"rediss://localhost:{port}/0"
+    client = redis.Redis.from_url(url, ssl_ca_certs=str(tls.ca))
+    for _ in range(200):
+        try:
+            client.ping()
+            break
+        except redis.ConnectionError:
+            if process.poll() is not None:
+                pytest.skip("this redis-server does not serve TLS")
+            time.sleep(0.02)
+    yield url
+    process.terminate()
+    process.wait()
+
+
+# The join token
+
+
+def test_a_join_token_works_once_and_not_after_it_expires(tmp_path):
+    hub = Hub(open_store(tmp_path / "s.db"))
+    token, expires = hub.issue_join("far")
+    assert hub.worker("far").state == "offline" and expires > "2026"
+    assert hub.redeem_join(token) == "far"
+    with pytest.raises(NotFound, match="used"):
+        hub.redeem_join(token)
+    old, _ = hub.issue_join("far", ttl_s=-1)
+    with pytest.raises(NotFound, match="expired"):
+        hub.redeem_join(old)
+    with pytest.raises(NotFound):
+        hub.redeem_join(old)  # spent even so
+    gone, _ = hub.issue_join("far")
+    hub.remove_worker("far")
+    with pytest.raises(NotFound):
+        hub.redeem_join(gone)
+
+
+def test_the_workers_address_serves_nothing_but_joining_and_a_jobs_files(tmp_path):
+    from rapd3.hub.command import _serve_http
+
+    hub = Hub(open_store(tmp_path / "s.db"))
+    hub.add_worker("w1")
+    port = _free_port()
+    _serve_http(make_worker_app(hub, storages={"results": tmp_path}), port)
+    outside = httpx.Client(base_url=f"http://127.0.0.1:{port}")
+    for method, path in [
+        ("GET", "/jobs"),
+        ("GET", "/jobs/6b1f80000000000000000001"),
+        ("POST", "/jobs"),
+        ("GET", "/results/6b1f80000000000000000001"),
+        ("GET", "/events"),
+        ("GET", "/ledger"),
+        ("GET", "/pool/workers"),
+        ("POST", "/pool/workers/evil"),
+        ("POST", "/pool/workers/w1/join"),
+        ("PUT", "/projects/6b1f80000000000000000002/files/x.cif"),
+        ("GET", "/openapi.json"),
+        ("GET", "/docs"),
+    ]:
+        assert outside.request(method, path).status_code in (404, 405), (method, path)
+    assert outside.get("/health").json()["ok"] is True
+    assert outside.post("/join", json={"token": "x" * 40}).status_code == 403
+    no_token = outside.get("/jobs/6b1f80000000000000000001/inputs/model")
+    assert no_token.status_code == 401
+    assert hub.workers()[0].name == "w1"  # nothing was added
+
+
+# A whole run
+
+
+def test_a_worker_joins_over_https_and_runs_a_job_through_redis_with_tls(
+    tmp_path, tls, tls_redis, stubs, nxmx, monkeypatch
+):
+    from rapd3 import bus as bus_module
+    from rapd3.bus.redis_bus import RedisBus
+    from rapd3.cli import build_parser
+    from rapd3.hub.command import _forget_worker, _serve_http, _worker_bus, connect_worker
+    from rapd3.hub.dispatch import Dispatcher
+
+    monkeypatch.setattr(bus_module, "CREDENTIALS", tmp_path / "config")
+    hub = Hub(open_store(tmp_path / "store.db"), pipelines=lambda n: stubs[n])
+    bus = RedisBus(tls_redis, prefix="rapd3:t:", ca=str(tls.ca), retry_s=10)
+    started = SimpleNamespace(redis=tls_redis, redis_for_workers=None, site="t")
+    options = {
+        "storages": {"results": tmp_path / "results"},
+        "files_root": tmp_path / "files",
+        "worker_bus": _worker_bus(bus, started, hub),
+        "forget_worker": _forget_worker(bus),
+    }
+    local_port, workers_port = _free_port(), _free_port()
+    _serve_http(make_app(hub, **options), local_port)
+    _serve_http(make_worker_app(hub, **options), workers_port, "127.0.0.1", (tls.cert, tls.key))
+    stop = threading.Event()
+    dispatcher = Dispatcher(
+        hub, bus, storages=options["storages"], files_root=options["files_root"]
+    )
+    threading.Thread(
+        target=dispatcher.serve, args=(stop,), kwargs={"block_s": 0.05}, daemon=True
+    ).start()
+
+    token = HubClient(f"http://127.0.0.1:{local_port}").join_token("far")["token"]
+    address = f"https://localhost:{workers_port}"
+    with pytest.raises(httpx.ConnectError):  # the hub's certificate is checked
+        HubClient(address).join(token)
+    argv = [
+        "worker",
+        "start",
+        "far",
+        "--hub",
+        address,
+        "--ca",
+        str(tls.ca),
+        "--upload",
+        "--data",
+        str(tmp_path / "far"),
+    ]
+    worker = connect_worker(build_parser().parse_args([*argv, "--join", token]))
+    kept = tmp_path / "config" / "worker-far.json"
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    with pytest.raises(HubError, match="403"):
+        HubClient(address, ca=tls.ca).join(token)  # used
+
+    worker.command, worker.find = STUB_RUN, lambda n: stubs[n]
+    worker.available = lambda: sorted(stubs)
+    threading.Thread(target=worker.serve, args=(stop,), daemon=True).start()
+    try:
+        dataset, _ = hub.add_dataset(storage="local", key=str(nxmx), first=1, last=5)
+        job = hub.queue_job(pipeline="stub-reduce", dataset_id=dataset.id, requester=PERSON)
+        deadline = time.monotonic() + 30
+        while hub.job(job.id).state not in FINAL:
+            assert time.monotonic() < deadline, hub.job(job.id)
+            time.sleep(0.05)
+        done = hub.job(job.id)
+        assert (done.state, done.worker) == ("succeeded", "far"), done.reason
+        files = hub.result(done.result_id)["files"]
+        assert {f["where"]["kind"] for f in files} == {"hub"}  # uploaded over HTTPS
+        assert bus.redis.acl_getuser(bus_module.redis_bus.worker_user("rapd3:t:", "far"))
+    finally:
+        stop.set()
+        time.sleep(0.6)
+
+    again = connect_worker(build_parser().parse_args(argv))  # from what it kept
+    assert again.bus.get_key("hb:far") in (None, "idle")
+    HubClient(f"http://127.0.0.1:{local_port}").remove_worker("far")
+    assert bus.redis.acl_getuser(bus_module.redis_bus.worker_user("rapd3:t:", "far")) is None

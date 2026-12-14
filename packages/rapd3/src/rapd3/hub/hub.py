@@ -16,7 +16,7 @@ import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -683,6 +683,36 @@ class Hub:
             self._worker(s, name).token_hash = hashlib.sha256(token.encode()).hexdigest()
         return token
 
+    def issue_join(self, name: str, *, ttl_s: float = 86400.0) -> tuple[str, str]:
+        """A one-time token by which the worker joins from its own machine, and when
+        it expires; adds the worker if it is new. Only the token's hash is kept."""
+        token = secrets.token_urlsafe(32)
+        expires = (datetime.now(UTC) + timedelta(seconds=ttl_s)).isoformat(timespec="milliseconds")
+        with self._write() as (s, _added):
+            worker = s.get(Worker, name)
+            if worker is None:
+                worker = Worker(name=name, added=self.clock(), state="offline")
+                s.add(worker)
+            worker.removed = None
+            worker.join_hash = hashlib.sha256(token.encode()).hexdigest()
+            worker.join_expires = expires
+        return token, expires
+
+    def redeem_join(self, token: str) -> str:
+        """The worker a join token names, once: the token is spent whether or not
+        anything after fails. Raises NotFound for a token unknown, spent or expired."""
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        now = datetime.now(UTC).isoformat(timespec="milliseconds")
+        with self._write() as (s, _added):
+            worker = s.scalar(select(Worker).where(Worker.join_hash == digest))
+            if worker is None or worker.removed is not None:
+                raise NotFound("no such join token, or it has been used")
+            expired = worker.join_expires is not None and worker.join_expires < now
+            worker.join_hash, worker.join_expires = None, None
+            if expired:
+                raise NotFound("the join token has expired; ask for a new one")
+            return worker.name
+
     def set_bus_secret(self, name: str, secret_hash: str | None) -> None:
         with self._write() as (s, _added):
             self._worker(s, name).bus_secret_hash = secret_hash
@@ -700,6 +730,7 @@ class Hub:
             worker = self._worker(s, name)
             worker.removed, worker.state, worker.token_hash = self.clock(), "offline", None
             worker.bus_secret_hash = None
+            worker.join_hash = worker.join_expires = None
             return worker
 
     def workers(self, *, include_removed: bool = False) -> list[Worker]:
