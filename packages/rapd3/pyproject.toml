@@ -34,3 +34,6 @@ Repository = "https://github.com/APS-24ID/rapd3"
 
 [project.scripts]
 rapd3 = "rapd3.cli:main"
+
+[project.entry-points."rapd3.rules"]
+dimple-after-reduce = "rapd3.planner.dimple:DimpleAfterReduce"

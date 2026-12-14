@@ -458,6 +458,7 @@ class Dispatcher:
             {
                 "job_id": job.id,
                 "attempt": job.attempt,
+                "dataset_id": job.dataset_id,  # also when its images are not read
                 "question": job.question,
                 "pipeline": job.pipeline,
                 "settings": job.settings,

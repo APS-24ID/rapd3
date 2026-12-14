@@ -340,3 +340,79 @@ def test_a_reference_in_another_crystal_form_fails_the_job_before_dimple(tmp_pat
     assert done.document["step"] == "free set"
     assert "cell a is 36.00" in done.document["reason"]
     assert not (tmp_path / "work" / "dimple").exists()
+
+
+def _twinnable(path, *, op=None, flags=True, amplitudes=True, seed=0):
+    """P 4 data, whose other setting is k,h,-l (-h,k,-l): intensities random but fixed per
+    reflection, so a reference and the data agree only in the same setting."""
+    import gemmi
+    import numpy as np
+
+    mtz = gemmi.Mtz(with_base=True)
+    mtz.spacegroup = gemmi.SpaceGroup("P 4")
+    mtz.set_cell_for_all(gemmi.UnitCell(40, 40, 60, 90, 90, 90))
+    mtz.add_dataset("x")
+    columns = [("IMEAN", "J")] if amplitudes else []
+    columns += [("FreeR_flag", "I")] if flags else []
+    for label, kind in columns:
+        mtz.add_column(label, kind)
+    hkl = gemmi.make_miller_array(mtz.cell, mtz.spacegroup, 2.5).tolist()
+    rows = []
+    for i, h in enumerate(hkl):
+        value = np.random.default_rng(abs(hash(tuple(h))) % 2**32).random()
+        row = [*(op.apply_to_hkl(h) if op else h)]
+        row += [value] if amplitudes else []
+        row += [i % 20] if flags else []
+        rows.append(row)
+    mtz.set_data(np.array(rows, dtype=np.float32))
+    mtz.write_to_file(str(path))
+    return path
+
+
+def _tests(path):
+    return {h for h, v in _flags(path).items() if v == 0}
+
+
+def test_a_reference_indexed_the_other_way_is_reindexed_to_match(tmp_path):
+    import gemmi
+
+    from rapd3_pipelines.dimple_refine.free_set import prepare
+
+    data = _twinnable(tmp_path / "data.mtz", flags=False)
+    same = prepare(_twinnable(tmp_path / "same.mtz"), data, tmp_path / "a.mtz")
+    other = _twinnable(tmp_path / "other.mtz", op=gemmi.Op("y,x,-z"))
+    flipped = prepare(other, data, tmp_path / "b.mtz")
+    assert same.settings == flipped.settings == ["-h,k,-l"]  # k,h,-l, as gemmi writes it
+    assert same.reindexed is None and same.correlations["h,k,l"] == 1.0
+    assert flipped.reindexed == "-h,k,-l" and flipped.correlations["-h,k,-l"] == 1.0
+    assert _tests(tmp_path / "a.mtz") == _tests(tmp_path / "b.mtz")
+
+
+def test_without_amplitudes_the_indexing_is_left_and_said_to_be_unchecked(tmp_path):
+    from rapd3_pipelines.dimple_refine.free_set import prepare
+
+    data = _twinnable(tmp_path / "data.mtz", flags=False)
+    ready = prepare(_twinnable(tmp_path / "r.mtz", amplitudes=False), data, tmp_path / "a.mtz")
+    assert ready.unchecked and ready.reindexed is None
+    plain = prepare(
+        _reflections(tmp_path / "p.mtz", flags=lambda i: i % 20),
+        _reflections(tmp_path / "d.mtz"),
+        tmp_path / "b.mtz",
+    )
+    assert plain.settings == [] and not plain.unchecked  # P 21 21 21: nothing to check
+
+
+def test_the_summary_says_when_the_reference_was_reindexed(tmp_path, fake_dimple):
+    import gemmi
+
+    reference = _twinnable(tmp_path / "refined.mtz", op=gemmi.Op("y,x,-z"))
+    job = _with_reference(tmp_path, reference)
+    merged = _twinnable(tmp_path / "merged.mtz", flags=False)
+    job["inputs"][0]["sha256"] = _sha(merged)
+    done = run_job(DimpleRefine, job, tmp_path / "work")
+    assert done.outcome == "succeeded", done.problems
+    free = done.document["summary"]["free_set"]
+    validate_summary("fit-ligand/1", done.document["summary"])
+    assert (free["indexing"], free["reindexed"]) == ("reindexed", "-h,k,-l")
+    overview = {i["label"]: i["value"] for i in done.document["blocks"][0]["items"]}
+    assert overview["Free set"].endswith("; reindexed -h,k,-l to match the data")

@@ -89,9 +89,12 @@ class Hub:
         *,
         clock: Callable[[], str] = _now,
         pipelines: Callable[[str], type] = find_pipeline,
+        project_id: str | None = None,
     ):
         self.sessions = sessions
         self.find_pipeline = pipelines
+        # Every dataset's project, until datasets and projects are records (M2)
+        self.project_id = project_id
         self.clock = clock
         self.listeners: list[Callable[[dict], None]] = []
 
@@ -366,20 +369,38 @@ class Hub:
     # Project files
 
     def add_project_file(
-        self, project_id: str, name: str, *, kind: str, sha256: str, size: int
+        self,
+        project_id: str,
+        name: str,
+        *,
+        kind: str,
+        sha256: str,
+        size: int,
+        goes_with: str | None = None,
     ) -> tuple[ProjectFile, bool]:
         """Record a project file; the same file again is no change. Returns it, and
-        whether it is new. A different file under a name already used is a Conflict."""
+        whether it is new. A different file under a name already used is a Conflict.
+
+        `goes_with` names the project file this one is kept for, which must exist: a
+        reference free set names the model refined against it.
+        """
         if kind not in PROJECT_FILE_KINDS:
             raise BadSettings(
                 f"kind {kind!r} is not one of {', '.join(sorted(PROJECT_FILE_KINDS))}"
             )
         with self._write() as (s, added):
+            if goes_with is not None and s.get(ProjectFile, (project_id, goes_with)) is None:
+                raise NotFound(f"no file {goes_with!r} in project {project_id}")
             found = s.get(ProjectFile, (project_id, name))
             if found is not None:
                 if found.sha256 != sha256:
                     raise Conflict(
                         f"project {project_id} already has a different {name}; give it a new name"
+                    )
+                if found.goes_with != goes_with:
+                    raise Conflict(
+                        f"{name} is kept in project {project_id} for "
+                        f"{found.goes_with or 'no other file'}"
                     )
                 return found, False
             record = ProjectFile(
@@ -389,6 +410,7 @@ class Hub:
                 sha256=sha256,
                 size=size,
                 added=self.clock(),
+                goes_with=goes_with,
             )
             s.add(record)
             s.flush()
@@ -400,8 +422,14 @@ class Hub:
                 name=name,
                 kind=kind,
                 sha256=sha256,
+                goes_with=goes_with,
             )
             return record, True
+
+    def note(self, kind: str, /, *, dataset_id: str | None = None, **body) -> None:
+        """Record an event that changes no record, such as a planner rule's failure."""
+        with self._write() as (s, added):
+            self._event(s, added, kind, dataset_id=dataset_id, **body)
 
     def project_file(self, project_id: str, name: str) -> ProjectFile:
         with self.sessions() as s:
@@ -424,12 +452,24 @@ class Hub:
         with self.sessions() as s:
             return self._job(s, job_id)
 
-    def jobs(self, *, state: str | None = None, limit: int = 100) -> list[Job]:
-        """The newest jobs first, in one condition if `state` is given."""
+    def jobs(
+        self,
+        *,
+        state: str | None = None,
+        limit: int = 100,
+        waits_for: str | None = None,
+        dataset_id: str | None = None,
+    ) -> list[Job]:
+        """The newest jobs first; only those in a state, waiting for a job, or of a
+        dataset, if asked."""
         with self.sessions() as s:
             query = select(Job).order_by(Job.queued_at.desc(), Job.id.desc()).limit(limit)
             if state:
                 query = query.where(Job.state == state)
+            if waits_for:
+                query = query.where(Job.waits_for == waits_for)
+            if dataset_id:
+                query = query.where(Job.dataset_id == dataset_id)
             return list(s.scalars(query))
 
     def ready_jobs(self) -> list[Job]:

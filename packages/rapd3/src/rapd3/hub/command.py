@@ -33,6 +33,7 @@ from rapd3.hub.files import PROJECTS
 from rapd3.hub.hub import Hub
 from rapd3.hub.store import open_store
 from rapd3.ids import new_id
+from rapd3.planner import start_planner
 from rapd3.runner.command import _setting
 from rapd3.worker import Worker
 
@@ -65,21 +66,24 @@ class Place:
             return None
         return json.loads(self.address.read_text())["url"]
 
-    def hub(self) -> Hub:
-        return Hub(open_store(self.data / "store.db"))
+    def hub(self, project_id: str | None = None) -> Hub:
+        return Hub(open_store(self.data / "store.db"), project_id=project_id)
 
     def bus(self) -> LocalBus:
         return LocalBus(self.data / "bus.db")
 
 
+FREE_SET_HELP = (
+    "the reflections the model was refined against (MTZ or mmCIF), whose free-R flags "
+    "DIMPLE copies and extends; without it, the reduction's own"
+)
+
+
 def _model_options(parser: argparse.ArgumentParser, text: str, *, required=False) -> None:
     parser.add_argument("--model", type=Path, required=required, help=text)
-    parser.add_argument(
-        "--free-set",
-        type=Path,
-        help="the reflections the model was refined against (MTZ or mmCIF), whose "
-        "free-R flags DIMPLE copies and extends; without it, the reduction's own",
-    )
+    parser.add_argument("--free-set", type=Path, help=FREE_SET_HELP)
+    if not required:
+        return
     parser.add_argument(
         "--project",
         help="the project to keep the model in (default: this machine's own, until "
@@ -137,6 +141,13 @@ def add_parsers(commands, worker_commands) -> None:
         help="hold an important job up to SECONDS for the best-ranked worker; may be repeated",
     )
     start.add_argument(
+        "--without-rule",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="do not run this planner rule (dimple-after-reduce); may be repeated",
+    )
+    start.add_argument(
         "--hold-priority",
         type=int,
         default=0,
@@ -175,7 +186,11 @@ def add_parsers(commands, worker_commands) -> None:
     process.add_argument("--priority", type=int, default=0)
     process.add_argument("--no-follow", action="store_true", help="queue it and return")
     process.add_argument("--hub", help="the hub's address (default: the one running on --data)")
-    _model_options(process, "then place this model (PDB or mmCIF) with DIMPLE")
+    _model_options(
+        process,
+        "keep this model (PDB or mmCIF) in the project first, so that DIMPLE places it in "
+        "this and every later dataset",
+    )
     _data(process)
     process.set_defaults(func=main_process)
 
@@ -192,6 +207,26 @@ def add_parsers(commands, worker_commands) -> None:
     refine.add_argument("--hub", help="the hub's address (default: the one running on --data)")
     _data(refine)
     refine.set_defaults(func=main_refine)
+
+    project = commands.add_parser(
+        "project",
+        help="the files of this machine's project: models and reference free sets",
+        description="While a project holds a model, DIMPLE places it in every dataset's "
+        "standard reduction (the rule dimple-after-reduce): the newest model, with the "
+        "newest free set kept for it.",
+    )
+    project_commands = project.add_subparsers(dest="project_command", required=True)
+    add = project_commands.add_parser("add", help="keep a file in the project")
+    add.add_argument("file", type=Path)
+    add.add_argument("--kind", choices=("model", "free_set", "sequence", "other"), default="model")
+    add.add_argument("--for", dest="goes_with", metavar="MODEL", help="the model a free set is for")
+    listed = project_commands.add_parser("files", help="list the project's files")
+    for sub in (add, listed):
+        sub.add_argument("--project", help="default: this machine's own")
+        sub.add_argument("--hub", help="the hub's address (default: the one running on --data)")
+        _data(sub)
+    add.set_defaults(func=main_project_add)
+    listed.set_defaults(func=main_project_files)
 
     worker = worker_commands.add_parser("start", help="run a worker on this machine")
     worker.add_argument("name")
@@ -306,7 +341,11 @@ def main_start(args: argparse.Namespace) -> int:
         logging.getLogger(__name__).warning("taking over the lock of %s, which has stopped", holder)
     me = f"pid {os.getpid()}"
     bus.set_key(LOCK, me, 15)
-    hub = place.hub()
+    hub = place.hub(project_id=place.project_id())
+    planner = start_planner(hub, without=args.without_rule)
+    logging.getLogger(__name__).info(
+        "planner rules: %s", ", ".join(r.name for r, _ in planner.rules) or "none"
+    )
     storages = {"results": place.results, PROJECTS: place.projects}
     holds = dict(args.hold)
     dispatcher = Dispatcher(
@@ -392,6 +431,8 @@ def main_process(args: argparse.Namespace) -> int:
     client = _client(args, place, "process")
     if client is None:
         return 2
+    if args.model and _keep(client, place.project_id(), args, "process") is None:
+        return 2
     try:
         settings = dict(_setting(t) for t in args.set)
         dataset = client.add_dataset(
@@ -402,8 +443,10 @@ def main_process(args: argparse.Namespace) -> int:
             dataset_id=dataset["dataset_id"],
             settings=settings,
             priority=args.priority,
+            standard=True,
             requester={"kind": "person", "id": os.environ.get("USER", "cli")},
         )
+        after = client.jobs(waits_for=job["job_id"])
     except (HubError, httpx.HTTPError, ValueError) as error:
         print(f"rapd3 process: {error}", file=sys.stderr)
         return 2
@@ -412,12 +455,14 @@ def main_process(args: argparse.Namespace) -> int:
         f"(dataset {dataset['dataset_id']})",
         flush=True,
     )
-    jobs = [job["job_id"]]
-    if args.model:
-        fit = _queue_refine(client, place, args, job["job_id"], "process")
-        if fit is None:
-            return 2
-        jobs.append(fit)
+    for then in reversed(after):  # oldest first
+        names = [i["name"] for i in then.get("inputs") or [] if i["kind"] == "project_file"]
+        print(
+            f"job {then['job_id']} queued by {then['requester']['id']}: {then['pipeline']}"
+            f"{' with ' + ' and '.join(names) if names else ''}, once it succeeds",
+            flush=True,
+        )
+    jobs = [job["job_id"], *(t["job_id"] for t in reversed(after))]
     if args.no_follow:
         return 0
     codes = []
@@ -428,26 +473,42 @@ def main_process(args: argparse.Namespace) -> int:
     return max(codes)
 
 
-def _queue_refine(client: HubClient, place: Place, args, job_id: str, name: str) -> str | None:
-    """Keep the model as a project file and queue dimple-refine on the job's merged data."""
+def _keep(client: HubClient, project: str, args, name: str) -> tuple[str, str | None] | None:
+    """Keep the model, and its free set if given, in the project: their names, or None."""
     model = args.model.expanduser().resolve()
     free = args.free_set.expanduser().resolve() if args.free_set else None
     for path in (model, free):
         if path and not path.is_file():
             print(f"rapd3 {name}: no file {path}", file=sys.stderr)
             return None
-    project = args.project or place.project_id()
-    inputs = [
-        {"as": "merged", "kind": "result", "job_id": job_id, "role": "merged"},
-        {"as": "model", "kind": "project_file", "project_id": project, "name": model.name},
-    ]
     try:
         kept = client.add_project_file(project, model, kind="model")
         if free:
-            client.add_project_file(project, free, kind="free_set")
-            inputs.append(
-                {"as": "free_set", "kind": "project_file", "project_id": project, "name": free.name}
-            )
+            client.add_project_file(project, free, kind="free_set", goes_with=model.name)
+    except (HubError, httpx.HTTPError) as error:
+        print(f"rapd3 {name}: {error}", file=sys.stderr)
+        return None
+    what = model.name + (f" with the free set of {free.name}" if free else "")
+    print(f"{what}: {'kept' if kept['new'] else 'already kept'} in project {project}", flush=True)
+    return model.name, free.name if free else None
+
+
+def _queue_refine(client: HubClient, place: Place, args, job_id: str, name: str) -> str | None:
+    """Keep the model as a project file and queue dimple-refine on the job's merged data."""
+    project = args.project or place.project_id()
+    names = _keep(client, project, args, name)
+    if names is None:
+        return None
+    model, free = names
+    inputs = [
+        {"as": "merged", "kind": "result", "job_id": job_id, "role": "merged"},
+        {"as": "model", "kind": "project_file", "project_id": project, "name": model},
+    ]
+    if free:
+        inputs.append(
+            {"as": "free_set", "kind": "project_file", "project_id": project, "name": free}
+        )
+    try:
         fit = client.queue_job(
             pipeline="dimple-refine",
             settings=dict(_setting(t) for t in args.set_dimple),
@@ -458,13 +519,45 @@ def _queue_refine(client: HubClient, place: Place, args, job_id: str, name: str)
     except (HubError, httpx.HTTPError, ValueError) as error:
         print(f"rapd3 {name}: {error}", file=sys.stderr)
         return None
-    print(
-        f"job {fit['job_id']} queued: dimple-refine with {model.name}"
-        f"{f' and the free set of {free.name}' if free else ''} "
-        f"({'kept' if kept['new'] else 'already kept'} in project {project})",
-        flush=True,
-    )
+    print(f"job {fit['job_id']} queued: dimple-refine", flush=True)
     return fit["job_id"]
+
+
+def main_project_add(args: argparse.Namespace) -> int:
+    place = Place(args.data)
+    client = _client(args, place, "project add")
+    if client is None:
+        return 2
+    path = args.file.expanduser().resolve()
+    if not path.is_file():
+        print(f"rapd3 project add: no file {path}", file=sys.stderr)
+        return 2
+    project = args.project or place.project_id()
+    try:
+        kept = client.add_project_file(project, path, kind=args.kind, goes_with=args.goes_with)
+    except (HubError, httpx.HTTPError) as error:
+        print(f"rapd3 project add: {error}", file=sys.stderr)
+        return 2
+    print(f"{path.name}: {'kept' if kept['new'] else 'already kept'} in project {project}")
+    return 0
+
+
+def main_project_files(args: argparse.Namespace) -> int:
+    place = Place(args.data)
+    client = _client(args, place, "project files")
+    if client is None:
+        return 2
+    project = args.project or place.project_id()
+    try:
+        files = client.project_files(project)
+    except (HubError, httpx.HTTPError) as error:
+        print(f"rapd3 project files: {error}", file=sys.stderr)
+        return 2
+    print(f"project {project}")
+    for f in sorted(files, key=lambda f: f["added"]):
+        extra = f"  for {f['goes_with']}" if f.get("goes_with") else ""
+        print(f"  {f['added'][:19]}  {f['kind']:<9} {f['name']}  {f['size']:,} bytes{extra}")
+    return 0
 
 
 def main_refine(args: argparse.Namespace) -> int:
@@ -559,10 +652,15 @@ def _figures(summary: dict, step: str | None = None) -> str:
     if step == "free set" and (free := summary.get("free_set")):
         copied, extended = free.get("copied") or 0, free.get("extended") or 0
         if copied + extended:
-            return (
+            text = (
                 f"{free.get('file_name')}: flags copied for {copied:,} reflections, "
                 f"extended to {extended:,}"
             )
+            if free.get("indexing") == "reindexed":
+                text += f", reindexed {free['reindexed']}"
+            elif free.get("indexing") == "unchecked":
+                text += ", indexing not checked"
+            return text
     processing = summary.get("processing") or {}
     if step == "index":
         spots = (summary.get("extras") or {}).get("mxi.spots")

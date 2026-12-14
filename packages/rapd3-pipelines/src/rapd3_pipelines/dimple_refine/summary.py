@@ -173,6 +173,10 @@ def _free_set(free_set: dict) -> str:
     if copied is not None and extended is not None and copied + extended:
         text += f" (copied for {copied / (copied + extended):.0%} of reflections"
         text += f", extended for {extended:,})" if extended else ")"
+    if free_set.get("indexing") == "reindexed":
+        text += f"; reindexed {free_set['reindexed']} to match the data"
+    elif free_set.get("indexing") == "unchecked":
+        text += "; its indexing could not be checked (no amplitudes)"
     return text
 
 

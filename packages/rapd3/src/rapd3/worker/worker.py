@@ -183,7 +183,8 @@ class Worker:
         self.holding = f"{job_id}:{attempt}"
         self._beat_once()
         self._send("job.claimed", ids)
-        folder = self.results_root / (dataset["dataset_id"] if dataset else "none")
+        dataset_id = offer.get("dataset_id") or (dataset or {}).get("dataset_id")
+        folder = self.results_root / (dataset_id or "none")
         workdir = folder / f"{job_id}.{attempt}"
         finished = self._run(offer, workdir, ids, stop)
         self._report(finished, ids, stop)

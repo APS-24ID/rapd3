@@ -153,6 +153,8 @@ class ProjectFile(Base):
     project_id: Mapped[str] = mapped_column(ID, primary_key=True)
     name: Mapped[str] = mapped_column(String(200), primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))  # model, sequence, free_set or other
+    # the project file this one is kept for: a reference free set names its model
+    goes_with: Mapped[str | None] = mapped_column(String(200), nullable=True)
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
     added: Mapped[str] = mapped_column(TIME)

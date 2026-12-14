@@ -11,6 +11,13 @@ resolution (CCP4 `freerflag COMPLETE`).
 Which value marks the test set is read from the flags: 0 when they run 0 to 19 as
 CCP4 writes them; with only 0 and 1, the rarer of the two (mmCIF `status` 'f'
 becomes 0; PHENIX writes 1).
+
+Where the data's point group allows another indexing (its twin laws: in I 2 3,
+h,k,l and -h,-l,-k), the reference may be indexed the other way, and its flags
+would land on the wrong reflections. If the reference has amplitudes or
+intensities, they are correlated with the data's in each setting, and the
+reference is reindexed when another setting fits clearly better. Without them
+the check cannot be made, and the result says so.
 """
 
 from dataclasses import dataclass
@@ -21,6 +28,8 @@ import numpy as np
 
 COLUMNS = ("FreeR_flag", "FREE", "RFREE", "FREER", "R-free-flags", "FreeRflag")
 CELL_TOLERANCE = 0.05  # a length or angle more than 5% away is another crystal form
+CLEARLY_BETTER = 0.1  # how much higher another setting's correlation must be
+FEWEST_COMMON = 100  # reflections in common, below which the settings are not compared
 
 
 class FreeSetError(ValueError):
@@ -35,6 +44,16 @@ class Reference:
     test_fraction: float
     copied: int  # the data's reflections whose flags come from the reference
     extended: int  # those DIMPLE gives new flags
+    # The indexing check: the other settings the data allow, the correlation of
+    # intensities in each (identity first), and the one applied, if not the identity.
+    settings: list[str] | None = None
+    correlations: dict[str, float] | None = None
+    reindexed: str | None = None
+
+    @property
+    def unchecked(self) -> bool:
+        """The data allow another indexing, which could not be checked."""
+        return bool(self.settings) and self.correlations is None
 
 
 def read_reflections(path: Path) -> gemmi.Mtz:
@@ -68,7 +87,7 @@ def test_value(flags: np.ndarray, name: str) -> int:
     values, counts = np.unique(flags, return_counts=True)
     values = values.astype(int)
     if len(values) < 2:
-        raise FreeSetError(f"{name}: every reflection has the same free-R flag")
+        raise FreeSetError(f"{name} has no test set: every reflection has the same free-R flag")
     if set(values) <= {0, 1}:
         return int(values[np.argmin(counts)])
     if 0 not in values:
@@ -91,12 +110,61 @@ def check_symmetry(reference: gemmi.Mtz, data: gemmi.Mtz, name: str) -> None:
             raise FreeSetError(f"{name}: cell {what} is {got:.2f}, the data's {want:.2f}")
 
 
-def _hkl(mtz: gemmi.Mtz, sg: gemmi.SpaceGroup) -> np.ndarray:
-    """Miller indices mapped to the space group's asymmetric unit, one row each."""
-    hkl = np.array(mtz.make_miller_array(), dtype=np.int32)
+def _hkl(mtz: gemmi.Mtz, sg: gemmi.SpaceGroup, op: gemmi.Op | None = None) -> np.ndarray:
+    """Miller indices, reindexed by `op` if given, mapped to the space group's
+    asymmetric unit, one row each."""
+    hkl = np.array(mtz.make_miller_array(), dtype=np.int32).tolist()
+    if op is not None:
+        hkl = [op.apply_to_hkl(h) for h in hkl]
     asu = gemmi.ReciprocalAsu(sg)
     ops = sg.operations()
-    return np.array([asu.to_asu(tuple(map(int, h)), ops)[0] for h in hkl], dtype=np.int32)
+    return np.array([asu.to_asu(h, ops)[0] for h in hkl], dtype=np.int32)
+
+
+def _hkl_text(op: gemmi.Op) -> str:
+    """A reindexing as crystallographers write it, e.g. -h,-l,-k."""
+    return op.as_hkl().triplet("h")
+
+
+def _intensities(mtz: gemmi.Mtz) -> np.ndarray | None:
+    """Each reflection's intensity, or the square of its amplitude; None if neither."""
+    for kind, power in (("J", 1), ("F", 2)):
+        for column in mtz.columns:
+            if column.type == kind:
+                return np.array(column, dtype=float) ** power
+    return None
+
+
+def _table(hkl: np.ndarray, values: np.ndarray) -> dict[tuple, float]:
+    keep = ~np.isnan(values)
+    return dict(zip(map(tuple, hkl[keep].tolist()), values[keep].tolist(), strict=True))
+
+
+def choose_setting(
+    reference: gemmi.Mtz, data: gemmi.Mtz
+) -> tuple[list[str], dict[str, float] | None, gemmi.Op | None]:
+    """The data's other settings, the correlation in each, and the one to apply."""
+    laws = gemmi.find_twin_laws(data.cell, data.spacegroup, 3.0, False)
+    settings = [_hkl_text(op) for op in laws]
+    ours, theirs = _intensities(data), _intensities(reference)
+    if not laws or ours is None or theirs is None:
+        return settings, None, None
+    measured = _table(_hkl(data, data.spacegroup), ours)
+    correlations, ops = {}, [gemmi.Op("x,y,z"), *laws]
+    for op in ops:
+        table = _table(_hkl(reference, data.spacegroup, op), theirs)
+        common = [h for h in table if h in measured]
+        if len(common) < FEWEST_COMMON:
+            return settings, None, None
+        a = np.array([table[h] for h in common])
+        b = np.array([measured[h] for h in common])
+        cc = float(np.corrcoef(a, b)[0, 1]) if a.std() and b.std() else float("nan")
+        if np.isnan(cc):
+            return settings, None, None
+        correlations[_hkl_text(op)] = round(cc, 3)
+    best = max(ops, key=lambda op: correlations[_hkl_text(op)])
+    gain = correlations[_hkl_text(best)] - correlations["h,k,l"]
+    return settings, correlations, best if gain >= CLEARLY_BETTER else None
 
 
 def prepare(source: Path, merged: Path, out: Path, name: str | None = None) -> Reference:
@@ -107,7 +175,8 @@ def prepare(source: Path, merged: Path, out: Path, name: str | None = None) -> R
     check_symmetry(reference, data, name)
     column = free_column(reference, name)
     flags = np.array(reference.column_with_label(column), dtype=float)
-    hkl = _hkl(reference, data.spacegroup)
+    settings, correlations, op = choose_setting(reference, data)
+    hkl = _hkl(reference, data.spacegroup, op)
     keep = ~np.isnan(flags)
     flags, hkl = flags[keep].astype(int), hkl[keep]
     value = test_value(flags, name)
@@ -127,6 +196,8 @@ def prepare(source: Path, merged: Path, out: Path, name: str | None = None) -> R
     mtz.add_column("FreeR_flag", "I")
     mtz.set_data(np.column_stack([hkl, rewritten]).astype(np.float32))
     mtz.history = [f"rapd3: free-R flags of {name}, column {column}, test set {value} -> 0"]
+    if op is not None:
+        mtz.history.append(f"rapd3: reindexed {_hkl_text(op)} to match the data")
     mtz.write_to_file(str(out))
 
     data_hkl = _hkl(data, data.spacegroup)
@@ -139,4 +210,7 @@ def prepare(source: Path, merged: Path, out: Path, name: str | None = None) -> R
         test_fraction=fraction,
         copied=copied,
         extended=len(data_hkl) - copied,
+        settings=settings,
+        correlations=correlations,
+        reindexed=_hkl_text(op) if op is not None else None,
     )

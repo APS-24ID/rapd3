@@ -78,6 +78,14 @@ rapd3 describe dimple-refine
   The summary's free set is `reference`, with the file's sha256 and how many
   reflections were copied and extended. A reference in another point group, or
   with a cell more than 5% away, fails the job before DIMPLE starts.
+- **Indexing.** Where the data's point group allows another indexing (in I 2 3,
+  h,k,l and −h,−l,−k), a reference indexed the other way would put its flags on
+  the wrong reflections. If the reference has amplitudes or intensities, they are
+  correlated with the data's in each setting and the reference is reindexed when
+  another fits clearly better (by 0.1 or more); the summary's free set says
+  `checked`, `reindexed` (with the reindexing) or, without amplitudes, `unchecked`.
+  On the insulin data, 9INS's amplitudes correlate 0.918 in the right setting and
+  0.595 in the other.
 - Without one it keeps the reduction's own flags (`dimple -R -`; mxi marks the
   test set 0, as CCP4 does), so the summary's free set is `fresh`: not matched to
   the model. Without `-R` DIMPLE replaces the flags with its own.

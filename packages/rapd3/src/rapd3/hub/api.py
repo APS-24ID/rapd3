@@ -121,6 +121,7 @@ def project_file_dict(f: ProjectFile) -> dict:
         "sha256": f.sha256,
         "size": f.size,
         "added": f.added,
+        "goes_with": f.goes_with,
     }
 
 
@@ -179,8 +180,14 @@ def make_app(
         return job_dict(found(hub.queue_job, **new.model_dump()))
 
     @app.get("/jobs")
-    def list_jobs(state: str | None = None, limit: int = Query(100, le=1000)) -> list[dict]:
-        return [job_dict(j) for j in hub.jobs(state=state, limit=limit)]
+    def list_jobs(
+        state: str | None = None,
+        waits_for: str | None = None,
+        dataset_id: str | None = None,
+        limit: int = Query(100, le=1000),
+    ) -> list[dict]:
+        found = hub.jobs(state=state, limit=limit, waits_for=waits_for, dataset_id=dataset_id)
+        return [job_dict(j) for j in found]
 
     @app.get("/jobs/{job_id}")
     def get_job(job_id: str) -> dict:
@@ -221,7 +228,11 @@ def make_app(
 
     @app.put("/projects/{project_id}/files/{name}")
     async def add_project_file(
-        project_id: str, name: str, request: Request, kind: str = "other"
+        project_id: str,
+        name: str,
+        request: Request,
+        kind: str = "other",
+        goes_with: str | None = None,
     ) -> dict:
         """Keep a project file. The same file again changes nothing; a different file
         under a name already used is refused (409)."""
@@ -238,7 +249,14 @@ def make_app(
         try:
             sha, size = await run_in_threadpool(file_sha256, Path(part.name))
             record, new = await run_in_threadpool(
-                found, hub.add_project_file, project_id, name, kind=kind, sha256=sha, size=size
+                found,
+                hub.add_project_file,
+                project_id,
+                name,
+                kind=kind,
+                sha256=sha,
+                size=size,
+                goes_with=goes_with,
             )
             if new or not path.exists():
                 shutil.move(part.name, path)

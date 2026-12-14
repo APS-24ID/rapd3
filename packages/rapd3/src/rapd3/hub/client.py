@@ -65,16 +65,29 @@ class HubClient:
         return dest
 
     def add_project_file(
-        self, project_id: str, path: Path, *, name: str | None = None, kind: str = "other"
+        self,
+        project_id: str,
+        path: Path,
+        *,
+        name: str | None = None,
+        kind: str = "other",
+        goes_with: str | None = None,
     ) -> dict:
+        params = {"kind": kind} | ({"goes_with": goes_with} if goes_with else {})
         with open(path, "rb") as f:
             return self._call(
                 "PUT",
                 f"/projects/{project_id}/files/{name or path.name}",
-                params={"kind": kind},
+                params=params,
                 content=f,
                 timeout=600,
             )
+
+    def project_files(self, project_id: str) -> list[dict]:
+        return self._call("GET", f"/projects/{project_id}/files")
+
+    def jobs(self, **filters) -> list[dict]:
+        return self._call("GET", "/jobs", params={k: v for k, v in filters.items() if v})
 
     def events(
         self, *, after: int = 0, job_id: str | None = None, dataset_id: str | None = None

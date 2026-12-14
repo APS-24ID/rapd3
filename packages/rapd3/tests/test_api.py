@@ -18,6 +18,8 @@ from rapd3.hub.api import make_app
 from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.command import follow
 from rapd3.hub.dispatch import Dispatcher
+from rapd3.planner import Planner
+from rapd3.planner.dimple import DimpleAfterReduce
 from rapd3.worker import Worker
 
 STUB_RUN = [sys.executable, str(Path(__file__).with_name("stub_run.py"))]
@@ -38,12 +40,22 @@ def _finder(stubs):
     return find
 
 
+PROJECT = "6b1f80000000000000000aaa"
+
+
 class Place:
     """A whole single-machine rapd3, in threads: hub, dispatch, HTTP, and workers."""
 
     def __init__(self, tmp_path, stubs):
         self.stubs = stubs
-        self.hub = Hub(open_store(tmp_path / "store.db"), pipelines=_finder(stubs))
+        self.hub = Hub(
+            open_store(tmp_path / "store.db"), pipelines=_finder(stubs), project_id=PROJECT
+        )
+        self.planner = Planner(
+            self.hub,
+            {"dimple-after-reduce": DimpleAfterReduce},
+            {"dimple-after-reduce": {"pipeline": "stub-fit"}},
+        )
         self.bus = LocalBus(tmp_path / "bus.db")
         self.results, self.files = tmp_path / "results", tmp_path / "files"
         self.projects = tmp_path / "projects"
@@ -98,10 +110,13 @@ class Place:
         self.threads.append(thread)
         return token
 
-    def queue(self, nxmx, **settings):
+    def queue(self, nxmx, standard=False, **settings):
         dataset = self.client.add_dataset(storage="local", key=str(nxmx), first=1, last=5)
         return self.client.queue_job(
-            pipeline="stub-reduce", dataset_id=dataset["dataset_id"], settings=settings
+            pipeline="stub-reduce",
+            dataset_id=dataset["dataset_id"],
+            settings=settings,
+            standard=standard,
         )
 
     def wait(self, job_id, test=lambda j: j["state"] in FINAL, timeout=30):
@@ -292,11 +307,11 @@ def test_each_step_shows_what_it_found():
     assert _figures(free, "free set") == (
         "apo.mtz: flags copied for 5,467 reflections, extended to 15,955"
     )
+    free["free_set"] |= {"indexing": "reindexed", "reindexed": "-h,-l,-k"}
+    assert _figures(free, "free set").endswith(", reindexed -h,-l,-k")
 
 
 # Jobs given files besides images: a model, and another job's merged file
-
-PROJECT = "6b1f80000000000000000aaa"
 
 
 def _model(place, tmp_path, name="apo.cif", text="data_apo\n"):
@@ -358,6 +373,7 @@ def test_a_job_waits_for_the_job_whose_file_it_needs_and_then_runs_on_it(place, 
         "sha256": hashlib.sha256(b"data_apo\n").hexdigest(),
     }
     given = _inputs_given(place, done)
+    assert (place.results / reduce["dataset_id"] / f"{done['job_id']}.1").is_dir()  # its dataset's
     assert given["model"]["path"] == str(place.projects / PROJECT / "apo.cif")  # read in place
     v = verify(
         document,
@@ -435,3 +451,119 @@ def test_a_job_waiting_on_one_that_fails_is_cancelled(place, nxmx, tmp_path):
     done = place.wait(fit["job_id"])
     assert done["state"] == "cancelled"
     assert done["reason"] == f"the job it waits for, {reduce['job_id']}, ended failed"
+
+
+# The planner: DIMPLE after every standard reduction of a project with a model
+
+
+def _free_set(place, tmp_path, name="apo.mtz", goes_with="apo.cif"):
+    path = tmp_path / name
+    path.write_text("flags\n")
+    return place.client.add_project_file(PROJECT, path, kind="free_set", goes_with=goes_with)
+
+
+def test_a_standard_reduction_in_a_project_with_a_model_is_followed_by_dimple(
+    place, nxmx, tmp_path
+):
+    _model(place, tmp_path, name="old.cif", text="data_old\n")
+    _model(place, tmp_path)
+    _free_set(place, tmp_path, "old.mtz", goes_with="old.cif")
+    _free_set(place, tmp_path)
+    reduce = place.queue(nxmx, standard=True)
+    after = place.client.jobs(waits_for=reduce["job_id"])
+    assert len(after) == 1
+    fit = after[0]
+    assert fit["pipeline"] == "stub-fit" and fit["dataset_id"] == reduce["dataset_id"]
+    assert fit["requester"] == {"kind": "rule", "id": "dimple-after-reduce@1.0"}
+    assert [(i["as"], i.get("name")) for i in fit["inputs"]] == [
+        ("merged", None),
+        ("model", "apo.cif"),  # the newest model, with the free set kept for it
+        ("free_set", "apo.mtz"),
+    ]
+    place.worker(storage={"local": "/", "projects": str(place.projects)})
+    done = place.wait(fit["job_id"])
+    assert done["state"] == "succeeded", done
+    request = place.client.result(done["result_id"])["provenance"]["request"]
+    assert request["requester"] == {"kind": "rule", "id": "dimple-after-reduce@1.0"}
+
+
+def test_dimple_is_not_proposed_without_a_model_or_for_another_reduction(place, nxmx, tmp_path):
+    no_model = place.queue(nxmx, standard=True)
+    assert place.client.jobs(waits_for=no_model["job_id"]) == []
+    _model(place, tmp_path)
+    extra = place.queue(nxmx)  # not the standard reduction
+    assert place.client.jobs(waits_for=extra["job_id"]) == []
+    events = [e["kind"] for e in httpx.get(f"{place.url}/events").json()]
+    assert "rule.failed" not in events
+
+
+def test_a_rule_that_fails_is_recorded_and_changes_nothing_else(place, nxmx, tmp_path):
+    class Broken:
+        name, version, listens = "broken", "0.1", ("job.queued",)
+        Options = DimpleAfterReduce.Options
+
+        def propose(self, event, view, options):
+            raise RuntimeError("no idea")
+
+    place.planner.rules.insert(0, (Broken(), Broken.Options()))
+    _model(place, tmp_path)
+    reduce = place.queue(nxmx, standard=True)
+    assert len(place.client.jobs(waits_for=reduce["job_id"])) == 1  # the other rule ran
+    failed = [e for e in httpx.get(f"{place.url}/events").json() if e["kind"] == "rule.failed"]
+    assert len(failed) == 2  # on the reduction, and on the DIMPLE job the other proposed
+    assert {e["rule"] for e in failed} == {"broken"}
+    assert failed[0]["error"] == "RuntimeError: no idea"
+    assert failed[0]["dataset_id"] == reduce["dataset_id"]
+
+
+def test_a_free_set_names_the_model_it_is_kept_for(place, tmp_path):
+    with pytest.raises(HubError, match="404: .*no file 'apo.cif'"):
+        _free_set(place, tmp_path)
+    _model(place, tmp_path)
+    assert _free_set(place, tmp_path)["goes_with"] == "apo.cif"
+    assert _free_set(place, tmp_path)["new"] is False
+    _model(place, tmp_path, name="other.cif")
+    with pytest.raises(HubError, match="409: .*kept in project .* for apo.cif"):
+        _free_set(place, tmp_path, goes_with="other.cif")
+
+
+def test_process_with_a_model_keeps_it_and_shows_the_job_the_rule_adds(
+    place, nxmx, tmp_path, capsys
+):
+    from rapd3.cli import main
+
+    data = tmp_path / "rapd3-data"
+    data.mkdir()
+    (data / "project.id").write_text(PROJECT + "\n")
+    model = tmp_path / "apo.cif"
+    model.write_text("data_apo\n")
+    free = tmp_path / "apo-refined.mtz"
+    free.write_text("flags\n")
+    common = ["--data", str(data), "--hub", place.url]
+    code = main(
+        [
+            "process",
+            str(nxmx),
+            "--pipeline",
+            "stub-reduce",
+            "--model",
+            str(model),
+            "--free-set",
+            str(free),
+            "--no-follow",
+            *common,
+        ]
+    )
+    out = capsys.readouterr().out.splitlines()
+    assert code == 0, out
+    assert out[0] == f"apo.cif with the free set of apo-refined.mtz: kept in project {PROJECT}"
+    assert "queued: stub-reduce on x_master.h5" in out[1]
+    assert out[2].endswith(
+        "queued by dimple-after-reduce@1.0: stub-fit with apo.cif and apo-refined.mtz, "
+        "once it succeeds"
+    )
+    assert main(["project", "files", *common]) == 0
+    listed = capsys.readouterr().out.splitlines()
+    assert listed[0] == f"project {PROJECT}"
+    assert "model     apo.cif" in listed[1]
+    assert "free_set  apo-refined.mtz" in listed[2] and listed[2].endswith("for apo.cif")

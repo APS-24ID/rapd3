@@ -79,7 +79,7 @@ result's lineage.
 rapd3 start --gpu                                   # the hub and a worker; Ctrl-C stops them
 rapd3 process /data/sample_1_master.h5              # queue mxi-reduce and follow it
 rapd3 process /data/sample_2_master.h5 --set d_min=1.8 --no-follow
-rapd3 process /data/sample_3_master.h5 --model apo.cif  # then DIMPLE, with nobody asking
+rapd3 process /data/sample_3_master.h5 --model apo.cif  # keep a model: DIMPLE follows
 rapd3 refine <job or result id> --model apo.cif     # DIMPLE on a reduction already done
 rapd3 refine <job or result id> --model apo.cif --free-set apo-refined.mtz  # its free set
 rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this machine
@@ -127,6 +127,27 @@ job 6b1f79d65d2ca3a965ae8169 queued: dimple-refine with 9ins.cif (kept in projec
 23:09:49  succeeded: R 0.194, R-free 0.202, 1.26 Å, rigid body, 3 blobs, largest 3.5σ 13 Å³
           result 6b1f7a1d1d41374af4522b43
 ```
+
+**DIMPLE with nobody asking.** While this machine's project holds a model,
+every standard reduction (each `rapd3 process`) is followed by `dimple-refine`
+on its merged file, proposed by the planner rule `dimple-after-reduce` and
+waiting for the reduction: the newest model, with the newest free set kept for
+it. `rapd3 start --without-rule dimple-after-reduce` turns it off.
+
+```bash
+rapd3 project add apo.cif                                  # a model
+rapd3 project add apo-refined.mtz --kind free_set --for apo.cif
+rapd3 project files
+rapd3 process /data/sample_4_master.h5                     # mxi-reduce, then DIMPLE
+```
+
+`rapd3 process --model apo.cif [--free-set apo-refined.mtz]` keeps them first.
+
+The planner (`rapd3.planner`, ADR 0004) tells each rule found by the
+`rapd3.rules` entry point of the hub events it listens for, and queues the jobs
+it proposes as the rule's, `{"kind": "rule", "id": "<name>@<version>"}`, which the
+result's provenance keeps. A rule reads the records through a read-only view
+and keeps no state; one that raises is recorded as a `rule.failed` event.
 
 Projects are records only from M2. Until then a model is kept in this machine's
 own project, whose id is made once and kept in `project.id` in the data folder

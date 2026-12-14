@@ -81,7 +81,12 @@ class DimpleRefine:
                 "file_name": reference.ref["name"],
                 "copied": ready.copied,
                 "extended": ready.extended,
+                "indexing": "reindexed"
+                if ready.reindexed
+                else ("unchecked" if ready.unchecked else "checked" if ready.settings else None),
+                "reindexed": ready.reindexed,
             }
+            free_set = {k: v for k, v in free_set.items() if v is not None}
             ctx.progress("free set", {"free_set": free_set})
         try:
             run = dimple.run(

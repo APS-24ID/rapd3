@@ -125,6 +125,12 @@ class FreeSet(Model):
     extended: int | None = Field(
         None, ge=0, description="reflections given new flags, usually beyond its resolution"
     )
+    indexing: Literal["checked", "reindexed", "unchecked"] | None = Field(
+        None,
+        description="where the data allow another indexing: the reference's was checked "
+        "against the data's intensities and kept, or changed, or could not be checked",
+    )
+    reindexed: str | None = Field(None, description="the reindexing applied, e.g. -h,-l,-k")
 
     @model_validator(mode="after")
     def _source(self):
@@ -132,7 +138,8 @@ class FreeSet(Model):
         if self.kind == "reference" and None in named:
             raise ValueError("a reference free set names its sha256, project and file")
         if self.kind == "fresh" and any(
-            v is not None for v in (*named, self.copied, self.extended)
+            v is not None
+            for v in (*named, self.copied, self.extended, self.indexing, self.reindexed)
         ):
             raise ValueError("a fresh free set names no file")
         return self
