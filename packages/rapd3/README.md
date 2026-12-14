@@ -267,6 +267,10 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   and everything else stays on localhost until sign-in. If Redis is reached at
   another address from the workers than from the hub, give it with
   `--redis-for-workers`; `--ca` checks both the hub's and Redis's certificates.
+  Certificates must pass a strict check (Python 3.13 makes it the default): the
+  authority's certificate needs `keyUsage` with `keyCertSign`, and the server's
+  needs its names in `subjectAltName` and an `authorityKeyIdentifier`, as a
+  proper CA gives; a bare `openssl req -x509` authority is refused.
 
 - **Users.** The hub connects as its own Redis user, set up once by an
   administrator (`rapd3 redis` prints the commands), its password in

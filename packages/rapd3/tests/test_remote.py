@@ -38,6 +38,13 @@ def tls(tmp_path_factory):
     def openssl(*args):
         subprocess.run(["openssl", *args], cwd=d, check=True, capture_output=True)
 
+    # Extensions a strict check asks for (Python 3.13 sets VERIFY_X509_STRICT): the
+    # authority's key usage, and the key identifiers that link the two.
+    (d / "ca.cnf").write_text(
+        "[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = rapd3 test CA\n"
+        "[ca]\nbasicConstraints = critical, CA:TRUE\n"
+        "keyUsage = critical, keyCertSign, cRLSign\nsubjectKeyIdentifier = hash\n"
+    )
     openssl(
         "req",
         "-x509",
@@ -50,8 +57,10 @@ def tls(tmp_path_factory):
         "ca.pem",
         "-days",
         "2",
-        "-subj",
-        "/CN=rapd3 test CA",
+        "-config",
+        "ca.cnf",
+        "-extensions",
+        "ca",
     )
     openssl(
         "req",
@@ -65,7 +74,13 @@ def tls(tmp_path_factory):
         "-subj",
         "/CN=localhost",
     )
-    (d / "ext").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\n")
+    (d / "server.ext").write_text(
+        "basicConstraints = CA:FALSE\n"
+        "keyUsage = critical, digitalSignature, keyEncipherment\n"
+        "extendedKeyUsage = serverAuth\n"
+        "subjectAltName = DNS:localhost, IP:127.0.0.1\n"
+        "subjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid, issuer\n"
+    )
     openssl(
         "x509",
         "-req",
@@ -81,7 +96,7 @@ def tls(tmp_path_factory):
         "-days",
         "2",
         "-extfile",
-        "ext",
+        "server.ext",
     )
     return SimpleNamespace(ca=d / "ca.pem", cert=d / "server.pem", key=d / "server.key")
 
