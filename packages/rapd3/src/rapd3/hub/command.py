@@ -264,7 +264,16 @@ def add_parsers(commands, worker_commands) -> None:
     )
     redis_command.add_argument("--site", default="local", help="the installation's name")
     redis_command.add_argument("--user", default="rapd3-hub", help="the hub's Redis user")
-    redis_command.set_defaults(func=lambda a: print(setup_text(a.site, a.user), end="") or 0)
+    redis_command.add_argument(
+        "--sender",
+        action="append",
+        default=[],
+        metavar="USER",
+        help="also a sender's Redis user, which may only add signals (repeatable)",
+    )
+    redis_command.set_defaults(
+        func=lambda a: print(setup_text(a.site, a.user, a.sender), end="") or 0
+    )
 
     pool = commands.add_parser("pool", help="the workers: add one on another machine, remove one")
     pool_commands = pool.add_subparsers(dest="pool_command", required=True)

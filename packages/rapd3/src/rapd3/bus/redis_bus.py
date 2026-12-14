@@ -106,11 +106,20 @@ class RedisBus:
 
     # Streams
 
-    def add(self, stream: str, type: str, body: dict, *, sender: str, v: int = 1) -> str:
+    def add(
+        self,
+        stream: str,
+        type: str,
+        body: dict,
+        *,
+        sender: str,
+        v: int = 1,
+        msg_id: str | None = None,
+    ) -> str:
         fields = {
             "type": type,
             "v": v,
-            "msg_id": uuid.uuid4().hex,
+            "msg_id": msg_id or uuid.uuid4().hex,
             "at": _now(),
             "from": sender,
             "body": json.dumps(body, sort_keys=True),
@@ -272,11 +281,34 @@ def remove_worker_user(bus: RedisBus, worker: str) -> None:
     bus.redis.acl_deluser(worker_user(bus.prefix, worker))
 
 
-def setup_text(site: str, user: str = "rapd3-hub") -> str:
+def sender_rules(prefix: str) -> list[str]:
+    """A sender's: it may add to the `signals` stream and do nothing else."""
+    return [
+        "on",
+        "resetchannels",
+        f"~{prefix}signals",
+        "-@all",
+        "+ping",
+        "+hello",
+        "+client|setname",
+        "+client|setinfo",
+        "+xadd",
+    ]
+
+
+def setup_text(site: str, user: str = "rapd3-hub", senders: list[str] = ()) -> str:
     """What an administrator runs once, in `redis-cli` as an admin user: the hub's
-    user, with its own password, and the persistence rapd3 relies on."""
+    user, with its own password, any senders' users, and the persistence rapd3 relies on."""
     prefix = f"rapd3:{site}:"
     rules = " ".join(hub_rules(prefix))
+    sender_lines = "".join(
+        f"ACL SETUSER {name} reset {' '.join(sender_rules(prefix))} >PASSWORD\n" for name in senders
+    )
+    if sender_lines:
+        sender_lines = (
+            "#    Each sender's user may only add signals; its password goes in the sender's\n"
+            f"#    site file's password_file, on its own machine:\n{sender_lines}"
+        )
     return f"""# rapd3 on Redis, installation {site!r} (keys {prefix}*).
 # 1. Keep an append-only file, synced every second at least, so that a restart
 #    loses no message a process has not acknowledged (ADR 0014):
@@ -286,7 +318,7 @@ CONFIG REWRITE
 # 2. The hub's user. Replace PASSWORD with a long random one, and keep it on the
 #    hub's machine in ~/.config/rapd3/redis-{user}.password (chmod 600):
 ACL SETUSER {user} reset {rules} >PASSWORD
-ACL SAVE
+{sender_lines}ACL SAVE
 # (or CONFIG REWRITE if this Redis keeps its users in redis.conf, not an aclfile)
 # 3. Then start the hub with: rapd3 start --redis redis://{user}@HOST:6379/0 --site {site}
 #    Workers' users are made by the hub as each worker is added.

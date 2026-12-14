@@ -38,11 +38,13 @@ from rapd3.bus import Bus, Message
 from rapd3.hub.files import PROJECTS, resolve
 from rapd3.hub.hub import ANSWERS, Hub, HubError, StaleReport
 from rapd3.hub.models import Job
+from rapd3.hub.signals import SIGNAL_TYPE
 from rapd3.runner.pipeline import reads_images
 
 log = logging.getLogger(__name__)
 
 GROUP = "hub"
+SIGNALS = "signals"
 SENDER = "hub"
 TIME_LIMIT = "time limit"
 
@@ -75,6 +77,8 @@ class Dispatcher:
         self.cancel_sent: dict[str, float] = {}
         self.timed_out: set[str] = set()
         self.events_kept_s, self.events_trimmed = events_kept_s, None
+        self.anticipations_checked: float | None = None
+        self.recovered = False
         hub.listeners.append(self._publish)
 
     def _publish(self, event: dict) -> None:
@@ -96,12 +100,21 @@ class Dispatcher:
         self.check_cancels()
         self.assign()
         self.trim_events()
+        self.expire_anticipations()
         return handled
 
     def forgive(self) -> None:
         """Judge no heartbeat for one expiry period, as after the hub's own restart:
         the message layer was away, and workers need time to beat again."""
         self.started = self.clock()
+
+    def expire_anticipations(self) -> None:
+        """Every half minute, withdraw anticipated datasets whose time has passed."""
+        now = self.clock()
+        if self.anticipations_checked is not None and now - self.anticipations_checked < 30:
+            return
+        self.anticipations_checked = now
+        self.hub.expire_anticipations()
 
     def trim_events(self) -> None:
         """Once an hour, drop `events` entries older than a week (signalling note,
@@ -117,12 +130,27 @@ class Dispatcher:
     # 1. Reports
 
     def read_reports(self, *, block_s: float = 0) -> int:
-        streams = [f"worker-events:{w.name}" for w in self.hub.workers()]
-        if not streams:
-            time.sleep(block_s)
-            return 0
+        """Workers' reports, and senders' signals: one read, so neither waits."""
+        streams = [SIGNALS] + [f"worker-events:{w.name}" for w in self.hub.workers()]
+        if not self.recovered:
+            # Read before a restart but never acknowledged: act on them again, which
+            # is safe, since every handler can be repeated (signalling note, 14.3).
+            self.recovered = True
+            again = [m for stream in streams for m in self.bus.pending(GROUP, stream)]
+            if again:
+                log.info("acting again on %d messages read before a restart", len(again))
+            for message in again:
+                self.act(message)
         messages = self.bus.read(GROUP, GROUP, streams, block_s=block_s)
         for message in messages:
+            self.act(message)
+        return len(messages)
+
+    def act(self, message: Message) -> None:
+        """Act on one message from a sender or a worker, then acknowledge it."""
+        if message.stream == SIGNALS:
+            self.signal(message)
+        else:
             worker = message.stream.removeprefix("worker-events:")
             try:
                 self.handle(worker, message)
@@ -142,7 +170,22 @@ class Dispatcher:
                 log.warning("report %s from %s not acted on: %s", message.type, worker, error)
             self.bus.ack(GROUP, message.stream, message.entry_id)
             self.bus.trim(message.stream, message.entry_id)
-        return len(messages)
+
+    def signal(self, message: Message) -> None:
+        """Act on a sender's signal, then acknowledge it and trim it away: the hub's
+        record and events keep what it did (signalling note, section 3)."""
+        if message.type != SIGNAL_TYPE:
+            log.warning("unknown message %s v%s on signals", message.type, message.v)
+        else:
+            try:
+                done = self.hub.receive_signal(
+                    message.body, sender=message.sender, msg_id=message.msg_id
+                )
+                log.info("signal from %s: %s", message.sender, done)
+            except Exception:  # one bad signal must not stop the others
+                log.exception("signal %s from %s not acted on", message.msg_id, message.sender)
+        self.bus.ack(GROUP, SIGNALS, message.entry_id)
+        self.bus.trim(SIGNALS, message.entry_id)
 
     def handle(self, worker: str, message: Message) -> None:
         """Act on one report. Safe to repeat: a report may be delivered again."""

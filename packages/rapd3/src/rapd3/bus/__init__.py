@@ -22,7 +22,18 @@ CREDENTIALS = Path("~/.config/rapd3").expanduser()
 
 
 class Bus(Protocol):
-    def add(self, stream: str, type: str, body: dict, *, sender: str, v: int = 1) -> str:
+    def add(
+        self,
+        stream: str,
+        type: str,
+        body: dict,
+        *,
+        sender: str,
+        v: int = 1,
+        msg_id: str | None = None,
+    ) -> str:
+        """Add an entry; `msg_id` is the sender's own, if it gives the same message the
+        same id every time it sends it, so a receiver can drop a repeat."""
         """Append an entry; its id."""
 
     def read(

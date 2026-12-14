@@ -1,6 +1,10 @@
 """Follow the beamline's streams under the sender's own consumer group.
 
-The prototype only reads and logs. On the beamline's Redis it does three things
+With a `[rapd3]` target in the site file, each signal is added to rapd3's own
+`signals` stream before the entry is logged and acknowledged, under the entry's
+fixed message id: a crash in between means the entry is read and sent again, and
+the hub drops what it already has. Without one, the sender only reads and logs.
+On the beamline's Redis it does three things
 that change state, all inside its own consumer group, so other readers such as
 RAPD 2's monitors keep their positions and pending lists:
 
@@ -77,7 +81,9 @@ class Follower:
         config: SenderConfig,
         entry_log: EntryLog,
         memory: RecordMemory | None = None,
+        target=None,
     ):
+        """`target`: rapd3's message layer (a `rapd3.bus.Bus`), to send signals to."""
         self.client = client
         self.config = config
         self.log = entry_log
@@ -87,6 +93,8 @@ class Follower:
         self.ready: set[str] = set()  # streams whose group exists
         self._waiting_logged: set[str] = set()
         self.entries_logged = 0
+        self.target = target
+        self.signals_sent = 0
 
     # Groups
 
@@ -147,7 +155,20 @@ class Follower:
         config = self.streams[stream]
         ids = []
         for entry_id, fields in entries:
-            self.log.write(self.record(config, entry_id, fields))
+            record = self.record(config, entry_id, fields)
+            signal = record.get("signal")
+            if signal is not None and self.target is not None:
+                record["sent"] = self.target.add(
+                    "signals",
+                    signal["type"],
+                    signal["body"],
+                    sender=signal["from"],
+                    v=signal["v"],
+                    msg_id=signal["msg_id"],
+                )
+                self.signals_sent += 1
+            self.log.write(record)
+            self._saw(stream, entry_id)
             ids.append(entry_id)
         self.log.sync()
         self.client.xack(stream, self.config.group, *ids)
@@ -163,7 +184,6 @@ class Follower:
             record["no_signal"] = REDELIVERED
             log.warning("%s %s delivered again; logged before", stream.name, entry_id)
             return record
-        self._saw(stream.name, entry_id)
         if not fields:
             # A pending entry whose data the stream has since trimmed away.
             record["fields"] = None

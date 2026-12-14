@@ -50,6 +50,20 @@ class StreamConfig:
 
 
 @dataclass(frozen=True)
+class Rapd3Target:
+    """rapd3's own Redis, where the sender adds its signals (decision 39)."""
+
+    url: str
+    site: str
+    username: str | None = None
+    password_file: Path | None = None
+    ca: Path | None = None
+
+    def password(self) -> str | None:
+        return _secret(self.password_file)
+
+
+@dataclass(frozen=True)
 class SenderConfig:
     beamline: str | None  # the default for streams that name none
     redis_url: str | None  # one Redis server; or sentinels and a service, not both
@@ -75,6 +89,7 @@ class SenderConfig:
     fields: dict[str, str] = field(default_factory=dict)
     states: dict[str, str] = field(default_factory=dict)
     kinds: dict[str, str] = field(default_factory=dict)
+    rapd3: Rapd3Target | None = None  # where signals go; without it the sender only logs
 
     def password(self) -> str | None:
         """Read the Redis password, refusing a file others can read."""
@@ -165,7 +180,18 @@ def parse(site: dict) -> SenderConfig:
     password_file = redis.get("password_file")
     sentinel_password_file = redis.get("sentinel_password_file")
     root = storage.get("root")
+    target = None
+    if "rapd3" in site:
+        table = site["rapd3"]
+        target = Rapd3Target(
+            url=table["url"],
+            site=table["site"],
+            username=table.get("username"),
+            password_file=_path(table["password_file"]) if table.get("password_file") else None,
+            ca=_path(table["ca"]) if table.get("ca") else None,
+        )
     return SenderConfig(
+        rapd3=target,
         beamline=default_beamline,
         redis_url=url,
         redis_username=redis.get("username"),

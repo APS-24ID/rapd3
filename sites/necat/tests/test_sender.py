@@ -8,6 +8,7 @@ from pathlib import Path
 
 import fakeredis
 import pytest
+import redis
 
 from rapd3_necat import cli
 from rapd3_necat.sender import check, command, entrylog
@@ -541,6 +542,103 @@ def test_restart_mid_collection_remembers_from_the_log(server, tmp_path):
     body = logged(tmp_path)[-1]["signal"]["body"]
     assert body["state"] == "complete"
     assert body["files"] == ["project_x/xtal_7_master.h5"]
+
+
+# Sending to rapd3 (its own Redis; here the local back end, which has the same operations)
+
+
+class Flaky:
+    """rapd3's message layer, away for the first `fails` sends."""
+
+    def __init__(self, bus, fails=1):
+        self.bus, self.fails = bus, fails
+
+    def add(self, *args, **kw):
+        if self.fails:
+            self.fails -= 1
+            raise redis.ConnectionError("rapd3's Redis is away")
+        return self.bus.add(*args, **kw)
+
+
+def sending(server, tmp_path, target):
+    data = example(tmp_path)
+    data["reader"].update(block_ms=10, consumer="test")
+    config = parse(data)
+    f = Follower(client(server), config, EntryLog(config.log_directory), target=target)
+    f.step()  # waiting for the stream
+    return f
+
+
+def test_signals_are_sent_to_rapd3_and_the_hub_records_the_collection(server, tmp_path):
+    from rapd3.bus import LocalBus
+    from rapd3.hub import Hub, open_store
+    from rapd3.hub.dispatch import Dispatcher
+    from rapd3.planner import start_planner
+
+    bus = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+    r = client(server)
+    f = sending(server, tmp_path, bus)
+    ids = [r.xadd(STREAM, REQUESTED)]
+    f.step()
+    for status in ("preparing", "running", "success"):
+        ids.append(r.xadd(STREAM, flat(status)))
+    f.step()
+    f.log.close()
+    sent = bus.entries("signals")
+    assert [m.body["state"] for m in sent] == ["anticipated", "started", "complete"]
+    assert [m.msg_id for m in sent] == [message_id(STREAM, i) for i in (ids[0], ids[2], ids[3])]
+    assert {m.sender for m in sent} == {"sender:beamline-a"}
+    assert [x.get("sent") is not None for x in logged(tmp_path)] == [True, False, True, True]
+    assert f.signals_sent == 3
+
+    hub = Hub(open_store(tmp_path / "store.db"))
+    start_planner(hub, without=["dimple-after-reduce"])
+    Dispatcher(hub, bus, storages={"results": tmp_path}).tick()
+    (dataset,) = hub.datasets()
+    assert dataset.state == "complete" and dataset.source == "beamline-a:controls"
+    assert dataset.locations[0].key == "project_x/xtal_7_master.h5"
+    assert "anticipated_at" in dataset.meta
+    (job,) = hub.jobs()
+    assert (job.pipeline, job.standard) == ("mxi-reduce", True)
+
+
+def test_an_entry_whose_signal_could_not_be_sent_is_sent_when_read_again(server, tmp_path):
+    from rapd3.bus import LocalBus
+
+    bus = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+    r = client(server)
+    f = sending(server, tmp_path, Flaky(bus))
+    r.xadd(STREAM, REQUESTED)
+    with pytest.raises(redis.ConnectionError):
+        f.step()
+    assert logged(tmp_path) == [] and bus.entries("signals") == []
+    f.drain_pending()  # as `run` does after a lost connection
+    f.log.close()
+    (record,) = logged(tmp_path)
+    (message,) = bus.entries("signals")
+    assert record["sent"] == message.entry_id
+    assert client(server).xpending(STREAM, "rapd3-sender")["pending"] == 0
+
+
+def test_the_rapd3_target_is_read_from_the_site_file(tmp_path):
+    data = example(tmp_path)
+    secret = tmp_path / "pw"
+    secret.write_text("s3cret\n")
+    secret.chmod(0o600)
+    data["rapd3"] = {
+        "url": "rediss://hub:6380/0",
+        "site": "demo",
+        "username": "rapd3-sender-a",
+        "password_file": str(secret),
+        "ca": "~/ca.pem",
+    }
+    config = parse(data)
+    assert config.rapd3.site == "demo" and config.rapd3.password() == "s3cret"
+    assert config.rapd3.ca == Path("~/ca.pem").expanduser()
+    assert parse(example(tmp_path)).rapd3 is None
+    secret.chmod(0o644)
+    with pytest.raises(ConfigError, match="chmod 600"):
+        config.rapd3.password()
 
 
 # Redis Sentinel

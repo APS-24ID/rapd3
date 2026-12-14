@@ -183,3 +183,22 @@ class Worker(Base):
     # that token stops working
     join_hash: Mapped[str | None] = mapped_column(String(64))
     join_expires: Mapped[str | None] = mapped_column(TIME)
+
+
+class Anticipation(Base):
+    """A dataset a sender says is coming, before any frame (signalling note, 3.1). Not
+    a dataset: it is matched to one when collecting starts, and withdrawn or expired
+    otherwise."""
+
+    __tablename__ = "anticipations"
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True)
+    received: Mapped[str] = mapped_column(TIME)
+    expires: Mapped[str] = mapped_column(TIME)
+    source: Mapped[str | None] = mapped_column(String(200))
+    source_dataset_id: Mapped[str | None] = mapped_column(String(200))
+    sender_ref: Mapped[str | None] = mapped_column(String(200))
+    storage: Mapped[str | None] = mapped_column(String(100))
+    key: Mapped[str | None] = mapped_column(String(1000))
+    kind: Mapped[str | None] = mapped_column(String(20))
+    body: Mapped[dict] = mapped_column(JSON, default=dict)

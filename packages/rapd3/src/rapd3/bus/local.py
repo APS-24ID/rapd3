@@ -88,7 +88,16 @@ class LocalBus:
 
     # Streams
 
-    def add(self, stream: str, type: str, body: dict, *, sender: str, v: int = 1) -> str:
+    def add(
+        self,
+        stream: str,
+        type: str,
+        body: dict,
+        *,
+        sender: str,
+        v: int = 1,
+        msg_id: str | None = None,
+    ) -> str:
         with self._tx() as db:
             cursor = db.execute(
                 "INSERT INTO entries (stream, type, v, msg_id, at, sender, body) "
@@ -97,7 +106,7 @@ class LocalBus:
                     self._name(stream),
                     type,
                     v,
-                    uuid.uuid4().hex,
+                    msg_id or uuid.uuid4().hex,
                     _now(),
                     sender,
                     json.dumps(body, sort_keys=True),

@@ -31,7 +31,7 @@ def _moment(text: str) -> datetime:
 def add_parser(commands: argparse._SubParsersAction) -> None:
     sender = commands.add_parser(
         "sender",
-        help="follow the beamline's Redis streams (prototype: logs, sends nothing)",
+        help="follow the beamline's Redis streams, and send signals to rapd3 if [rapd3] is set",
     )
     sub = sender.add_subparsers(title="commands", metavar="COMMAND")
     sender.set_defaults(func=lambda _args: sender.print_help() or 0)
@@ -82,21 +82,43 @@ def run_follow(args: argparse.Namespace) -> int:
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     names = ", ".join(s.name for s in config.streams)
+    target = None
+    if config.rapd3 is not None:
+        from rapd3.bus import prefix_for
+        from rapd3.bus.redis_bus import RedisBus
+
+        t = config.rapd3
+        try:
+            target = RedisBus(
+                t.url,
+                prefix=prefix_for(t.site),
+                username=t.username,
+                password=t.password(),
+                ca=str(t.ca) if t.ca else None,
+            )
+        except (ConfigError, OSError) as e:
+            print(f"rapd3-necat: rapd3's Redis: {e}", file=sys.stderr)
+            return 2
     log.info(
-        "following %s as %s/%s; logging to %s; sending nothing",
+        "following %s as %s/%s; logging to %s; %s",
         names,
         config.group,
         config.consumer,
         config.log_directory,
+        f"sending signals to rapd3 {config.rapd3.site!r}" if target else "sending nothing",
     )
     with EntryLog(config.log_directory) as entry_log:
-        follower = Follower(connect(config), config, entry_log)
+        follower = Follower(connect(config), config, entry_log, target=target)
         now = datetime.now(UTC)
         follower.recall(read_log(config.log_directory, now - RECALL, now))
         if follower.memory:
             log.info("remembered %d collections still open in the log", len(follower.memory))
         follower.run(stop)
-    log.info("stopped after logging %d entries", follower.entries_logged)
+    log.info(
+        "stopped after logging %d entries and sending %d signals",
+        follower.entries_logged,
+        follower.signals_sent,
+    )
     return 0
 
 

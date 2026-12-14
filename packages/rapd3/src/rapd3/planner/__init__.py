@@ -36,6 +36,7 @@ class JobRequest:
     inputs: list[dict] = field(default_factory=list)
     waits_for: str | None = None
     dataset_id: str | None = None
+    standard: bool = False  # the job whose result is the answer (signalling note, 13)
 
 
 class View:
@@ -117,6 +118,7 @@ class Planner:
             priority=request.priority,
             waits_for=request.waits_for,
             inputs=request.inputs,
+            standard=request.standard,
         )
 
 

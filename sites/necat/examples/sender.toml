@@ -76,3 +76,13 @@ aborted = "aborted"     # unconfirmed name
 # The beamline's actions, as rapd3's kinds.
 [kinds]
 run = "run"
+
+# rapd3's own Redis, where signals are sent (decision 39). Leave this section out
+# and the sender only logs. The user is made by an administrator from
+# `rapd3 redis --site necat --sender rapd3-sender-a`.
+# [rapd3]
+# url = "rediss://rapd3-hub.example.org:6380/0"
+# site = "necat"
+# username = "rapd3-sender-a"
+# password_file = "~/.config/rapd3/redis-rapd3-sender-a.password"
+# ca = "~/.config/rapd3/ca.pem"

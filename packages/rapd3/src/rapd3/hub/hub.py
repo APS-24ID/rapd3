@@ -26,7 +26,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
+from rapd3.hub import signals
 from rapd3.hub.models import (
+    Anticipation,
     Dataset,
     Event,
     Job,
@@ -215,6 +217,14 @@ class Hub:
             )
             return dataset, True
 
+    def datasets(self, limit: int = 100) -> list[Dataset]:
+        """The newest datasets, oldest of them first."""
+        with self.sessions() as s:
+            found = list(s.scalars(select(Dataset).order_by(Dataset.created.desc()).limit(limit)))
+            for dataset in found:
+                dataset.locations  # noqa: B018 - loaded while the session is open
+            return found[::-1]
+
     def dataset(self, dataset_id: str) -> Dataset:
         with self.sessions() as s:
             found = s.get(Dataset, dataset_id)
@@ -222,6 +232,204 @@ class Hub:
                 raise NotFound(f"no dataset {dataset_id}")
             found.locations  # noqa: B018 - loaded while the session is open
             return found
+
+    # Signals from senders (signalling note, sections 3.1 to 3.3 and 4)
+
+    def receive_signal(self, body: dict, *, sender: str, msg_id: str | None = None) -> str:
+        """Act on one `signal.dataset`. Safe to repeat: a state the dataset is already
+        past is dropped, so a signal delivered again changes nothing. Returns what was
+        done, for the log."""
+        problem = signals.problem(body)
+        if problem:
+            self.note(
+                "signal.refused",
+                reason=problem,
+                sender=sender,
+                msg_id=msg_id,
+                sender_ref=body.get("sender_ref"),
+                state=body.get("state"),
+            )
+            return f"refused: {problem}"
+        state = body["state"]
+        source, source_id = signals.source_of(body)
+        with self._write() as (s, added):
+            if state in ("anticipated", "withdrawn"):
+                return self._anticipation(s, added, body, source, source_id)
+            storage, key = body["storage"], body["files"][0]
+            dataset = self._signalled(s, source, source_id, storage, key)
+            meta = {k: body[k] for k in signals.KEPT if k in body}
+            if len(body["files"]) > 1:
+                meta["files"] = body["files"]
+            if dataset is None:
+                early = self._anticipated(
+                    s, source, source_id, body.get("sender_ref"), storage, key
+                )
+                if early is not None:
+                    meta["anticipated_at"] = early.received
+                    s.delete(early)
+                dataset = Dataset(
+                    id=new_id(),
+                    created=self.clock(),
+                    source=source,
+                    source_dataset_id=source_id,
+                    kind=body["kind"],
+                    state=signals.DATASET_STATE[state],
+                    meta=meta,
+                )
+                dataset.locations.append(
+                    Location(storage=storage, key=key, original=True, added=self.clock())
+                )
+                s.add(dataset)
+                s.flush()
+                self._dataset_event(s, added, dataset, state)
+                return f"new dataset {dataset.id}, {dataset.state}"
+            return self._advance(s, added, dataset, state, meta)
+
+    def _signalled(self, s, source, source_id, storage, key) -> Dataset | None:
+        if source and source_id:
+            found = s.scalar(
+                select(Dataset).where(
+                    Dataset.source == source, Dataset.source_dataset_id == source_id
+                )
+            )
+            if found is not None:
+                return found
+        return s.scalar(
+            select(Dataset)
+            .join(Location)
+            .where(Location.storage == storage, Location.key == key, Location.original)
+        )
+
+    def _advance(self, s, added, dataset: Dataset, state: str, meta: dict) -> str:
+        """A later signal for a dataset the hub holds: the state moves on, or the
+        signal is dropped as behind it (section 3.3)."""
+        now, was = dataset.state, dataset.meta or {}
+        if now == "complete":
+            if state == "aborted":
+                log.warning("dataset %s: aborted after complete; a sender fault", dataset.id)
+            return f"dropped: dataset {dataset.id} is already complete"
+        if now == "aborted" and state != "complete":
+            return f"dropped: dataset {dataset.id} is already aborted"
+        if state == "started":
+            return f"dropped: dataset {dataset.id} is already {now}"
+        stale = (meta.get("frames_written") or 0) <= (was.get("frames_written") or 0)
+        if state == "progress" and stale:
+            return f"dropped: progress for dataset {dataset.id} is stale"
+        dataset.meta = was | meta
+        dataset.state = signals.DATASET_STATE[state]
+        self._dataset_event(s, added, dataset, state, corrected=now == "aborted" or None)
+        return f"dataset {dataset.id}: {now} -> {dataset.state}"
+
+    def _dataset_event(self, s, added, dataset: Dataset, state: str, **extra) -> None:
+        location = next(loc for loc in dataset.locations if loc.original)
+        kind = {"started": "dataset.collecting"}.get(state, f"dataset.{state}")
+        meta = dataset.meta or {}
+        self._event(
+            s,
+            added,
+            kind,
+            dataset_id=dataset.id,
+            dataset_kind=dataset.kind,
+            storage=location.storage,
+            key=location.key,
+            source=dataset.source,
+            source_dataset_id=dataset.source_dataset_id,
+            via="signal",
+            **{k: meta[k] for k in ("beamline", "expected_frames", "frames_written") if k in meta},
+            **{k: v for k, v in extra.items() if v is not None},
+        )
+
+    def _anticipated(self, s, source, source_id, sender_ref, storage, key) -> Anticipation | None:
+        """The anticipation a signal fulfils or withdraws: by the source's id, by the
+        planned path, or by `sender_ref` (section 3.1)."""
+        tests = []
+        if source and source_id:
+            tests.append(
+                (Anticipation.source == source) & (Anticipation.source_dataset_id == source_id)
+            )
+        if storage and key:
+            tests.append((Anticipation.storage == storage) & (Anticipation.key == key))
+        if sender_ref:
+            tests.append(Anticipation.sender_ref == sender_ref)
+        for test in tests:
+            found = s.scalar(select(Anticipation).where(test))
+            if found is not None:
+                return found
+        return None
+
+    def _anticipation(self, s, added, body: dict, source, source_id) -> str:
+        storage = body.get("storage")
+        key = (body.get("files") or [None])[0]
+        sender_ref = body.get("sender_ref")
+        early = self._anticipated(s, source, source_id, sender_ref, storage, key)
+        if body["state"] == "withdrawn":
+            if early is None:
+                return "dropped: withdrawn, but nothing was anticipated"
+            s.delete(early)
+            self._event(
+                s,
+                added,
+                "dataset.withdrawn",
+                anticipation=early.id,
+                sender_ref=early.sender_ref,
+                reason=body.get("reason") or "withdrawn by its sender",
+            )
+            return f"anticipation {early.id} withdrawn"
+        if early is not None:
+            return f"dropped: anticipation {early.id} already known"
+        if source and source_id and self._signalled(s, source, source_id, storage, key):
+            return "dropped: anticipated, but collecting has already started"
+        received = self.clock()
+        expires = (
+            datetime.fromisoformat(received) + timedelta(seconds=signals.ANTICIPATED_FOR_S)
+        ).isoformat(timespec="milliseconds")
+        early = Anticipation(
+            id=new_id(),
+            received=received,
+            expires=expires,
+            source=source,
+            source_dataset_id=source_id,
+            sender_ref=sender_ref,
+            storage=storage,
+            key=key,
+            kind=body.get("kind"),
+            body=body,
+        )
+        s.add(early)
+        self._event(
+            s,
+            added,
+            "dataset.anticipated",
+            anticipation=early.id,
+            sender_ref=sender_ref,
+            dataset_kind=early.kind,
+            storage=storage,
+            key=key,
+            expires=expires,
+            **{k: body[k] for k in ("beamline", "expected_frames", "sample_id") if k in body},
+        )
+        return f"anticipation {early.id}"
+
+    def anticipations(self) -> list[Anticipation]:
+        with self.sessions() as s:
+            return list(s.scalars(select(Anticipation).order_by(Anticipation.received)))
+
+    def expire_anticipations(self) -> int:
+        """Withdraw each anticipated dataset whose time has passed with no `started`."""
+        now = self.clock()
+        with self._write() as (s, added):
+            gone = list(s.scalars(select(Anticipation).where(Anticipation.expires < now)))
+            for early in gone:
+                s.delete(early)
+                self._event(
+                    s,
+                    added,
+                    "dataset.withdrawn",
+                    anticipation=early.id,
+                    sender_ref=early.sender_ref,
+                    reason="expired: collecting never started",
+                )
+        return len(gone)
 
     # Jobs: queued, then running, then one of the final conditions
 

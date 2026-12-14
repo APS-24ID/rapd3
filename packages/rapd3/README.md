@@ -149,6 +149,28 @@ it proposes as the rule's, `{"kind": "rule", "id": "<name>@<version>"}`, which t
 result's provenance keeps. A rule reads the records through a read-only view
 and keeps no state; one that raises is recorded as a `rule.failed` event.
 
+**Signals from a beamline.** A site's sender adds a `signal.dataset` to the
+`signals` stream for each change in a collection (signalling note, section 3),
+as a Redis user that may add signals and do nothing else (`rapd3 redis --sender
+USER` prints it). The hub acts on each one:
+
+| State | The hub | Event |
+|---|---|---|
+| `anticipated` | Notes what is coming, not as a dataset; it expires after 30 minutes with no `started` | `dataset.anticipated` |
+| `withdrawn` | Drops it | `dataset.withdrawn` |
+| `started`, `progress` | Records the dataset as collecting; no jobs | `dataset.collecting`, `dataset.progress` |
+| `complete` | Records the dataset as complete; the rule `reduce-when-complete` queues the standard `mxi-reduce` on it, and `dimple-after-reduce` follows as before | `dataset.complete` |
+| `aborted` | Records it as aborted; no jobs yet | `dataset.aborted` |
+
+A signal behind the dataset's state, such as a repeat, is dropped, so a signal
+delivered twice changes nothing; `complete` after `aborted` corrects it. A
+dataset is known by the sender's source and record id, or else by its storage
+location and path. A signal the hub cannot act on (no kind, or a kind other than
+`run` or `snapshot`; no files) is recorded as a `signal.refused` event with the
+reason. The job's dataset is read from the sender's named storage location, so a
+worker must be started with it: `--storage beamline-data=/data`, say.
+After a restart the hub acts again on what it had read and not acknowledged.
+
 Projects are records only from M2. Until then a model is kept in this machine's
 own project, whose id is made once and kept in `project.id` in the data folder
 (`--project` names another). Project files are kept in `projects/<project
