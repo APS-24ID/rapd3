@@ -165,9 +165,10 @@ USER` prints it). The hub acts on each one:
 A signal behind the dataset's state, such as a repeat, is dropped, so a signal
 delivered twice changes nothing; `complete` after `aborted` corrects it. A
 dataset is known by the sender's source and record id, or else by its storage
-location and path. A signal the hub cannot act on (no kind, or a kind other than
-`run` or `snapshot`; no files) is recorded as a `signal.refused` event with the
-reason. The job's dataset is read from the sender's named storage location, so a
+location and path; a path held by another collection's dataset is not taken for
+this one's. A signal the hub cannot act on (no kind, or a kind other than `run` or
+`snapshot`; no files; a path another collection's dataset holds) is recorded as a
+`signal.refused` event with the reason. The job's dataset is read from the sender's named storage location, so a
 worker must be started with it: `--storage beamline-data=/data`, say.
 After a restart the hub acts again on what it had read and not acknowledged.
 

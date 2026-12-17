@@ -152,3 +152,41 @@ def test_the_dispatcher_acts_on_signals_and_again_on_those_read_before_a_restart
     Dispatcher(hub, bus, storages={"results": tmp_path}).tick()
     assert hub.datasets()[0].state == "complete"
     assert bus.pending("hub", "signals") == [] and bus.entries("signals") == []
+
+
+def test_another_collection_at_a_dataset_s_path_is_refused_not_taken_for_it(hub):
+    # A collection fails after it starts; a second, under a new record id, writes the
+    # same files. The hub keeps one dataset for a path, so it refuses the second
+    # rather than give the first record's dataset the second's data.
+    hub.receive_signal(signal("started", ref="r1"), sender=SENDER)
+    hub.receive_signal(signal("aborted", ref="r1"), sender=SENDER)
+    said = hub.receive_signal(signal("started", ref="r2"), sender=SENDER)
+    assert said.startswith("refused: beamline-data:group/20261214/thaumatin_1_master.h5")
+    assert "collector r1" in said
+    hub.receive_signal(signal("complete", ref="r2"), sender=SENDER)
+    [dataset] = hub.datasets()
+    assert (dataset.source_dataset_id, dataset.state) == ("r1", "aborted")
+    refused = [e for e in hub.events_after() if e["kind"] == "signal.refused"]
+    assert [e["state"] for e in refused] == ["started", "complete"]
+
+
+def test_a_collection_does_not_take_another_record_s_anticipation_by_its_path(hub):
+    hub.receive_signal(signal("anticipated", ref="r1"), sender=SENDER)
+    hub.receive_signal(signal("withdrawn", ref="r1"), sender=SENDER)
+    hub.receive_signal(signal("anticipated", ref="r2"), sender=SENDER)
+    # r3, never anticipated, is collected at r2's planned path: r2's anticipation is
+    # not r3's, and stays for r2.
+    hub.receive_signal(signal("started", ref="r3"), sender=SENDER)
+    [dataset] = hub.datasets()
+    assert dataset.source_dataset_id == "r3"
+    assert "anticipated_at" not in dataset.meta
+    assert [a.source_dataset_id for a in hub.anticipations()] == ["r2"]
+
+
+def test_a_dataset_known_only_by_its_path_is_still_found_by_it(hub):
+    # A dataset added by path, with no source, is the one a signal for that path means.
+    dataset, _ = hub.add_dataset(
+        storage="beamline-data", key="group/20261214/thaumatin_1_master.h5"
+    )
+    assert f"dataset {dataset.id}" in hub.receive_signal(signal("complete"), sender=SENDER)
+    assert len(hub.datasets()) == 1

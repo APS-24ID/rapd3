@@ -84,6 +84,17 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
+def _another(record, source, source_id) -> bool:
+    """Whether a dataset or anticipation found by path or sender reference belongs to
+    another collection: both are known by their source's id, and the ids differ."""
+    return bool(
+        source
+        and source_id
+        and record.source_dataset_id
+        and (record.source, record.source_dataset_id) != (source, source_id)
+    )
+
+
 class Hub:
     def __init__(
         self,
@@ -257,6 +268,23 @@ class Hub:
                 return self._anticipation(s, added, body, source, source_id)
             storage, key = body["storage"], body["files"][0]
             dataset = self._signalled(s, source, source_id, storage, key)
+            if dataset is not None and _another(dataset, source, source_id):
+                # One dataset holds a path; another collection's data is not its.
+                reason = (
+                    f"{storage}:{key} holds dataset {dataset.id} of {dataset.source} "
+                    f"{dataset.source_dataset_id}, another collection"
+                )
+                self._event(
+                    s,
+                    added,
+                    "signal.refused",
+                    reason=reason,
+                    sender=sender,
+                    msg_id=msg_id,
+                    sender_ref=body.get("sender_ref"),
+                    state=state,
+                )
+                return f"refused: {reason}"
             meta = {k: body[k] for k in signals.KEPT if k in body}
             if len(body["files"]) > 1:
                 meta["files"] = body["files"]
@@ -353,7 +381,7 @@ class Hub:
             tests.append(Anticipation.sender_ref == sender_ref)
         for test in tests:
             found = s.scalar(select(Anticipation).where(test))
-            if found is not None:
+            if found is not None and not _another(found, source, source_id):
                 return found
         return None
 
