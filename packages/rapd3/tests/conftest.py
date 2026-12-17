@@ -83,6 +83,14 @@ def fake_programs(tmp_path, monkeypatch):
         _write_program(bin_dir, "mxi", FAKE_MXI.replace("{fail}", fail))
         if dimple:
             _write_program(bin_dir, "dimple", FAKE_DIMPLE)
+        else:
+            # Hide a real dimple too (CCP4 installed on the machine running the tests).
+            kept = [
+                d
+                for d in os.environ["PATH"].split(os.pathsep)
+                if d and not (Path(d) / "dimple").exists()
+            ]
+            monkeypatch.setenv("PATH", os.pathsep.join([str(bin_dir), *kept]))
         return bin_dir
 
     return install
