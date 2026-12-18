@@ -224,9 +224,11 @@ def worker_user(prefix: str, worker: str) -> str:
 
 def worker_rules(prefix: str, worker: str) -> list[str]:
     """What a worker's Redis user may touch: its own offer, control and report
-    streams and its heartbeat key, with the few commands the worker uses."""
+    streams and its heartbeat key, with the few commands the worker uses; and, by a
+    selector, deleting that key alone, as it stops."""
     keys = [f"~{prefix}{name}:{worker}" for name in ("jobs", "control", "worker-events", "hb")]
-    return ["reset", "on", "resetchannels", *keys, "-@all", *WORKER_COMMANDS]
+    stop = f"(~{prefix}hb:{worker} +del)"
+    return ["reset", "on", "resetchannels", *keys, "-@all", *WORKER_COMMANDS, stop]
 
 
 def hub_rules(prefix: str) -> list[str]:

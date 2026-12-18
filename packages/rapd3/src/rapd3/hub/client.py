@@ -73,6 +73,9 @@ class HubClient:
     def remove_worker(self, name: str) -> dict:
         return self._call("DELETE", f"/pool/workers/{name}")
 
+    def workers(self) -> list[dict]:
+        return self._call("GET", "/pool/workers")
+
     def add_worker(self, name: str) -> dict:
         return self._call("POST", f"/pool/workers/{name}")
 

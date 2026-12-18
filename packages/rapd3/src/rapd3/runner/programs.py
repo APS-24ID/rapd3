@@ -18,6 +18,17 @@ from pathlib import Path
 REDACTED = "[secret]"
 DEFAULT_TIMEOUT_S = 3600.0
 
+# rapd3 and the programs it starts only read the beamline's HDF5 files. On network
+# storage, such as NFS, a file often cannot be locked, and HDF5 then refuses to open
+# it; so they open it unlocked, unless the environment says otherwise. HDF5 reads
+# this once, as it loads, so a program is given it as it starts.
+HDF5_UNLOCKED = {"HDF5_USE_FILE_LOCKING": "FALSE"}
+
+
+def program_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment a program rapd3 starts is given."""
+    return {**HDF5_UNLOCKED, **os.environ, **(extra or {})}
+
 
 class ProgramError(Exception):
     """A program could not be run, or did not finish."""
@@ -102,7 +113,7 @@ class Runner:
                     cwd=cwd,
                     stdout=out,
                     stderr=subprocess.STDOUT,
-                    env={**os.environ, **(self.env or {})},
+                    env=program_env(self.env),
                 )
                 try:
                     returncode = proc.wait(timeout=limit)

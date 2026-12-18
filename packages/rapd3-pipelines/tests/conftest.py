@@ -23,7 +23,13 @@ def fake_mxi(tmp_path, monkeypatch):
     )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    for name in ("FAKE_MXI_FAIL", "FAKE_MXI_CRASH", "FAKE_MXI_SPOTS", "FAKE_MXI_VERSION"):
+    for name in (
+        "FAKE_MXI_FAIL",
+        "FAKE_MXI_MESSAGE",
+        "FAKE_MXI_CRASH",
+        "FAKE_MXI_SPOTS",
+        "FAKE_MXI_VERSION",
+    ):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -31,14 +37,24 @@ def fake_mxi(tmp_path, monkeypatch):
 @pytest.fixture
 def master(tmp_path) -> Path:
     """A small NXmx master with one data file, and the detector's pixel size."""
-    folder = tmp_path / "data"
+    return make_master(tmp_path / "data", np.uint16)
+
+
+@pytest.fixture(name="make_master")
+def make_master_fixture():
+    """`make_master` itself, for a master of another data type."""
+    return make_master
+
+
+def make_master(folder: Path, dtype) -> Path:
+    """An NXmx master over one data file of 5 frames of `dtype`."""
     folder.mkdir()
     with h5py.File(folder / "x_000001.h5", "w") as f:
-        f["data"] = np.zeros((5, 4, 4), dtype=np.uint16)
+        f["data"] = np.zeros((5, 4, 4), dtype=dtype)
     path = folder / "x_master.h5"
     with h5py.File(path, "w") as f:
         f["entry/data/data_000001"] = h5py.ExternalLink("x_000001.h5", "/data")
-        layout = h5py.VirtualLayout(shape=(5, 4, 4), dtype=np.uint16)
+        layout = h5py.VirtualLayout(shape=(5, 4, 4), dtype=dtype)
         layout[:] = h5py.VirtualSource("x_000001.h5", "data", shape=(5, 4, 4))
         f["entry/data"].create_virtual_dataset("data", layout)
         det = f.create_group("entry/instrument/detector")

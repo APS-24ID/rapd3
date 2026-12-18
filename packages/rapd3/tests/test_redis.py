@@ -29,12 +29,16 @@ def test_a_worker_reaches_its_own_streams_and_key_and_no_others(redis_server, hu
     w1.set_key("hb:w1", "a:1", 15)
     assert hub_bus.get_key("hb:w1") == "a:1"
     w1.read("w1", "w1", ["control:w1"])
+    w1.delete_key("hb:w1")  # as it stops
+    assert hub_bus.get_key("hb:w1") is None
 
     refused = [
         lambda: w1.read("w2", "w2", ["jobs:w2"]),  # another worker's offers
         lambda: w1.read("w1", "w1", ["jobs:w2"]),
         lambda: w1.add("worker-events:w2", "job.finished", {}, sender="worker:w2"),  # forging
         lambda: w1.set_key("hb:w2", "idle", 15),
+        lambda: w1.delete_key("hb:w2"),
+        lambda: w1.delete_key("jobs:w1"),  # it deletes only its heartbeat
         lambda: w1.add("events", "event.job.queued", {}, sender="hub"),
         lambda: w1.entries("signals"),
         lambda: w1.trim("jobs:w1", offer.entry_id),  # trimming is the hub's

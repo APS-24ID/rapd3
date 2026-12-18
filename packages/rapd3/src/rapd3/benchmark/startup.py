@@ -26,6 +26,7 @@ from pathlib import Path
 
 from rapd3.benchmark.chain import failure_reason
 from rapd3.benchmark.dataset import Dataset
+from rapd3.runner.programs import program_env
 
 
 @dataclass
@@ -141,7 +142,12 @@ def _call(
     try:
         with log.open("w") as out:
             done = subprocess.run(
-                command, cwd=folder, stdout=out, stderr=subprocess.STDOUT, env=env, check=False
+                command,
+                cwd=folder,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env=program_env(env),
+                check=False,
             )
     except FileNotFoundError:
         return 0.0, f"{command[0]} not found on PATH"

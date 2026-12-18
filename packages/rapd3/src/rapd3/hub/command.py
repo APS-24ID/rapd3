@@ -719,6 +719,24 @@ def main_pool_remove(args: argparse.Namespace) -> int:
     return 0
 
 
+def storage_for(master: Path, workers: list[dict]) -> tuple[str, str]:
+    """The storage and key a master file is recorded under: of the storages the pool's
+    workers read, the one whose mount holds it most narrowly, the key its path below
+    that mount; else `local`, the key its whole path. Paths are compared resolved, so a
+    link on the way, as /data may be, still matches. A storage mounted at / holds
+    anything, and keeps the whole path as its key."""
+    master = master.expanduser().resolve()
+    best: tuple[int, str, str] | None = None
+    for worker in workers:
+        for name, mount in ((worker.get("ready") or {}).get("storage") or {}).items():
+            root = Path(mount).expanduser().resolve()
+            if root == Path(root.anchor) or not master.is_relative_to(root):
+                continue
+            if best is None or len(root.parts) > best[0]:
+                best = (len(root.parts), name, master.relative_to(root).as_posix())
+    return (best[1], best[2]) if best else ("local", str(master))
+
+
 def main_process(args: argparse.Namespace) -> int:
     place = Place(args.data)
     master = args.master.expanduser().resolve()
@@ -732,9 +750,8 @@ def main_process(args: argparse.Namespace) -> int:
         return 2
     try:
         settings = dict(_setting(t) for t in args.set)
-        dataset = client.add_dataset(
-            storage="local", key=str(master), first=args.first, last=args.last
-        )
+        storage, key = storage_for(master, client.workers())
+        dataset = client.add_dataset(storage=storage, key=key, first=args.first, last=args.last)
         job = client.queue_job(
             pipeline=args.pipeline,
             dataset_id=dataset["dataset_id"],

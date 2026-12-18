@@ -3,8 +3,8 @@
 Each .rflx holds mxi's own summary group, copied from a real run
 (mxi-1.3.5-summary.h5) and cut to the steps up to the one that wrote it.
 Environment: FAKE_MXI_FAIL=<step> stops that step with mxi's own message;
-FAKE_MXI_CRASH=<step> kills it with a signal; FAKE_MXI_SPOTS sets the spots
-found; FAKE_MXI_VERSION sets the version.
+FAKE_MXI_MESSAGE sets that message; FAKE_MXI_CRASH=<step> kills it with a signal;
+FAKE_MXI_SPOTS sets the spots found; FAKE_MXI_VERSION sets the version.
 """
 
 import os
@@ -80,7 +80,7 @@ def main(args: list[str]) -> int:
     if os.environ.get("FAKE_MXI_CRASH") == step:
         os.kill(os.getpid(), signal.SIGSEGV)
     if os.environ.get("FAKE_MXI_FAIL") == step:
-        print(f"mxi {step}: no lattice found in 12 spots")
+        print(f"mxi {step}: " + os.environ.get("FAKE_MXI_MESSAGE", "no lattice found in 12 spots"))
         print(f"mxi process: stopped at {step}")
         return 3
     if step in ORDER:

@@ -31,6 +31,7 @@ from pathlib import Path
 from rapd3.bus import Bus, Message
 from rapd3.hub.client import HubClient
 from rapd3.runner.pipeline import find_pipeline, installed
+from rapd3.runner.programs import program_env
 from rapd3.worker.probe import capabilities
 
 log = logging.getLogger(__name__)
@@ -265,7 +266,11 @@ class Worker:
             command.append("--gpu")
         with open(workdir.parent / f"{workdir.name}.out", "w") as out:
             child = subprocess.Popen(
-                command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+                command,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env=program_env(),
             )
         sent, cancelled = 0, None
         while child.poll() is None:

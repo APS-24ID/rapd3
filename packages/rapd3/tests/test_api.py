@@ -16,7 +16,7 @@ from rapd3.contract import ledger
 from rapd3.hub import FINAL, Hub, open_store
 from rapd3.hub.api import make_app
 from rapd3.hub.client import HubClient, HubError
-from rapd3.hub.command import follow
+from rapd3.hub.command import follow, storage_for
 from rapd3.hub.dispatch import Dispatcher
 from rapd3.planner import Planner
 from rapd3.planner.dimple import DimpleAfterReduce
@@ -187,6 +187,26 @@ def test_process_follows_a_job_live_to_its_result(place, nxmx):
     entries = ledger.read(Path(place.hub.sessions.kw["bind"].url.database))
     assert head == {"seq": 1, "entry_hash": entries[0].entry_hash}
     assert entries[0].record_hash == document["record_hash"]
+
+
+def test_process_records_a_master_under_the_storage_whose_mount_holds_it(tmp_path):
+    mount = tmp_path / "beamline"
+    (mount / "group" / "x").mkdir(parents=True)
+    master = mount / "group" / "x" / "x.nxs"
+    master.touch()
+    link = tmp_path / "data"
+    link.symlink_to(mount)  # the path a user types may go through a link
+    workers = [
+        {"name": "w1", "ready": {"storage": {"local": "/", "beamline-data": str(link)}}},
+        {"name": "w2", "ready": None},  # never said ready
+    ]
+    assert storage_for(link / "group" / "x" / "x.nxs", workers) == (
+        "beamline-data",
+        "group/x/x.nxs",
+    )
+    other = tmp_path / "elsewhere.h5"
+    assert storage_for(other, workers) == ("local", str(other.resolve()))
+    assert storage_for(other, []) == ("local", str(other.resolve()))
 
 
 def test_the_event_stream_resumes_from_the_last_event_seen(place, nxmx):

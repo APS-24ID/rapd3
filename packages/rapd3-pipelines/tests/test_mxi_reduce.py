@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from rapd3.contract.blocks import validate_blocks
@@ -206,6 +207,27 @@ def test_a_step_that_says_no_is_a_negative_result(fake_mxi, master, tmp_path):
     }
     assert summary["processing"]["images_used"]["count"] == 3600
     assert [f["role"] for f in done.document["files"]] == ["log"]
+
+
+def test_images_mxi_cannot_read_are_a_failure_not_an_answer(fake_mxi, master, tmp_path):
+    fake_mxi.setenv("FAKE_MXI_FAIL", "find")
+    fake_mxi.setenv(
+        "FAKE_MXI_MESSAGE",
+        "none of the 5 images could be read, so nothing is written. The first error: "
+        "the Metal signal calculation supports 16-bit data only",
+    )
+    done = run_job(MxiReduce, _job(master), tmp_path / "w")
+    assert done.outcome == "failed", done.document
+    assert done.document["step"] == "mxi find"
+    assert "could be read" in done.document["reason"]
+
+
+def test_32_bit_frames_are_found_and_integrated_without_the_gpu(fake_mxi, make_master, tmp_path):
+    work = tmp_path / "w"
+    done = run_job(MxiReduce, _job(make_master(tmp_path / "d", np.uint32)), work, gpu=True)
+    assert done.outcome == "succeeded", done.problems
+    calls = (work / "calls.txt").read_text().splitlines()
+    assert not any("--gpu" in c for c in calls)
 
 
 def test_no_spots_is_no_diffraction(fake_mxi, master, tmp_path):

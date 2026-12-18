@@ -106,6 +106,17 @@ An important job can wait a little for the best worker rather than go at once to
 a slower one: `rapd3 start --hold mxi-reduce=20 --hold-priority 5` holds jobs of
 priority 5 and above up to 20 s for a busy worker of the best rank.
 
+`rapd3 process` records the file under the storage a worker reads it from (its
+`--storage NAME=MOUNT`): of those whose mount holds the file, the narrowest, so a
+dataset a sender already signalled is found again, not recorded twice. A file under
+none of them is recorded under `local` by its whole path.
+
+The HDF5 files are opened unlocked: rapd3 only reads them, and network storage such
+as NFS often cannot lock a file. The programs rapd3 starts are given
+`HDF5_USE_FILE_LOCKING=FALSE` unless the environment already sets it. mxi's
+Apple-GPU steps take 16-bit frames only, so `mxi-reduce` finds spots in and
+integrates frames of more bits (an EIGER2 writes 32) on the CPU, even with `--gpu`.
+
 `rapd3 process` prints each step as the hub records it. With `--model`, it keeps the
 model as a project file and queues `dimple-refine` on the reduction's merged data,
 which waits for the reduction and starts as soon as it succeeds:
@@ -278,7 +289,8 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   `~/.config/rapd3/redis-<user>.password` (mode 600) or `$RAPD3_REDIS_PASSWORD`,
   never on a command line. Adding a worker makes it a Redis user of its own,
   `rapd3-<site>-worker-<name>`, which may use its own `jobs:`, `control:` and
-  `worker-events:` streams and `hb:` key and nothing else (ADR 0014); the worker
+  `worker-events:` streams and `hb:` key and nothing else, deleting only that key
+  as it stops (ADR 0014; an ACL selector, so Redis 7 or Valkey 7.2 at least); the worker
   is given its address, user and password by the hub when it starts, so
   `rapd3 worker start` needs only `--hub`. A limit: Redis cannot narrow the right
   to make users, so the hub's user could make any user; it is the hub's to keep.

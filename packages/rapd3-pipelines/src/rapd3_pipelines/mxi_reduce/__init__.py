@@ -7,10 +7,14 @@ site may set the rule to `none`, which keeps mxi's own default, or a job may
 request a limit.
 
 The crystal saying no ends the job `negative` with the summary filled as far as
-it got; mxi crashing, or a step that is not the crystal's fault failing, ends it
-`failed`.
+it got; mxi crashing, a step that is not the crystal's fault failing, or images
+mxi could not read, ends it `failed`.
+
+mxi's Apple-GPU spot finding and integration take 16-bit frames only, so frames
+of more bits (an EIGER2 writes 32) are found and integrated on the CPU.
 """
 
+import re
 from pathlib import Path
 from typing import ClassVar, Literal
 
@@ -31,6 +35,12 @@ NEGATIVE_AT = {
     "scale": "scaling_failed",
     "merge": "merge_failed",
 }
+
+# A step's message that says the images could not be read: not the crystal's answer.
+UNREADABLE = re.compile(r"could(?: not)? be read|cannot be read|could not (?:open|read)", re.I)
+
+# The most bits a frame may have for mxi's GPU steps.
+GPU_BITS = 16
 
 
 class Settings(BaseModel):
@@ -64,6 +74,8 @@ class MxiReduce:
     def run(self, ctx: Context) -> Output:
         st: Settings = ctx.settings
         gpu = ctx.gpu if st.gpu is None else st.gpu
+        if gpu and (frame_bits(ctx.dataset.master) or 0) > GPU_BITS:
+            gpu = False
         mxi = Mxi(ctx.runner, threads=ctx.threads)
         if problem := mxi.check_version():
             raise Failed("mxi", problem)
@@ -87,7 +99,11 @@ class MxiReduce:
             except MxiError as error:
                 last = done[-1] if done else None
                 files = [OutFile("log", write_log(ctx.workdir), "text")]
-                if error.crashed or error.step not in NEGATIVE_AT:
+                if (
+                    error.crashed
+                    or error.step not in NEGATIVE_AT
+                    or UNREADABLE.search(error.reason)
+                ):
                     raise Failed(f"mxi {error.step}", error.reason) from None
                 raise Negative(
                     NEGATIVE_AT[error.step], error.reason, _clean(summary_now(last)), files=files
@@ -177,10 +193,21 @@ def write_log(workdir: Path) -> Path:
     return log
 
 
+def frame_bits(master: Path) -> int | None:
+    """The bits of each pixel in the master's frames, from its data's type, or None."""
+    try:
+        with h5py.File(master, "r", locking=False) as f:
+            data = f["/entry/data"]
+            name = "data" if "data" in data else sorted(data)[0]
+            return data[name].dtype.itemsize * 8
+    except (OSError, KeyError, IndexError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def pixel_size_mm(master: Path) -> tuple[float, float] | None:
     """The detector's pixel size from the NXmx master, for the beam centre in mm."""
     try:
-        with h5py.File(master, "r") as f:
+        with h5py.File(master, "r", locking=False) as f:
             det = f["/entry/instrument/detector"]
             sizes = []
             for key in ("x_pixel_size", "y_pixel_size"):

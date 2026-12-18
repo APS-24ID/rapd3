@@ -14,6 +14,7 @@ from pathlib import Path
 
 from rapd3.benchmark.dataset import Dataset
 from rapd3.benchmark.hashing import HashResult, hash_files
+from rapd3.runner.programs import program_env
 
 # One row of the table `mxi process --timing` prints at the end, for example
 # "  mxi integrate   16.445 s  29.5%  peak   4552 MB".
@@ -211,7 +212,12 @@ def _run(run: Run, name: str, command: list[str], folder: Path) -> Step:
     try:
         with log.open("w") as out:
             done = subprocess.run(
-                command, cwd=folder, stdout=out, stderr=subprocess.STDOUT, check=False
+                command,
+                cwd=folder,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env=program_env(),
+                check=False,
             )
         step.returncode = done.returncode
         if done.returncode != 0:

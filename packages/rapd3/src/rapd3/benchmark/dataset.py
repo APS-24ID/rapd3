@@ -22,7 +22,7 @@ def read_dataset(master: Path) -> Dataset:
     master = master.resolve()
     linked: set[str] = set()
     images = None
-    with h5py.File(master, "r") as f:
+    with h5py.File(master, "r", locking=False) as f:
         _walk(f, linked)
         data = f.get("/entry/data/data")
         if isinstance(data, h5py.Dataset) and data.ndim == 3:

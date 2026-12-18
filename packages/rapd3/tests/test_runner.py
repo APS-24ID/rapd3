@@ -23,6 +23,17 @@ def test_runner_records_each_call(tmp_path):
     assert failed.returncode == 4 and not failed.ok
 
 
+def test_programs_read_hdf5_files_unlocked_unless_told_otherwise(tmp_path, monkeypatch):
+    # Network storage often cannot lock a file, and HDF5 then refuses to open it.
+    show = [PY, "-c", "import os; print(os.environ['HDF5_USE_FILE_LOCKING'])"]
+    monkeypatch.delenv("HDF5_USE_FILE_LOCKING", raising=False)
+    Runner(tmp_path).run(show, log_name="a.log")
+    assert (tmp_path / "a.log").read_text() == "FALSE\n"
+    monkeypatch.setenv("HDF5_USE_FILE_LOCKING", "TRUE")
+    Runner(tmp_path).run(show, log_name="b.log")
+    assert (tmp_path / "b.log").read_text() == "TRUE\n"
+
+
 def test_runner_names_a_missing_program_and_a_time_out(tmp_path):
     r = Runner(tmp_path, timeout_s=0.3)
     with pytest.raises(ProgramNotFound, match="no-such-program not found on PATH"):
