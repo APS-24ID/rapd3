@@ -276,7 +276,7 @@ class Worker:
         while child.poll() is None:
             sent = self._progress(workdir, ids, sent)
             for message in self.bus.read(self.name, self.name, [self.control], block_s=0.2):
-                if message.type == "job.cancel" and message.body.get("job_id") == ids["job_id"]:
+                if message.type == "job.cancel" and _names(message.body, ids):
                     cancelled = message.body.get("reason") or "cancelled"
                 self.bus.ack(self.name, self.control, message.entry_id)
             if cancelled or stop.is_set():
@@ -374,14 +374,7 @@ class Worker:
                     if message.type == "job.recorded" and message.body == ids:
                         return
                     body = message.body
-                    if (
-                        message.type == "job.cancel"
-                        and {
-                            "job_id": body.get("job_id"),
-                            "attempt": body.get("attempt"),
-                        }
-                        == ids
-                    ):
+                    if message.type == "job.cancel" and _names(body, ids):
                         log.warning(
                             "the hub will not record %s (%s); giving it up", ids, body.get("reason")
                         )
@@ -389,3 +382,10 @@ class Worker:
                 if stop.is_set() and time.monotonic() > deadline - self.resend_s + 5:
                     log.warning("stopping without the hub's word on %s", ids)
                     return
+
+
+def _names(body: dict, ids: dict) -> bool:
+    """Whether a message is about this attempt of the job. A cancel names the attempt:
+    one left over for an earlier attempt, as the hub sends for each repeated report
+    of an attempt judged lost, must not stop the next one."""
+    return body.get("job_id") == ids["job_id"] and body.get("attempt") == ids["attempt"]

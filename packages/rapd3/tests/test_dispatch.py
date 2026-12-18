@@ -162,6 +162,26 @@ def test_a_running_job_is_cancelled_and_its_programs_stopped(place, running, nxm
     assert _state(hub, job) == "cancelled" and time.monotonic() - started < 8
 
 
+def test_a_cancel_left_for_an_earlier_attempt_does_not_stop_the_running_one(place, running, nxmx):
+    # The hub answers each repeated report of a lost attempt with a cancel; one can
+    # still be waiting when the worker starts the next attempt of the same job.
+    hub, bus, results, dispatcher, _ = place
+    hub.add_worker("w1")
+    running(_worker(bus, results))
+    job = _queue(hub, nxmx, mode="slow")
+    _until(dispatcher, lambda: (results / job.dataset_id / f"{job.id}.1" / "slow.log").exists())
+    stale = {"job_id": job.id, "attempt": 0, "reason": "no longer yours"}
+    dispatcher._control("w1", "job.cancel", stale)
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        dispatcher.tick()
+        time.sleep(0.05)
+    assert _state(hub, job) == "running"
+    hub.cancel_job(job.id, "wrong sample", by="u1")  # its own attempt's cancel still works
+    _until(dispatcher, lambda: _state(hub, job) in FINAL)
+    assert _state(hub, job) == "cancelled"
+
+
 def test_a_job_past_its_time_limit_fails(place, running, nxmx, stub):
     hub, bus, results, dispatcher, clock = place
     hub.add_worker("w1")
