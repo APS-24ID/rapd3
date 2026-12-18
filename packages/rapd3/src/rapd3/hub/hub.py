@@ -921,8 +921,9 @@ class Hub:
 
     def issue_join(self, name: str, *, ttl_s: float = 86400.0) -> tuple[str, str]:
         """A one-time token by which the worker joins from its own machine, and when
-        it expires; adds the worker if it is new. Only the token's hash is kept."""
-        token = secrets.token_urlsafe(32)
+        it expires; adds the worker if it is new. Only the token's hash is kept. It is
+        hex, as it is typed after --join, where a leading "-" would be read as an option."""
+        token = secrets.token_hex(32)
         expires = (datetime.now(UTC) + timedelta(seconds=ttl_s)).isoformat(timespec="milliseconds")
         with self._write() as (s, _added):
             worker = s.get(Worker, name)

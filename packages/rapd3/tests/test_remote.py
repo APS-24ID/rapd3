@@ -172,6 +172,23 @@ def test_a_join_token_works_once_and_not_after_it_expires(tmp_path):
         hub.redeem_join(gone)
 
 
+def test_a_join_token_is_never_taken_for_an_option(tmp_path):
+    # Typed after --join on the worker's machine: a token starting with "-" would be
+    # read as an option, so it is hex.
+    from rapd3.cli import build_parser
+
+    hub = Hub(open_store(tmp_path / "s.db"))
+    for _ in range(50):
+        token, _ = hub.issue_join("far")
+        assert len(token) == 64 and int(token, 16) >= 0
+        assert (
+            build_parser()
+            .parse_args(["worker", "start", "far", "--hub", "https://h:8731", "--join", token])
+            .join
+            == token
+        )
+
+
 def test_the_workers_address_serves_nothing_but_joining_and_a_jobs_files(tmp_path):
     from rapd3.hub.command import _serve_http
 
