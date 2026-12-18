@@ -221,7 +221,9 @@ def test_a_job_past_its_time_limit_fails(place, running, nxmx, stub):
         settings={"mode": "slow"},
         time_limit_s=60,
     )
-    _until(dispatcher, lambda: _state(hub, job) == "running")
+    # Running on the worker, not only offered: a jump past the heartbeat expiry before
+    # the worker takes the offer rightly judges the offer lost.
+    _until(dispatcher, lambda: (results / job.dataset_id / f"{job.id}.1" / "slow.log").exists())
     clock.now += 61
     _until(dispatcher, lambda: _state(hub, job) in FINAL)
     done = hub.job(job.id)
