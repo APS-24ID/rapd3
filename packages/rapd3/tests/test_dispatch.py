@@ -182,6 +182,33 @@ def test_a_cancel_left_for_an_earlier_attempt_does_not_stop_the_running_one(plac
     assert _state(hub, job) == "cancelled"
 
 
+def test_a_heartbeat_read_before_a_job_was_taken_does_not_overwrite_the_jobs(tmp_path):
+    # The heartbeat thread reads what the worker holds, then writes it: a beat that
+    # read "idle" just before the worker took a job must not land after the job's.
+    class SlowBus:
+        def __init__(self):
+            self.values, self.inside, self.go = [], threading.Event(), threading.Event()
+
+        def set_key(self, key, value, ttl_s=None):
+            if not self.values and value == "idle":
+                self.inside.set()
+                self.go.wait(5)
+            self.values.append(value)
+
+    bus = SlowBus()
+    worker = Worker("w1", bus, results_root=tmp_path, available=lambda: [])
+    beat = threading.Thread(target=worker._beat_once)
+    beat.start()
+    assert bus.inside.wait(5)  # the beat has read "idle" and is writing it
+    take = threading.Thread(target=worker._hold, args=("j:1",))
+    take.start()
+    time.sleep(0.1)
+    bus.go.set()
+    beat.join(5)
+    take.join(5)
+    assert bus.values[-1] == "j:1"
+
+
 def test_a_job_past_its_time_limit_fails(place, running, nxmx, stub):
     hub, bus, results, dispatcher, clock = place
     hub.add_worker("w1")

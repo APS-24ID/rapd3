@@ -78,6 +78,7 @@ class Worker:
         self.upload_to = upload_to  # files go to the hub, not the results location
         self.fetch_from = fetch_from or upload_to  # inputs it cannot read come from the hub
         self.holding: str | None = None
+        self.beat_lock = threading.RLock()
         self.jobs, self.control = f"jobs:{name}", f"control:{name}"
 
     # What it says about itself
@@ -169,7 +170,16 @@ class Worker:
         return gone
 
     def _beat_once(self) -> None:
-        self.bus.set_key(f"hb:{self.name}", self.holding or "idle", self.expiry_s)
+        # Read and written under one lock: a beat that read "idle" just before a job
+        # was taken must not land after the job's own, or the hub judges it lost.
+        with self.beat_lock:
+            self.bus.set_key(f"hb:{self.name}", self.holding or "idle", self.expiry_s)
+
+    def _hold(self, holding: str | None) -> None:
+        """Take or let go of a job, and say so in the heartbeat at once."""
+        with self.beat_lock:
+            self.holding = holding
+            self._beat_once()
 
     def _beat(self, stop: threading.Event) -> None:
         while not stop.wait(self.heartbeat_s):
@@ -191,8 +201,7 @@ class Worker:
             self._send("job.refused", ids | {"reason": "cannot run it here"})
             self.bus.ack(self.name, self.jobs, message.entry_id)
             return
-        self.holding = f"{job_id}:{attempt}"
-        self._beat_once()
+        self._hold(f"{job_id}:{attempt}")
         self._send("job.claimed", ids)
         dataset_id = offer.get("dataset_id") or (dataset or {}).get("dataset_id")
         folder = self.results_root / (dataset_id or "none")
@@ -200,8 +209,7 @@ class Worker:
         finished = self._run(offer, workdir, ids, stop)
         self._report(finished, ids, stop)
         self.bus.ack(self.name, self.jobs, message.entry_id)
-        self.holding = None
-        self._beat_once()
+        self._hold(None)
 
     def _inputs(self, artefacts: list[dict], folder: Path) -> list[dict]:
         """Each input file where this worker can read it: from a storage location it
