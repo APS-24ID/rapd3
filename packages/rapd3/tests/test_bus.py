@@ -37,9 +37,11 @@ def test_streams_are_read_together_and_trimmed(new_bus):
 def test_old_entries_are_trimmed_by_age(new_bus):
     bus = new_bus()
     bus.add("events", "t", {"n": 1}, sender="s")
-    time.sleep(0.3)
+    time.sleep(0.2)
+    between = time.time()  # the cut, however long the trim itself is delayed
+    time.sleep(0.2)
     bus.add("events", "t", {"n": 2}, sender="s")
-    assert bus.trim_older("events", 0.2) == 1
+    assert bus.trim_older("events", time.time() - between) == 1
     assert [m.body["n"] for m in bus.entries("events")] == [2]
 
 
