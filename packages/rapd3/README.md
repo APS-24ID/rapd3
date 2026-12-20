@@ -354,7 +354,10 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   never on a command line. Adding a worker makes it a Redis user of its own,
   `rapd3-<site>-worker-<name>`, which may use its own `jobs:`, `control:` and
   `worker-events:` streams and `hb:` key and nothing else, deleting only that key
-  as it stops (ADR 0014; an ACL selector, so Redis 7 or Valkey 7.2 at least); the worker
+  as it stops (ADR 0014; an ACL selector, so Redis 7 or Valkey 7.2 at least). On
+  Redis 7.2 or newer, and Valkey, the worker may also name its client with
+  `CLIENT SETINFO`; Redis 7.0 and 7.1 do not know that command, so there the hub
+  leaves it out, and `rapd3 redis` prints a sender's user in both forms. The worker
   is given its address, user and password by the hub when it starts, so
   `rapd3 worker start` needs only `--hub`. A limit: Redis cannot narrow the right
   to make users, so the hub's user could make any user; it is the hub's to keep.
