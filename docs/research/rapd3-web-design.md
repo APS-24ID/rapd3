@@ -255,6 +255,8 @@ To keep it small:
 
 Figures are examples. Names of groups, samples and people are made up.
 
+Clickable mockups of these pages, which also show the phone layout, are in `figures/web-mockups/` (open `index.html`). `figures/make_web_mockups.py` writes them. Their results use the public insulin test dataset's headline figures (I 2 3, 1.26 Å, R/R-free 0.194/0.202); the shell statistics and everything else are made up to fit.
+
 ### 10.1 Beamline status (staff)
 
 ```
