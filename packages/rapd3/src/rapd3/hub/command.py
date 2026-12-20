@@ -27,13 +27,17 @@ from pathlib import Path
 import httpx
 
 from rapd3.bus import Bus, open_bus
+from rapd3.bus.address import parse as parse_address
 from rapd3.bus.redis_bus import (
     RedisBus,
+    WorkerUserNotPrepared,
     missing_users,
-    remove_worker_user,
+    new_worker_password,
+    prepare_worker,
+    remove_acl,
     secret_hash,
-    set_worker_user,
     setup_text,
+    worker_user,
 )
 from rapd3.hub.api import make_app, make_worker_app
 from rapd3.hub.client import HubClient, HubError
@@ -152,9 +156,10 @@ def add_parsers(commands, worker_commands) -> None:
         "--redis",
         metavar="URL",
         help="carry messages through Redis, for workers on other machines: "
-        "redis://USER@HOST:PORT/DB (rediss:// for TLS), the password in "
-        "~/.config/rapd3/redis-USER.password (mode 600) or $RAPD3_REDIS_PASSWORD. "
-        "Default: a file in --data, for this machine alone",
+        "redis://USER@HOST:PORT/DB, or through Sentinel "
+        "redis+sentinel://USER@S1:26379,S2:26379,S3:26379/MASTER/DB (rediss:// and "
+        "rediss+sentinel:// for TLS), the password in ~/.config/rapd3/redis-USER.password "
+        "(mode 600) or $RAPD3_REDIS_PASSWORD. Default: a file in --data, for this machine alone",
     )
     start.add_argument(
         "--redis-for-workers",
@@ -467,6 +472,7 @@ def main_start(args: argparse.Namespace) -> int:
         "storages": storages,
         "files_root": place.files,
         "worker_bus": _worker_bus(bus, args, hub),
+        "prepare_worker": _prepare_worker(bus, hub),
         "forget_worker": _forget_worker(bus),
     }
     holds = dict(args.hold)
@@ -510,18 +516,22 @@ def main_start(args: argparse.Namespace) -> int:
     threads = [threading.Thread(target=dispatcher.serve, args=(stop,), daemon=True)]
     if not args.no_worker:
         hub.add_worker("local")
-        own = _worker_bus(bus, args, hub)("local")
-        worker_bus = place.bus(args, **_credentials(own)) if own["kind"] == "redis" else bus
-        worker = _make_worker("local", place, worker_bus, args)
+        # The hub's own worker, in its process, shares the hub's connection and user.
+        worker = _make_worker("local", place, bus, args)
         threads.append(threading.Thread(target=worker.serve, args=(stop,), daemon=True))
     for t in threads:
         t.start()
     print(f"rapd3 is running on {place.data}, at {url}; stop with Ctrl-C", flush=True)
     redis_run = bus.run_id() if isinstance(bus, RedisBus) else None
+    users = UserCheck(bus, hub) if isinstance(bus, RedisBus) else None
     while not stop.wait(5):
         bus.set_key(LOCK, me, 15)
         if isinstance(bus, RedisBus):
-            redis_run = _watch_redis(bus, hub, dispatcher, redis_run)
+            run = _watch_redis(bus, hub, dispatcher, redis_run)
+            if run != redis_run:
+                users.due = 0.0  # another master: check its users now
+            redis_run = run
+            users.check()
     for t in threads:
         t.join(30)
     server.should_exit = True
@@ -544,63 +554,148 @@ def _client(args, place: Place, name: str) -> HubClient | None:
 
 
 def _worker_bus(bus, args, hub):
-    """What a worker is told of the message layer when it is added: on Redis, a user
-    of its own, limited to its own streams and key (ADR 0014), and where to find it."""
+    """What a worker is told of the message layer as it joins: on Redis, its own user,
+    limited to its own streams and key (ADR 0014), the password made for it when it was
+    added (`_prepare_worker`), and where to find Redis."""
 
     def tell(name: str) -> dict:
         if not isinstance(bus, RedisBus):
             return {"kind": "local"}
-        user, password = set_worker_user(bus, name)
-        hub.set_bus_secret(name, secret_hash(password))
-        url = args.redis_for_workers or _without_user(args.redis)
-        return {"kind": "redis", "url": url, "site": args.site, "user": user, "password": password}
+        password = _take_pending(bus, name)
+        if password is None:
+            raise WorkerUserNotPrepared(
+                f"no Redis password is waiting for worker {name}: run `rapd3 pool add-worker "
+                f"{name}`, have its user made on every Redis server, and join with the new token"
+            )
+        url = args.redis_for_workers or parse_address(args.redis).without_user().url()
+        told = {
+            "kind": "redis",
+            "url": url,
+            "site": args.site,
+            "user": worker_user(bus.prefix, name),
+            "password": password,
+        }
+        if bus._sentinel_password:
+            told["sentinel_password"] = bus._sentinel_password
+        return told
 
     return tell
 
 
+def _pending(bus, name: str) -> Path:
+    """Where a worker's new Redis password waits, on the hub's machine, until it joins."""
+    from rapd3 import bus as bus_module
+
+    return bus_module.CREDENTIALS / f"redis-{worker_user(bus.prefix, name)}.pending"
+
+
+def _take_pending(bus, name: str) -> str | None:
+    path = _pending(bus, name)
+    if not path.exists():
+        return None
+    password = _read_secret_text(path)
+    path.unlink()
+    return password
+
+
+def _prepare_worker(bus, hub):
+    """As a worker is added on Redis: a new password for its user, kept on the hub's
+    machine until the worker joins, with only its hash in the store; its consumer
+    groups; and the commands that make its user, for an administrator to run on every
+    server (decision 39, amended: the hub makes no users)."""
+
+    def prepare(name: str) -> dict:
+        if not isinstance(bus, RedisBus):
+            return {}
+        password = new_worker_password()
+        digest = secret_hash(password)
+        commands = prepare_worker(bus, name, digest)
+        _keep_text(_pending(bus, name), password)
+        hub.set_bus_secret(name, digest)
+        return {
+            "redis": {"user": worker_user(bus.prefix, name), "commands": commands} | _where(bus)
+        }
+
+    return prepare
+
+
+def _where(bus) -> dict:
+    """The servers an administrator makes users on, as far as the hub can tell."""
+    try:
+        return {"servers": [f"{h}:{p}" for h, p in bus.servers()]}
+    except Exception as error:
+        return {"servers": [], "servers_unknown": str(error)}
+
+
 def _watch_redis(bus, hub, dispatcher, last: str | None) -> str | None:
-    """Every 5 s: if Redis has restarted, give workers time to beat again before any
-    job is judged lost; and make again any worker's user it has forgotten."""
+    """Every 5 s: if Redis has restarted, or failed over to another server, give
+    workers time to beat again before any job is judged lost."""
     try:
         run = bus.run_id()
     except Exception:
         logging.getLogger(__name__).exception("could not ask Redis how it is")
         return last
     if last is not None and run != last:
-        logging.getLogger(__name__).warning("Redis restarted; workers have one expiry to beat")
+        logging.getLogger(__name__).warning(
+            "Redis restarted or failed over; workers have one expiry to beat"
+        )
         dispatcher.forgive()
-    _keep_users(bus, hub)
     return run
 
 
+class UserCheck:
+    """Whether every Redis server knows every worker's user: warned of when it changes,
+    and hourly while it lasts. The hub no longer makes users (decision 39, amended); a
+    user missing on a replica would lock its worker out after a failover."""
+
+    def __init__(self, bus, hub, *, every_s: float = 60.0, repeat_s: float = 3600.0, clock=None):
+        self.bus, self.hub, self.every_s, self.repeat_s = bus, hub, every_s, repeat_s
+        self.clock = clock or time.monotonic
+        self.due, self.last, self.said = 0.0, None, 0.0
+
+    def check(self) -> dict | None:
+        now = self.clock()
+        if now < self.due:
+            return None
+        self.due = now + self.every_s
+        workers = [w.name for w in self.hub.workers() if w.bus_secret_hash]
+        found = missing_users(self.bus, workers) if workers else {}
+        problems = {where: lack for where, lack in found.items() if lack}
+        if problems and (problems != self.last or now - self.said >= self.repeat_s):
+            self.said = now
+            for where, lack in sorted(problems.items()):
+                if isinstance(lack, str):
+                    logging.getLogger(__name__).warning("Redis server %s: %s", where, lack)
+                else:
+                    logging.getLogger(__name__).warning(
+                        "Redis server %s does not know the users of these workers: %s; run "
+                        "the commands `rapd3 pool add-worker` printed for them on it",
+                        where,
+                        ", ".join(lack),
+                    )
+        elif not problems and self.last:
+            logging.getLogger(__name__).info("every Redis server knows every worker's user")
+        self.last = problems
+        return problems
+
+
 def _forget_worker(bus):
-    def forget(name: str) -> None:
-        if isinstance(bus, RedisBus):
-            remove_worker_user(bus, name)
+    """As a worker is removed: the commands that delete its user, for an administrator
+    to run on every server, and any password still waiting for it."""
+
+    def forget(name: str) -> dict:
+        if not isinstance(bus, RedisBus):
+            return {}
+        _pending(bus, name).unlink(missing_ok=True)
+        return {
+            "redis": {
+                "user": worker_user(bus.prefix, name),
+                "commands": remove_acl(bus.prefix, name),
+            }
+            | _where(bus)
+        }
 
     return forget
-
-
-def _keep_users(bus, hub) -> None:
-    """Make again any worker's Redis user that Redis has forgotten."""
-    known = {w.name: w.bus_secret_hash for w in hub.workers() if w.bus_secret_hash}
-    try:
-        made = missing_users(bus, known)
-    except Exception:
-        logging.getLogger(__name__).exception("could not check the workers' Redis users")
-        return
-    for name in made:
-        logging.getLogger(__name__).warning(
-            "Redis had forgotten worker %s's user; made again", name
-        )
-
-
-def _without_user(url: str) -> str:
-    from urllib.parse import urlsplit, urlunsplit
-
-    parts = urlsplit(url)
-    host = parts.hostname + (f":{parts.port}" if parts.port else "")
-    return urlunsplit(parts._replace(netloc=host))
 
 
 def _credentials(told: dict) -> dict:
@@ -654,6 +749,7 @@ def connect_worker(args: argparse.Namespace) -> Worker:
             redis=told["url"],
             site=told["site"],
             ca=ca,
+            sentinel_password=told.get("sentinel_password"),
             **_credentials(told),
         )
     else:
@@ -678,11 +774,23 @@ def _keep_secret(path: Path, value: dict) -> None:
 
 
 def _read_secret(path: Path) -> dict:
+    return json.loads(_read_secret_text(path))
+
+
+def _read_secret_text(path: Path) -> str:
     import stat
 
     if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise PermissionError(f"{path} must be readable by its owner alone (chmod 600)")
-    return json.loads(path.read_text())
+    return path.read_text()
+
+
+def _keep_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    path.chmod(0o600)
 
 
 def main_pool_add(args: argparse.Namespace) -> int:
@@ -697,6 +805,8 @@ def main_pool_add(args: argparse.Namespace) -> int:
         return 2
     print(f"worker {args.name}: a one-time token, good until {given['expires'][:19]} UTC:")
     print(f"  {given['token']}")
+    if "redis" in given:
+        _print_acl(given["redis"], "First make its Redis user")
     print("On the worker's machine, with the hub's certificate authority:")
     print(
         f"  rapd3 worker start {args.name} --hub https://HUB:PORT --ca CA.pem "
@@ -705,17 +815,31 @@ def main_pool_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_acl(redis: dict, what: str) -> None:
+    """The commands an administrator runs on every Redis server, since users are not
+    replicated (decision 39, amended)."""
+    servers = redis.get("servers") or []
+    on = f"each of {', '.join(servers)}" if len(servers) > 1 else "every server"
+    print(f"{what} on {on} (the master and every replica), in redis-cli as an administrator:")
+    for line in redis["commands"]:
+        print(f"  {line}")
+    if redis.get("servers_unknown"):
+        print(f"  (the hub could not list the servers: {redis['servers_unknown']})")
+
+
 def main_pool_remove(args: argparse.Namespace) -> int:
     place = Place(args.data)
     client = _client(args, place, "pool remove-worker")
     if client is None:
         return 2
     try:
-        client.remove_worker(args.name)
+        removed = client.remove_worker(args.name)
     except (HubError, httpx.HTTPError) as error:
         print(f"rapd3 pool remove-worker: {error}", file=sys.stderr)
         return 2
-    print(f"worker {args.name} removed: its tokens and Redis user no longer work")
+    print(f"worker {args.name} removed: its tokens no longer work")
+    if "redis" in removed:
+        _print_acl(removed["redis"], "Delete its Redis user")
     return 0
 
 

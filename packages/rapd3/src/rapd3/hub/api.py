@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from rapd3 import __version__
+from rapd3.bus.redis_bus import WorkerUserNotPrepared
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import file_sha256
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
@@ -148,11 +149,14 @@ def make_app(
     storages: dict[str, Path] | None = None,
     files_root: Path | None = None,
     worker_bus=None,
+    prepare_worker=None,
     forget_worker=None,
 ) -> FastAPI:
     """The app. `worker_bus(name)` says what a worker is told of the message layer
-    when it is added: on Redis, its own user and password; `forget_worker(name)`
-    undoes that when it is removed."""
+    when it joins: on Redis, its own user and password; `prepare_worker(name)` gives,
+    as a join token is made, what an administrator must do first (on Redis, the
+    commands that make its user); `forget_worker(name)`, as it is removed, what
+    undoes that."""
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
     app = FastAPI(
@@ -370,7 +374,10 @@ def make_app(
         return _credentials(hub.add_worker(name))
 
     def _credentials(worker: Worker) -> dict:
-        told = worker_bus(worker.name) if worker_bus else {"kind": "local"}
+        try:
+            told = worker_bus(worker.name) if worker_bus else {"kind": "local"}
+        except WorkerUserNotPrepared as error:
+            raise HTTPException(409, str(error)) from None
         return worker_dict(worker) | {"token": hub.issue_token(worker.name), "bus": told}
 
     @app.post("/pool/workers/{name}/join", status_code=201)
@@ -380,15 +387,15 @@ def make_app(
         if not NAME.match(name):
             raise HTTPException(422, f"not a worker name rapd3 accepts: {name!r}")
         token, expires = hub.issue_join(name)
-        return {"name": name, "token": token, "expires": expires}
+        first = prepare_worker(name) if prepare_worker else {}
+        return {"name": name, "token": token, "expires": expires} | first
 
     @app.delete("/pool/workers/{name}")
     def remove_worker(name: str) -> dict:
         """The worker is removed: its tokens stop working, and its Redis user is deleted."""
         worker = found(hub.remove_worker, name)
-        if forget_worker:
-            forget_worker(name)
-        return worker_dict(worker)
+        undo = (forget_worker(name) or {}) if forget_worker else {}
+        return worker_dict(worker) | undo
 
     @app.post("/join")
     def join(given: Join) -> dict:

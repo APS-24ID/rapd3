@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from typing import ClassVar
@@ -261,16 +262,15 @@ class RedisServer:
     write, as rapd3 asks of a Redis it uses. `restart()` kills it and starts it again
     on the same files."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, *, replica_of: int | None = None):
         import shutil
-        import socket
 
         self.exe = shutil.which("redis-server")
         self.folder = folder
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
+        self.port = _free_port()
         self.url = f"redis://127.0.0.1:{self.port}/0"
+        self.replica_of = replica_of
+        (folder / "users.acl").touch()  # where ACL SAVE writes
         self.process = None
         self.start()
 
@@ -297,6 +297,9 @@ class RedisServer:
                 "",
                 "--logfile",
                 str(self.folder / "redis.log"),
+                "--aclfile",
+                str(self.folder / "users.acl"),
+                *(["--replicaof", "127.0.0.1", str(self.replica_of)] if self.replica_of else []),
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -324,6 +327,189 @@ class RedisServer:
         self.start()
 
 
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+MASTER = "rapd3test"
+
+
+class SentinelCluster:
+    """Three `redis-server`s, a master and two replicas, behind three Sentinels, as
+    NE-CAT's shared Redis is (decision 39, amended). Each server keeps an append-only
+    file and an ACL file. `failover()` moves the master; with `kill`, by killing it."""
+
+    def __init__(self, folder: Path):
+        import shutil
+
+        if shutil.which("redis-sentinel") is None:
+            pytest.skip("redis-sentinel is not installed")
+        folder.mkdir(parents=True, exist_ok=True)
+        first = RedisServer(_mkdir(folder / "r0"))
+        self.servers = [first] + [
+            RedisServer(_mkdir(folder / f"r{i}"), replica_of=first.port) for i in (1, 2)
+        ]
+        self.sentinels = []
+        for i in range(3):
+            port = _free_port()
+            conf = _mkdir(folder / f"s{i}") / "sentinel.conf"
+            conf.write_text(
+                f"port {port}\nbind 127.0.0.1\ndir {conf.parent}\n"
+                f"logfile {conf.parent / 'sentinel.log'}\n"
+                f"sentinel monitor {MASTER} 127.0.0.1 {first.port} 2\n"
+                f"sentinel down-after-milliseconds {MASTER} 500\n"
+                f"sentinel failover-timeout {MASTER} 4000\n"
+                f"sentinel parallel-syncs {MASTER} 2\n"
+            )
+            process = subprocess.Popen(
+                [shutil.which("redis-sentinel"), str(conf)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.sentinels.append((port, process))
+        hosts = ",".join(f"127.0.0.1:{port}" for port, _ in self.sentinels)
+        self.url = f"redis+sentinel://{hosts}/{MASTER}/0"
+        self.settle()
+
+    def _sentinel(self, port: int):
+        import redis
+
+        return redis.Redis(port=port, decode_responses=True, socket_timeout=2)
+
+    def master_port(self) -> int:
+        """The master's port, as every Sentinel gives it to clients (SENTINEL MASTERS,
+        which redis-py reads, and which moves only once a failover has ended)."""
+        names = set()
+        for port, _ in self.sentinels:
+            state = self._sentinel(port).sentinel_master(MASTER)
+            if state["flags"] != "master":
+                raise RuntimeError(f"master is {state['flags']}")
+            names.add(int(state["port"]))
+        if len(names) != 1:
+            raise RuntimeError(f"the Sentinels disagree: {names}")
+        return names.pop()
+
+    def server_at(self, port: int) -> "RedisServer":
+        return next(s for s in self.servers if s.port == port)
+
+    def settle(self, *, timeout: float = 30) -> None:
+        """Wait until the Sentinels agree on a master that knows two linked replicas, and
+        each Sentinel sees both replicas and the other two Sentinels."""
+        import time
+
+        import redis
+
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                port = self.master_port()
+                info = redis.Redis(port=port, decode_responses=True).info("replication")
+                linked = [
+                    v for k, v in info.items() if k.startswith("slave") and v["state"] == "online"
+                ]
+                states = [self._sentinel(p).sentinel_master(MASTER) for p, _ in self.sentinels]
+                if (
+                    info["role"] == "master"
+                    and len(linked) == 2
+                    and all(
+                        int(st["num-slaves"]) == 2
+                        and int(st["num-other-sentinels"]) == 2
+                        and st["flags"] == "master"
+                        for st in states
+                    )
+                    and len(self.replicas_up()) == 2
+                ):
+                    return
+            except (redis.RedisError, RuntimeError, KeyError):
+                pass
+            if time.monotonic() > deadline:
+                raise RuntimeError("the Sentinels did not settle")
+            time.sleep(0.1)
+
+    def replicas_up(self) -> list[int]:
+        out = []
+        for port, _ in self.sentinels[:1]:
+            for replica in self._sentinel(port).sentinel_slaves(MASTER):
+                if not replica["is_sdown"] and not replica["is_odown"]:
+                    out.append(int(replica["port"]))
+        return out
+
+    def failover(self, *, kill: bool = True, down_s: float = 0.0) -> int:
+        """Move the master to a replica; the new master's port. With `kill`, the master
+        is killed (only what reached a replica survives) and started again after
+        `down_s`, to come back as a replica; else Sentinel hands over in good order."""
+        import time
+
+        old = self.master_port()
+        if kill:
+            self.server_at(old).stop(kill=True)
+        else:
+            self._sentinel(self.sentinels[0][0]).execute_command("SENTINEL", "FAILOVER", MASTER)
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                new = self.master_port()
+                if new != old:
+                    break
+            except Exception:
+                pass
+            if time.monotonic() > deadline:
+                raise RuntimeError("no failover")
+            time.sleep(0.05)
+        if kill:
+            time.sleep(down_s)
+            self.server_at(old).start()
+        return new
+
+    def run_everywhere(self, lines: list[str]) -> None:
+        """Run commands as an administrator does, in redis-cli on every server."""
+        import shlex
+
+        import redis
+
+        for server in self.servers:
+            client = redis.Redis(port=server.port, decode_responses=True)
+            for line in lines:
+                client.execute_command(*shlex.split(line))
+
+    def stop(self) -> None:
+        for _, process in self.sentinels:
+            process.kill()
+            process.wait()
+        for server in self.servers:
+            server.stop()
+
+
+def _mkdir(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+@pytest.fixture(scope="session")
+def sentinel_cluster(tmp_path_factory):
+    """A master, two replicas and three Sentinels, shared by the tests that leave the
+    master where it is."""
+    if __import__("shutil").which("redis-server") is None:
+        pytest.skip("redis-server is not installed")
+    cluster = SentinelCluster(tmp_path_factory.mktemp("sentinel"))
+    yield cluster
+    cluster.stop()
+
+
+@pytest.fixture
+def own_cluster(tmp_path):
+    """A master, two replicas and three Sentinels for one test alone, which may fail over."""
+    if __import__("shutil").which("redis-server") is None:
+        pytest.skip("redis-server is not installed")
+    cluster = SentinelCluster(tmp_path / "cluster")
+    yield cluster
+    cluster.stop()
+
+
 def _redis_server(folder: Path):
     import shutil
 
@@ -347,9 +533,10 @@ def own_redis(tmp_path):
     server.stop()
 
 
-@pytest.fixture(params=["local", "redis"])
+@pytest.fixture(params=["local", "redis", "sentinel"])
 def new_bus(request, tmp_path):
-    """Makes buses of one installation, on each back end in turn."""
+    """Makes buses of one installation, on each back end in turn: the local one, one
+    Redis server, and a master with replicas behind Sentinel."""
     import uuid
 
     if request.param == "local":
@@ -359,7 +546,8 @@ def new_bus(request, tmp_path):
             return LocalBus(tmp_path / "bus.db", prefix=prefix)
 
         return make
-    server = request.getfixturevalue("redis_server")
+    fixture = "redis_server" if request.param == "redis" else "sentinel_cluster"
+    server = request.getfixturevalue(fixture)
     from rapd3.bus.redis_bus import RedisBus
 
     own = f"rapd3:t{uuid.uuid4().hex[:8]}"

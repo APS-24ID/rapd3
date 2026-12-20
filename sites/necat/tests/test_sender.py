@@ -641,6 +641,32 @@ def test_the_rapd3_target_is_read_from_the_site_file(tmp_path):
         config.rapd3.password()
 
 
+def test_the_rapd3_target_may_be_sentinels_and_the_masters_name(tmp_path):
+    from rapd3.bus import prefix_for
+    from rapd3.bus.redis_bus import RedisBus
+
+    data = example(tmp_path)
+    secret = tmp_path / "sentinel-pw"
+    secret.write_text("watch\n")
+    secret.chmod(0o600)
+    data["rapd3"] = {
+        "url": "redis+sentinel://s1:26379,s2:26379,s3:26379/shared/0",
+        "site": "demo",
+        "username": "rapd3-sender-a",
+        "sentinel_password_file": str(secret),
+    }
+    t = parse(data).rapd3
+    assert t.sentinel_password() == "watch"
+    bus = RedisBus(  # as `sender follow` makes it; it connects only when used
+        t.url, prefix=prefix_for(t.site), username=t.username, sentinel_password="watch"
+    )
+    assert bus.address.hosts == (("s1", 26379), ("s2", 26379), ("s3", 26379))
+    assert bus.address.master == "shared" and bus.sentinel is not None
+    data["rapd3"]["url"] = "redis://s1,s2/0"
+    with pytest.raises(ConfigError, match=r"\[rapd3\] url: .*redis\+sentinel"):
+        parse(data)
+
+
 # Redis Sentinel
 
 

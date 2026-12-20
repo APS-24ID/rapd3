@@ -51,16 +51,21 @@ class StreamConfig:
 
 @dataclass(frozen=True)
 class Rapd3Target:
-    """rapd3's own Redis, where the sender adds its signals (decision 39)."""
+    """rapd3's Redis, where the sender adds its signals (decision 39): one server, or
+    Sentinels and the master's name, `redis+sentinel://S1,S2,S3/MASTER/0`."""
 
     url: str
     site: str
     username: str | None = None
     password_file: Path | None = None
     ca: Path | None = None
+    sentinel_password_file: Path | None = None  # if the Sentinels ask for a password
 
     def password(self) -> str | None:
         return _secret(self.password_file)
+
+    def sentinel_password(self) -> str | None:
+        return _secret(self.sentinel_password_file)
 
 
 @dataclass(frozen=True)
@@ -189,7 +194,18 @@ def parse(site: dict) -> SenderConfig:
             username=table.get("username"),
             password_file=_path(table["password_file"]) if table.get("password_file") else None,
             ca=_path(table["ca"]) if table.get("ca") else None,
+            sentinel_password_file=(
+                _path(table["sentinel_password_file"])
+                if table.get("sentinel_password_file")
+                else None
+            ),
         )
+        try:
+            from rapd3.bus.address import parse as parse_address
+
+            parse_address(target.url)
+        except ValueError as e:
+            raise ConfigError(f"[rapd3] url: {e}") from None
     return SenderConfig(
         rapd3=target,
         beamline=default_beamline,

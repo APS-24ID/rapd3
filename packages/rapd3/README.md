@@ -254,54 +254,87 @@ lock.
 Streams with consumer groups and keys that expire, as Redis has them, with
 rapd3's envelope on every entry (`rapd3-redis-signalling.md`). `LocalBus` keeps
 them in one SQLite file for a single machine; `RedisBus` keeps them in Redis or
-Valkey, for workers on other machines. One test suite runs on both, the whole
-hub-and-worker suite included.
+Valkey, for workers on other machines: one server, or a master and its replicas
+behind Sentinel, as NE-CAT's shared Redis is (decision 39, amended 2026-12-20). One
+test suite runs on the local back end, one Redis server and a master with two
+replicas behind three Sentinels, the whole hub-and-worker suite included.
 
 ```bash
-rapd3 redis --site necat                     # what an admin runs once in redis-cli
+rapd3 redis --site necat                     # what an admin runs once on every server
 rapd3 start --redis redis://rapd3-hub@HOST:6379/0 --site necat
-rapd3 start --redis rediss://rapd3-hub@HOST:6380/0 --redis-ca ca.pem --site necat \
-    --workers-listen 0.0.0.0:8731 --tls-cert hub.pem --tls-key hub.key
-rapd3 pool add-worker dimple-box             # prints a one-time token
-# on the worker's own machine:
+rapd3 start --redis redis+sentinel://rapd3-hub@S1:26379,S2:26379,S3:26379/MASTER/0 \
+    --site necat --workers-listen 0.0.0.0:8731 --tls-cert hub.pem --tls-key hub.key
+rapd3 pool add-worker dimple-box             # a one-time token, and the ACL commands
+# an administrator runs those commands on every Redis server; then, on the worker's machine:
 rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
     --takes dimple-refine --upload
 ```
 
-- **Workers on other machines.** `rapd3 pool add-worker NAME` prints a one-time
-  token, good for 24 hours; the hub keeps only its hash. The worker spends it
-  with `--join` on its own machine and is given its HTTP token and its Redis
-  user, which it keeps in `~/.config/rapd3/worker-NAME.json` (mode 600), so later
-  starts need only `--hub` and `--ca`. `rapd3 pool remove-worker NAME` ends its
-  tokens and deletes its Redis user. The hub serves such workers on a second
-  address, HTTPS only, with nothing but joining and the files of the job a
-  worker holds (decision 36): no record, list, result or event is served there,
-  and everything else stays on localhost until sign-in. If Redis is reached at
-  another address from the workers than from the hub, give it with
-  `--redis-for-workers`; `--ca` checks both the hub's and Redis's certificates.
-  Certificates must pass a strict check (Python 3.13 makes it the default): the
-  authority's certificate needs `keyUsage` with `keyCertSign`, and the server's
-  needs its names in `subjectAltName` and an `authorityKeyIdentifier`, as a
-  proper CA gives; a bare `openssl req -x509` authority is refused.
+- **Addresses.** `redis://[USER@]HOST[:PORT][/DB]` is one server.
+  `redis+sentinel://[USER@]S1[:PORT],S2,S3/MASTER[/DB]` is the Sentinels (port
+  26379 unless given) and the name they know the master by: every operation goes
+  to the master, and after a failover the client asks the Sentinels again and
+  carries on with the new one. `rediss://` and `rediss+sentinel://` use TLS, to the
+  Sentinels and the servers alike, checked against `--redis-ca` (or a worker's
+  `--ca`); without TLS, Redis passwords cross the network in the clear, which is
+  acceptable only on a network that carries nothing else. If the Sentinels ask for
+  a password of their own, add `?sentinel_user=NAME` to the address and keep the
+  password in `~/.config/rapd3/sentinel-NAME.password` (mode 600) or
+  `$RAPD3_SENTINEL_PASSWORD`; workers are given it as they join. The NE-CAT
+  sender takes the same addresses in its site file's `[rapd3] url`, with
+  `sentinel_password_file`.
 
-- **Users.** The hub connects as its own Redis user, set up once by an
-  administrator (`rapd3 redis` prints the commands), its password in
-  `~/.config/rapd3/redis-<user>.password` (mode 600) or `$RAPD3_REDIS_PASSWORD`,
-  never on a command line. Adding a worker makes it a Redis user of its own,
-  `rapd3-<site>-worker-<name>`, which may use its own `jobs:`, `control:` and
+- **Workers on other machines.** `rapd3 pool add-worker NAME` prints a one-time
+  token, good for 24 hours, of which the hub keeps only the hash, and, on Redis,
+  the commands that make the worker's Redis user (below). The worker spends the
+  token with `--join` on its own machine and is given its HTTP token and its Redis
+  user and password, which it keeps in `~/.config/rapd3/worker-NAME.json` (mode
+  600), so later starts need only `--hub` and `--ca`. `rapd3 pool remove-worker
+  NAME` ends its tokens and prints the commands that delete its Redis user. The
+  hub serves such workers on a second address, HTTPS only, with nothing but
+  joining and the files of the job a worker holds (decision 36): no record, list,
+  result or event is served there, and everything else stays on localhost until
+  sign-in. If Redis is reached at another address from the workers than from the
+  hub, give it with `--redis-for-workers`; `--ca` checks both the hub's and
+  Redis's certificates. Certificates must pass a strict check (Python 3.13 makes
+  it the default): the authority's certificate needs `keyUsage` with
+  `keyCertSign`, and the server's needs its names in `subjectAltName` and an
+  `authorityKeyIdentifier`, as a proper CA gives; a bare `openssl req -x509`
+  authority is refused.
+
+- **Users.** Every process connects as its own Redis user, made by an
+  administrator. `ACL SETUSER` is not replicated, so each user is made on every
+  server, the master and each replica, and saved there with `ACL SAVE` (or
+  `CONFIG REWRITE` where users live in `redis.conf`); a user made on the master
+  alone is unknown after a failover. The hub's user and any sender's come from
+  `rapd3 redis`, their passwords in `~/.config/rapd3/redis-<user>.password` (mode
+  600) or `$RAPD3_REDIS_PASSWORD`, never on a command line. A worker's user,
+  `rapd3-<site>-worker-<name>`, may use its own `jobs:`, `control:` and
   `worker-events:` streams and `hb:` key and nothing else, deleting only that key
-  as it stops (ADR 0014; an ACL selector, so Redis 7 or Valkey 7.2 at least); the worker
-  is given its address, user and password by the hub when it starts, so
-  `rapd3 worker start` needs only `--hub`. A limit: Redis cannot narrow the right
-  to make users, so the hub's user could make any user; it is the hub's to keep.
-- **Restarts.** Every operation waits and retries for up to a minute while Redis
-  is away. rapd3 needs Redis to keep its append-only file; then nothing
-  unacknowledged is lost, and a worker sends `job.finished` again until the hub
-  confirms it. The hub notices a restart by Redis's run id, gives workers one
-  heartbeat expiry before judging any job lost, and makes again any worker's user
-  Redis forgot (it keeps each password's sha256, which Redis accepts). Killed
-  during mxi's integration, Redis came back in 3 s and the run finished without
-  a lost job.
+  as it stops (ADR 0014; an ACL selector, so Redis 7 or Valkey 7.2 at least).
+  `rapd3 pool add-worker` makes its password, keeps it on the hub's machine in
+  `~/.config/rapd3/` (mode 600) until the worker joins, keeps only its sha256 in the
+  store, makes the worker's consumer groups, and prints the exact `ACL SETUSER`
+  line, with the password as its sha256 (`#...`), and `ACL SAVE`, naming the
+  servers the Sentinels know. A worker cannot join before that: joining, or
+  `rapd3 worker start NAME` on the hub's machine, without a password waiting is
+  refused with 409. The hub's own worker in `rapd3 start` shares the hub's
+  connection. The hub's user may not make or delete users, only read them: every
+  minute, and at once after a failover, it asks each server whether it knows each
+  worker's user, and warns, naming the servers and workers, when one does not, and
+  hourly while that lasts.
+- **Restarts and failovers.** Every operation waits and retries for up to a
+  minute while Redis is away or the Sentinels move the master. A restarted server
+  keeps what its append-only file kept. A failover may lose the master's last
+  writes, since replication is asynchronous; no result is lost, because the hub
+  records a result in its own store before confirming it and a worker sends
+  `job.finished` again until confirmed (ADR 0014). The tests kill Redis, and kill
+  the master behind Sentinel, between a `job.finished` and its `job.recorded`,
+  once with the finish replicated and once with it gone from the new master: each
+  time the result is recorded once and verifies. The hub notices a restart or a
+  failover by the master's run id and gives workers one heartbeat expiry before
+  judging any job lost. Killed during mxi's integration, a single Redis came back
+  in 3 s and the run finished without a lost job.
 - **Housekeeping.** The hub trims each report stream as it reads it, and
   `events` by age, keeping 7 days.
 
