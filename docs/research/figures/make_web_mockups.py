@@ -29,6 +29,9 @@ main{max-width:1240px;margin:0 auto;padding:18px 20px 28px}.crumb{color:var(--mu
 .btn{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-size:13px}.btn.p{background:#1d58b0;color:#fff;border-color:#1d58b0}
 .part{border:1px dashed #9db6dc;background:#f5f9ff;border-radius:8px;padding:10px 12px;margin-top:10px}.foot{color:var(--mute);font-size:12px;margin-top:22px}
 @media (max-width:640px){main{padding:12px 12px 24px}.hs{display:none}h1{font-size:19px}.who{display:none}.top{padding:6px 12px}.kf b{font-size:18px}.steps .w{width:92px}.card{padding:12px 10px}.t td,.t th{padding:6px 4px}.chip{font-size:11px;padding:1px 6px}.kf>div{min-width:100px;flex-basis:100px}}
+.tg{width:28px;height:28px;margin:-4px 4px -4px -4px;border:0;background:none;color:var(--mute);font-size:13px;cursor:pointer;border-radius:4px}.tg:hover{background:var(--soft)}
+.ses td:first-child{white-space:nowrap}.ses tr.open td{background:#f7f9fc;border-bottom-color:transparent}.ses tr.ex td{background:#f7f9fc;padding:2px 12px 14px 32px}.xw{display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:start}.xw figure{margin:4px 0 0}.xw figcaption{font-size:12px;color:var(--mute);margin-top:4px}.xp+.xp{margin-top:6px}.xp h3{margin:4px 0 6px}.xp .t{background:#fff;border:1px solid var(--soft);border-radius:6px}.xp .kf>div{background:#fff;border:1px solid var(--soft);min-width:96px;flex-basis:96px}.xp .kf b{font-size:16px}
+@media (max-width:640px){.tg{width:22px;margin-right:0}.ses tr.ex td{padding:2px 4px 12px}.xw{grid-template-columns:1fr}.xw figure{max-width:240px}}
 """
 
 # --- page chrome ----------------------------------------------------------
@@ -187,24 +190,97 @@ def status(m):
     return chrome(m, "status", "staff · R. Okoye", body)
 
 
+def snapshot(rot, w=1.0, crystal=True):
+    """A drawn stand-in for the sample camera's picture: loop, crystal and the beam's crosshair."""
+    xtal = ""
+    if crystal:
+        pts = " ".join(f"{100 + 26 * w * math.cos(math.radians(a + rot)):.1f},{78 + 20 * w * math.sin(math.radians(a + rot)):.1f}" for a in (0, 60, 120, 180, 240, 300))
+        xtal = f'<polygon points="{pts}" fill="#bcd3ea" fill-opacity=".75" stroke="#e8f1fb" stroke-width="1.5"></polygon>'
+    return f"""<svg viewBox="0 0 200 150" width="100%" role="img" aria-label="Placeholder for the sample camera picture at collection, with the beam position marked" style="display:block;border-radius:6px;background:#2a3340">
+<rect width="200" height="150" fill="url(#bg{rot})"></rect><defs><radialGradient id="bg{rot}" cx=".5" cy=".5" r=".7"><stop offset="0" stop-color="#4a5868"></stop><stop offset="1" stop-color="#1f2731"></stop></radialGradient></defs>
+<path d="M100 150 L100 118" stroke="#8a96a5" stroke-width="5"></path><ellipse cx="100" cy="80" rx="44" ry="38" fill="#9fb3c8" fill-opacity=".18" stroke="#c7d3df" stroke-width="2.5"></ellipse>{xtal}
+<g stroke="#ff4d4d" stroke-width="1.5"><line x1="100" y1="62" x2="100" y2="94"></line><line x1="84" y1="78" x2="116" y2="78"></line></g><circle cx="100" cy="78" r="5" fill="none" stroke="#ff4d4d" stroke-width="1.5"></circle>
+<text x="8" y="142" font-size="10" fill="#c9d4e2">placeholder · beam at crosshair</text></svg>"""
+
+
 def session(m):
     cols = [
-        ("Run", 7, ""), ("Sample", 12, ""), ("Collected", 10, "hs"), ("Processing", 25, ""),
+        ("Run", 9, ""), ("Sample", 12, ""), ("Collected", 10, "hs"), ("Processing", 23, ""),
         ("SG", 9, "hs"), ("Res. Å", 9, "n"), ("Compl. %", 9, "n hs"), ("CC½ out", 9, "n hs"), ("R-free", 10, "n"),
     ]
-    rows = [
-        ["15", "ins_c5", "11:06", chip("run", "collecting"), "", "", "", "", ""],
-        [L("dataset", "14", m), "ins_c4", "10:58", chip("run", "mxi: scaling"), '<span class="sub">I 2 3</span>', "", "", "", ""],
-        [L("reduce", "13", m), "ins_c3", "10:51", chip("ok", "mxi") + " " + chip("ok", "DIMPLE"), "I 2 3", L("reduce", "1.26", m), "100.0", "0.31", L("dimple", "0.202", m)],
-        ["12", "ins_c2", "10:44", chip("ok", "mxi") + " " + chip("ok", "DIMPLE"), "I 2 3", "1.34", "100.0", "0.30", "0.211"],
-        ["11", "ins_c1", "10:37", chip("warn", "no diffraction"), "", "", "", "", ""],
-        ["10", "ins_c0", "10:30", chip("ok", "mxi") + " " + chip("ok", "DIMPLE"), "I 2 3", "1.52", "99.9", "0.33", "0.226"],
+    used = ' <span class="chip ok" style="font-weight:500">used by DIMPLE</span>'
+
+    def runs(items):
+        """items: (program, settings, state chip, headline, link page or None, used by DIMPLE)"""
+        rows = []
+        for prog, settings, state, head, page, u in items:
+            name = L(page, prog, m) if page else prog
+            rows.append([f"{name}{used if u else ''}", f'<span class="sub">{settings}</span>', state, head])
+        t = table([("Program", 34, ""), ("Settings", 24, "hs"), ("State", 14, ""), ("Result", 28, "")], rows)
+        return f'<div class="xp"><div class="hd"><h3>Integration and processing runs</h3><a class="btn" href="#" style="min-height:28px;padding:2px 10px">Run again with other settings…</a></div>{t}</div>'
+
+    def dimple_part(r, rfree, blobs, page=True, note=""):
+        link = L("dimple", "Full result ›", m) if page else ""
+        n = '<div class="kf">' + "".join(f"<div><b>{v}</b><span>{k}</span></div>" for v, k in ((r, "R-work"), (rfree, "R-free"), (blobs[0], blobs[1]))) + "</div>"
+        return f'<div class="xp"><div class="hd"><h3>DIMPLE</h3>{link}</div>{n}{note}</div>'
+
+    def wrap(rot, w, inner, crystal=True):
+        cap = "At collection · beam at crosshair" if crystal else "At collection · no crystal seen in the beam"
+        return f'<div class="xw"><figure>{snapshot(rot, w, crystal)}<figcaption>{cap}</figcaption></figure><div class="xg1">{inner}</div></div>'
+
+    ok, run_, neg, wait = chip("ok", "succeeded"), chip("run", "scaling"), chip("warn", "negative"), chip("q", "waiting")
+    ex13 = wrap(10, 1.0, runs([
+        ("mxi-reduce", "defaults", ok, "I 2 3 · 1.26 Å · 100.0% · I/σ 17.9", "reduce", True),
+        ("mxi-reduce", "cutoff 1.40 Å · J. Rivera", ok, "I 2 3 · 1.40 Å · 100.0% · I/σ 24.6", "reduce", False),
+        ("xia2 (DIALS)", "defaults", ok, "I 2 3 · 1.28 Å · 99.9% · I/σ 16.8", "reduce", False),
+    ]) + dimple_part("0.194", "0.202", ("3", "unmodelled blobs"),
+        note='<p class="sub" style="margin:6px 0 0;font-size:12px">Free set from this reduction, not the model\'s: R-free reads low.</p>'))
+    ex14 = wrap(35, 0.85, runs([
+        ("mxi-reduce", "defaults", run_, "I 2 3 so far · 4 of 5 steps", "dataset", False),
+        ("xia2 (DIALS)", "defaults", wait, "queued behind mxi-reduce", None, False),
+    ]) + '<div class="xp"><h3>DIMPLE</h3><p class="sub" style="margin:0">Waiting: starts when mxi-reduce finishes.</p></div>')
+    ex12 = wrap(-15, 1.1, runs([
+        ("mxi-reduce", "defaults", ok, "I 2 3 · 1.34 Å · 100.0% · I/σ 15.2", "reduce", True),
+    ]) + dimple_part("0.198", "0.211", ("1", "unmodelled blob")))
+    ex11 = wrap(0, 1.0, runs([
+        ("mxi-reduce", "defaults", neg, "no diffraction: 4 spots on 3,600 images", None, False),
+    ]) + '<div class="xp"><h3>DIMPLE</h3><p class="sub" style="margin:0">Did not run: nothing to refine against.</p></div>', crystal=False)
+    ex10 = wrap(50, 0.9, runs([
+        ("mxi-reduce", "defaults", ok, "I 2 3 · 1.52 Å · 99.9% · I/σ 12.6", "reduce", True),
+        ("mxi-reduce", "anomalous on · J. Rivera", ok, "I 2 3 · 1.52 Å · 99.8% · CCanom 0.09", "reduce", False),
+    ]) + dimple_part("0.209", "0.226", ("0", "unmodelled blobs")))
+    ex15 = wrap(80, 0.95, '<div class="xp"><h3>Integration and processing runs</h3><p class="sub" style="margin:0">None yet: mxi-reduce starts when collection ends.</p></div>')
+
+    rows = [  # run, cells, expansion, open
+        ("15", ["ins_c5", "11:06", chip("run", "collecting"), "", "", "", "", ""], ex15, False),
+        (L("dataset", "14", m), ["ins_c4", "10:58", chip("run", "mxi: scaling"), '<span class="sub">I 2 3</span>', "", "", "", ""], ex14, False),
+        (L("reduce", "13", m), ["ins_c3", "10:51", chip("ok", "mxi") + " " + chip("ok", "DIMPLE") + ' <span class="sub">+2</span>', "I 2 3", L("reduce", "1.26", m), "100.0", "0.31", L("dimple", "0.202", m)], ex13, True),
+        ("12", ["ins_c2", "10:44", chip("ok", "mxi") + " " + chip("ok", "DIMPLE"), "I 2 3", "1.34", "100.0", "0.30", "0.211"], ex12, False),
+        ("11", ["ins_c1", "10:37", chip("warn", "no diffraction")] + [""] * 5, ex11, False),
+        ("10", ["ins_c0", "10:30", chip("ok", "mxi") + " " + chip("ok", "DIMPLE") + ' <span class="sub">+1</span>', "I 2 3", "1.52", "99.9", "0.33", "0.226"], ex10, False),
     ]
+
+    def cls(opts):
+        k = [x for x in ("n", "hs") if x in opts]
+        return f' class="{" ".join(k)}"' if k else ""
+
+    head = "".join(f'<th scope="col"{cls(o)} style="width:{w}%">{lab}</th>' for lab, w, o in cols)
+    body = ""
+    for i, (run, cells, ex, opn) in enumerate(rows):
+        first = (f'<button class="tg" type="button" aria-expanded="{str(opn).lower()}" aria-controls="x{i}" '
+                 f'aria-label="Show this run\'s details">{"▾" if opn else "▸"}</button>{run}')
+        tds = "".join(f"<td{cls(cols[j + 1][2])}>{v or '<br>'}</td>" for j, v in enumerate(cells))
+        body += f'<tr class="{"open" if opn else ""}"><td>{first}</td>{tds}</tr>'
+        body += f'<tr class="ex" id="x{i}"{"" if opn else " hidden"}><td colspan="{len(cols)}">{ex}</td></tr>'
+    script = ""
+    if m == "html":
+        script = """<script>document.querySelectorAll('.tg').forEach(b=>b.addEventListener('click',()=>{const r=document.getElementById(b.getAttribute('aria-controls'));const o=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',o);b.textContent=o?'▾':'▸';r.hidden=!o;b.closest('tr').classList.toggle('open',o)}))</script>"""
+    tbl = f'<div class="tb"><table class="t ses"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
     body = f"""<p class="crumb">J. Rivera · Birchwood Lab</p><div class="hd"><h1>Session on Beamline C</h1><span class="sub">started today 08:00 · 6 datasets</span></div>
-<p class="sub" style="margin:4px 0 0">Opened from remote's card for run 13. Rows update as each step finishes.</p>
-<section class="card">{table(cols, rows)}<p class="sub" style="margin:8px 0 0;font-size:12px">CC½ is the outer shell's. Resolution is the limit mxi chose (CC½ 0.3). R-free is DIMPLE's after refinement.</p></section>
+<p class="sub" style="margin:4px 0 0">Opened from remote's card for run 13. Rows update as each step finishes. Open a row for its sample picture and every processing run.</p>
+<section class="card">{tbl}<p class="sub" style="margin:8px 0 0;font-size:12px">The row shows the run DIMPLE used; +2 means two more processing runs. CC½ is the outer shell's. Resolution is the limit mxi chose (CC½ 0.3). R-free is DIMPLE's after refinement.</p></section>
 <div class="g2"><section class="card"><h2>Projects</h2><dl class="kv"><dt>insulin-cubic</dt><dd>model <span class="mono">ins_ref.cif</span> · no reference free set · 14 results</dd></dl></section>
-<section class="card"><h2>Earlier sessions</h2><dl class="kv"><dt>12 Nov</dt><dd>Beamline E · 22 datasets</dd><dt>3 Oct</dt><dd>Beamline C · 9 datasets</dd></dl></section></div>"""
+<section class="card"><h2>Earlier sessions</h2><dl class="kv"><dt>12 Nov</dt><dd>Beamline E · 22 datasets</dd><dt>3 Oct</dt><dd>Beamline C · 9 datasets</dd></dl></section></div>{script}"""
     return chrome(m, "session", "J. Rivera", body)
 
 
@@ -351,7 +427,7 @@ GUIDE = [
     ("status", "Staff's beamline status", "Staff's start page: both beamlines at a glance, whether processing keeps up, and what needs attention.",
      ["One column per beamline; on a phone they stack.", "The tiles at the top answer 'is processing keeping up?'", "'Needs attention' gathers failed, lost and refused, each with its reason."]),
     ("session", "A user's current session", "Where a user lands, usually from remote's card. Rows update live through the shift.",
-     ["Run 14 is still processing; run 13 is done; run 11 is a negative result shown in words.", "On a phone, less-needed columns drop out and Res. and R-free stay.", "Resolution and R-free link to the two result pages."]),
+     ["Run 14 is still processing; run 13 is done; run 11 is a negative result shown in words.", "Each row opens to the sample picture at collection and every integration or processing run on its data, with the one DIMPLE used marked. Run 13 is open.", "On a phone, less-needed columns drop out and Res. and R-free stay."]),
     ("dataset", "Live processing of a dataset", "Run 14 while mxi is scaling and DIMPLE waits for it.",
      ["Steps tick off as job.step events arrive, with times.", "The dashed box is the partial summary, drawn by the same renderer as a finished result.", "The DIMPLE card says in advance that the free set will not match the model."]),
     ("reduce", "An mxi reduction result", "Insulin (zenodo 8376818): I 2 3, 1.26 Å. The reduce/1 view, then the pipeline's blocks, files and provenance.",
