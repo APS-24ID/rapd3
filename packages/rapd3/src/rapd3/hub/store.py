@@ -442,6 +442,11 @@ def open_store(url: str | None = None, database: str | None = None) -> Store:
     `rapd3`), its documents brought to this rapd3's shapes."""
     url = url or os.environ.get("RAPD3_MONGO") or DEFAULT_URL
     database = database or os.environ.get("RAPD3_MONGO_DATABASE") or DEFAULT_DATABASE
+    if not isinstance(url, str) or not url.startswith(("mongodb://", "mongodb+srv://")):
+        raise ValueError(
+            f"{url!r} is not a MongoDB address (mongodb://...); the hub's store is "
+            "MongoDB, not a file"
+        )
     store = Store(client_for(url), database)
     try:
         store.prepare()

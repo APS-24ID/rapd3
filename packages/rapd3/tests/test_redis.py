@@ -80,8 +80,10 @@ def test_a_user_in_the_address_does_not_override_the_workers_own(redis_server, h
     w1 = RedisBus(address, prefix=hub_bus.prefix, username=user, password=password, retry_s=5)
     assert "rapd3-hub" not in w1.url
     assert w1.redis.connection_pool.connection_kwargs["username"] == user
-    with pytest.raises(NoPermissionError, match=user):  # logged in as the worker, limited
-        w1.redis.acl_whoami()
+    name = f"w1-{uuid.uuid4().hex[:8]}"
+    w1.redis.client_setname(name)  # the server says whose this connection is
+    (client,) = [c for c in hub_bus.redis.client_list() if c["name"] == name]
+    assert client["user"] == user
 
 
 def test_a_workers_user_forgotten_in_a_restart_is_made_again_from_its_hash(own_redis):
@@ -107,3 +109,40 @@ def test_the_setup_an_administrator_runs_names_the_hubs_rules():
     assert "CONFIG SET appendonly yes" in text
     assert "ACL SETUSER rapd3-hub reset " + " ".join(hub_rules("rapd3:necat-test:")) in text
     assert "~rapd3:necat-test:*" in text
+
+
+def test_client_setinfo_is_known_from_redis_7_2():
+    from rapd3.bus.redis_bus import knows_setinfo
+
+    assert not knows_setinfo("7.0.15") and not knows_setinfo("7.1.0")
+    assert knows_setinfo("7.2.4") and knows_setinfo("8.2.1") and knows_setinfo("255.255.255")
+
+
+def test_a_workers_user_may_name_its_client_only_where_redis_knows_how(hub_bus):
+    from rapd3.bus.redis_bus import knows_setinfo
+
+    user, _ = set_worker_user(hub_bus, "w1")
+    commands = hub_bus.redis.acl_getuser(user)["commands"]
+    assert ("+client|setinfo" in commands) == knows_setinfo(hub_bus.version())
+
+
+def test_the_setup_gives_a_sender_both_forms_with_the_version_each_needs():
+    from rapd3.bus.redis_bus import sender_rules, setup_text
+
+    text = setup_text("necat-test", senders=["rapd3-sender"])
+    newer = " ".join(sender_rules("rapd3:necat-test:", True))
+    older = " ".join(sender_rules("rapd3:necat-test:", False))
+    assert "+client|setinfo" in newer and "+client|setinfo" not in older
+    assert f"\nACL SETUSER rapd3-sender reset {newer} >PASSWORD\n" in text
+    assert f"\n# ACL SETUSER rapd3-sender reset {older} >PASSWORD\n" in text
+
+
+def test_a_worker_without_the_setinfo_rule_still_connects(redis_server, hub_bus, monkeypatch):
+    monkeypatch.setattr(hub_bus, "version", lambda: "7.0.15")  # as on Redis 7.0
+    user, password = set_worker_user(hub_bus, "w1")
+    assert "+client|setinfo" not in hub_bus.redis.acl_getuser(user)["commands"]
+    w1 = RedisBus(
+        redis_server.url, prefix=hub_bus.prefix, username=user, password=password, retry_s=5
+    )
+    w1.set_key("hb:w1", "idle", 15)  # redis-py carries on when CLIENT SETINFO is refused
+    assert hub_bus.get_key("hb:w1") == "idle"
