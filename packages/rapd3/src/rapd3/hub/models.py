@@ -1,146 +1,215 @@
-"""The hub's store: its tables, written against SQLAlchemy 2 (rebuild note, section 5.3).
+"""The hub's records, as kept in MongoDB (ADR 0015).
 
-SQLite by default, on the hub host's own disk. Nothing here is SQLite-only, so
-PostgreSQL stays possible: JSON columns are the generic type, times are ISO 8601
-UTC strings, which sort as times, and ids are object ids as text.
+Each kind of record is a dataclass with its collection, the attribute kept as the
+document's `_id`, the attributes that hold object ids, and its shape version.
+In Python every id is its 24-hex string; in MongoDB a valid one is a BSON object
+id, the same id the outlet's records and remote use (ADR 0001). Times are ISO 8601
+UTC strings with milliseconds, which sort as times.
 
-Searched or joined fields are columns; whole documents (a result, a partial
-summary, an event's body) are JSON. Result files stay on disk, named by the
-result document with their sha256.
+Searched fields are top-level fields; whole documents (a result, a partial
+summary, an event's body) are kept as they are. Result files stay on disk, named
+by the result document with their sha256.
 """
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, UniqueConstraint
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from dataclasses import dataclass, field, fields
+from typing import Any, ClassVar
 
-ID = String(24)
-TIME = String(32)
-
-
-class Base(DeclarativeBase):
-    pass
+from bson import ObjectId
 
 
-class Dataset(Base):
-    """A dataset with its own rapd3 id, given at its first signal (decision 29)."""
-
-    __tablename__ = "datasets"
-
-    id: Mapped[str] = mapped_column(ID, primary_key=True)
-    created: Mapped[str] = mapped_column(TIME)
-    # A repeated signal is matched on the sender's source and its own dataset id.
-    source: Mapped[str | None] = mapped_column(String(200))
-    source_dataset_id: Mapped[str | None] = mapped_column(String(200))
-    kind: Mapped[str] = mapped_column(String(20), default="run")  # run or snapshot
-    state: Mapped[str] = mapped_column(String(20), default="complete")
-    first: Mapped[int | None] = mapped_column(Integer)
-    last: Mapped[int | None] = mapped_column(Integer)
-    meta: Mapped[dict] = mapped_column(JSON, default=dict)
-
-    locations: Mapped[list["Location"]] = relationship(
-        back_populates="dataset", order_by="Location.id", cascade="all, delete-orphan"
-    )
-
-    __table_args__ = (UniqueConstraint("source", "source_dataset_id"),)
+def oid(value):
+    """An id as MongoDB keeps it: an object id if it is one, otherwise as given."""
+    if isinstance(value, str) and ObjectId.is_valid(value) and len(value) == 24:
+        return ObjectId(value)
+    return value
 
 
-class Location(Base):
+def plain(value):
+    return str(value) if isinstance(value, ObjectId) else value
+
+
+class Record:
+    collection: ClassVar[str]
+    primary: ClassVar[str] = "id"  # the attribute kept as `_id`
+    ids: ClassVar[frozenset[str]] = frozenset()  # attributes that hold object ids
+    shape: ClassVar[int] = 1  # the version of the document's shape (`v`)
+
+    @property
+    def pk(self):
+        return getattr(self, self.primary)
+
+    def to_doc(self) -> dict:
+        doc: dict[str, Any] = {"_id": self.encode_value(self.primary, self.pk), "v": self.shape}
+        for f in fields(self):
+            if f.name != self.primary:
+                doc[f.name] = self.encode_value(f.name, getattr(self, f.name))
+        return doc
+
+    @classmethod
+    def from_doc(cls, doc: dict):
+        known = {f.name for f in fields(cls)}
+        values = {k: plain(v) if k in cls.ids else v for k, v in doc.items() if k in known}
+        values[cls.primary] = plain(doc["_id"])
+        return cls(**values)
+
+    @classmethod
+    def encode_value(cls, name: str, value):
+        if name in cls.ids:
+            if isinstance(value, dict):  # an operator, such as {"$in": [...]}
+                return {
+                    op: [oid(v) for v in arg] if isinstance(arg, list) else oid(arg)
+                    for op, arg in value.items()
+                }
+            return oid(value)
+        return value
+
+    @classmethod
+    def encode(cls, query: dict) -> dict:
+        """A filter written with the record's attribute names, as MongoDB takes it."""
+        out = {}
+        for name, value in query.items():
+            if name.startswith("$"):
+                out[name] = value
+            else:
+                out["_id" if name == cls.primary else name] = cls.encode_value(name, value)
+        return out
+
+
+@dataclass(kw_only=True)
+class Location:
     """Where a dataset is: a named storage location and a key within it (decision 27)."""
 
-    __tablename__ = "dataset_locations"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    dataset_id: Mapped[str] = mapped_column(ForeignKey("datasets.id"))
-    storage: Mapped[str] = mapped_column(String(100))
-    key: Mapped[str] = mapped_column(String(1000))
-    original: Mapped[bool] = mapped_column(Boolean, default=True)
-    added: Mapped[str] = mapped_column(TIME)
-
-    dataset: Mapped[Dataset] = relationship(back_populates="locations")
-
-    __table_args__ = (UniqueConstraint("storage", "key"),)
+    storage: str
+    key: str
+    original: bool = True
+    added: str | None = None
 
 
-class Job(Base):
+@dataclass(kw_only=True)
+class Dataset(Record):
+    """A dataset with its own rapd3 id, given at its first signal (decision 29). Its
+    locations are kept inside it; no two datasets hold the same location."""
+
+    collection: ClassVar[str] = "datasets"
+    ids: ClassVar[frozenset[str]] = frozenset({"id"})
+
+    id: str
+    created: str
+    # A repeated signal is matched on the sender's source and its own dataset id.
+    source: str | None = None
+    source_dataset_id: str | None = None
+    kind: str = "run"  # run or snapshot
+    state: str = "complete"
+    first: int | None = None
+    last: int | None = None
+    meta: dict = field(default_factory=dict)
+    locations: list[Location] = field(default_factory=list)
+
+    def to_doc(self) -> dict:
+        doc = super().to_doc()
+        doc["locations"] = [
+            {"storage": loc.storage, "key": loc.key, "original": loc.original, "added": loc.added}
+            for loc in self.locations
+        ]
+        return doc
+
+    @classmethod
+    def from_doc(cls, doc: dict) -> "Dataset":
+        found = super().from_doc(doc)
+        found.locations = [Location(**loc) for loc in doc.get("locations", [])]
+        return found
+
+
+@dataclass(kw_only=True)
+class Job(Record):
     """One job, always in exactly one stated condition (`JOB_STATES`)."""
 
-    __tablename__ = "jobs"
+    collection: ClassVar[str] = "jobs"
+    ids: ClassVar[frozenset[str]] = frozenset({"id", "dataset_id", "waits_for", "result_id"})
 
-    id: Mapped[str] = mapped_column(ID, primary_key=True)
-    dataset_id: Mapped[str | None] = mapped_column(ForeignKey("datasets.id"))
-    question: Mapped[str] = mapped_column(String(50))
-    pipeline: Mapped[str] = mapped_column(String(100))
-    settings: Mapped[dict] = mapped_column(JSON)
-    requester: Mapped[dict] = mapped_column(JSON)
-    priority: Mapped[int] = mapped_column(Integer, default=0)
-    standard: Mapped[bool] = mapped_column(Boolean, default=False)
-    state: Mapped[str] = mapped_column(String(20))
-    attempt: Mapped[int] = mapped_column(Integer, default=1)
-    worker: Mapped[str | None] = mapped_column(String(100))
-    waits_for: Mapped[str | None] = mapped_column(ForeignKey("jobs.id"))
-    time_limit_s: Mapped[float] = mapped_column(Float)
-    cancel_requested: Mapped[str | None] = mapped_column(String(500))
-    queued_at: Mapped[str] = mapped_column(TIME)
-    started_at: Mapped[str | None] = mapped_column(TIME)
-    ended_at: Mapped[str | None] = mapped_column(TIME)
-    step: Mapped[str | None] = mapped_column(String(100))
-    reason: Mapped[str | None] = mapped_column(String(2000))
-    partial: Mapped[dict | None] = mapped_column(JSON)
+    id: str
+    dataset_id: str | None = None
+    question: str
+    pipeline: str
+    settings: dict = field(default_factory=dict)
+    requester: dict = field(default_factory=dict)
+    priority: int = 0
+    standard: bool = False
+    state: str
+    attempt: int = 1
+    worker: str | None = None
+    waits_for: str | None = None
+    time_limit_s: float
+    cancel_requested: str | None = None
+    queued_at: str
+    started_at: str | None = None
+    ended_at: str | None = None
+    step: str | None = None
+    reason: str | None = None
+    partial: dict | None = None
     # why no worker has taken it: {"why": "busy" | "none_can", "message", "workers"}
-    waiting: Mapped[dict | None] = mapped_column(JSON)
+    waiting: dict | None = None
     # files besides images, by the names the pipeline needs: [{"as", "kind": "result",
     # "job_id", "role"} or {"as", "kind": "project_file", "project_id", "name"}]
-    inputs: Mapped[list | None] = mapped_column(JSON)
-    result_id: Mapped[str | None] = mapped_column(ID)
-
-    __table_args__ = (Index("ix_jobs_state_priority", "state", "priority", "queued_at"),)
+    inputs: list | None = None
+    result_id: str | None = None
 
 
-class Result(Base):
+@dataclass(kw_only=True)
+class Result(Record):
     """An accepted result: the whole document, and the fields people search by."""
 
-    __tablename__ = "results"
+    collection: ClassVar[str] = "results"
+    ids: ClassVar[frozenset[str]] = frozenset({"id", "job_id", "dataset_id"})
 
-    id: Mapped[str] = mapped_column(ID, primary_key=True)
-    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"))
-    attempt: Mapped[int] = mapped_column(Integer)
-    dataset_id: Mapped[str | None] = mapped_column(ForeignKey("datasets.id"))
-    question: Mapped[str] = mapped_column(String(50))
-    outcome: Mapped[str] = mapped_column(String(20))  # succeeded or negative
-    record_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    created: Mapped[str] = mapped_column(TIME)
-    document: Mapped[dict] = mapped_column(JSON)
-    space_group_number: Mapped[int | None] = mapped_column(Integer)
-    d_high: Mapped[float | None] = mapped_column(Float)
-    percent_possible: Mapped[float | None] = mapped_column(Float)
-    negative_reason: Mapped[str | None] = mapped_column(String(100))
-
-
-class Event(Base):
-    """The ordered event log: the source of truth for every live feed (section 10)."""
-
-    __tablename__ = "events"
-
-    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    at: Mapped[str] = mapped_column(TIME)
-    kind: Mapped[str] = mapped_column(String(50))
-    dataset_id: Mapped[str | None] = mapped_column(ID, index=True)
-    job_id: Mapped[str | None] = mapped_column(ID, index=True)
-    body: Mapped[dict] = mapped_column(JSON)
+    id: str
+    job_id: str
+    attempt: int
+    dataset_id: str | None = None
+    question: str
+    outcome: str  # succeeded or negative
+    record_hash: str
+    created: str
+    document: dict
+    space_group_number: int | None = None
+    d_high: float | None = None
+    percent_possible: float | None = None
+    negative_reason: str | None = None
 
 
-class LedgerEntry(Base):
+@dataclass(kw_only=True)
+class Event(Record):
+    """The ordered event log: the source of truth for every live feed (section 10).
+    Its `_id` is its place in the log, given in the order transactions commit."""
+
+    collection: ClassVar[str] = "events"
+    primary: ClassVar[str] = "seq"
+    ids: ClassVar[frozenset[str]] = frozenset({"dataset_id", "job_id"})
+
+    seq: int
+    at: str
+    kind: str
+    dataset_id: str | None = None
+    job_id: str | None = None
+    body: dict = field(default_factory=dict)
+
+
+@dataclass(kw_only=True)
+class LedgerEntry(Record):
     """The ledger of accepted results' record hashes, chained (ADR 0007)."""
 
-    __tablename__ = "ledger"
+    collection: ClassVar[str] = "ledger"
+    primary: ClassVar[str] = "seq"
 
-    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
-    record_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    prev_entry_hash: Mapped[str | None] = mapped_column(String(64))
-    entry_hash: Mapped[str] = mapped_column(String(64))
-    time: Mapped[str] = mapped_column(TIME)
+    seq: int
+    record_hash: str
+    prev_entry_hash: str | None = None
+    entry_hash: str
+    time: str
 
 
-class ProjectFile(Base):
+@dataclass(kw_only=True)
+class ProjectFile(Record):
     """A file of a project, such as the model DIMPLE places: kept by the hub, never changed.
 
     A different file under a name already used is refused, so provenance that names
@@ -148,57 +217,76 @@ class ProjectFile(Base):
     themselves are records from M2; until then a project id is just an id.
     """
 
-    __tablename__ = "project_files"
+    collection: ClassVar[str] = "project_files"
+    ids: ClassVar[frozenset[str]] = frozenset({"id", "project_id"})
 
-    project_id: Mapped[str] = mapped_column(ID, primary_key=True)
-    name: Mapped[str] = mapped_column(String(200), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(20))  # model, sequence, free_set or other
+    id: str
+    project_id: str
+    name: str
+    kind: str  # model, sequence, free_set or other
     # the project file this one is kept for: a reference free set names its model
-    goes_with: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    sha256: Mapped[str] = mapped_column(String(64))
-    size: Mapped[int] = mapped_column(Integer)
-    added: Mapped[str] = mapped_column(TIME)
+    goes_with: str | None = None
+    sha256: str
+    size: int
+    added: str
 
 
-class Worker(Base):
+@dataclass(kw_only=True)
+class Worker(Record):
     """A worker the hub knows: added by staff, described by its last `worker.ready`."""
 
-    __tablename__ = "workers"
+    collection: ClassVar[str] = "workers"
+    primary: ClassVar[str] = "name"
+    ids: ClassVar[frozenset[str]] = frozenset({"job_id"})
 
-    name: Mapped[str] = mapped_column(String(100), primary_key=True)
-    added: Mapped[str] = mapped_column(TIME)
-    removed: Mapped[str | None] = mapped_column(TIME)
+    name: str
+    added: str
+    removed: str | None = None
     # idle (said ready), busy (holds a job), offline (stopped, or its heartbeat lapsed)
-    state: Mapped[str] = mapped_column(String(20), default="offline")
-    ready: Mapped[dict | None] = mapped_column(JSON)  # what it takes and has
-    ready_at: Mapped[str | None] = mapped_column(TIME)
-    idle_since: Mapped[str | None] = mapped_column(TIME)
-    job_id: Mapped[str | None] = mapped_column(ID)
+    state: str = "offline"
+    ready: dict | None = None  # what it takes and has
+    ready_at: str | None = None
+    idle_since: str | None = None
+    job_id: str | None = None
     # sha256 of its HTTP token, good only for the job it holds (ADR 0014)
-    token_hash: Mapped[str | None] = mapped_column(String(64))
+    token_hash: str | None = None
     # sha256 of its Redis password, which Redis accepts as `#<hash>`, so the hub can
     # make the worker's user again if Redis forgets it; the password is not kept
-    bus_secret_hash: Mapped[str | None] = mapped_column(String(64))
+    bus_secret_hash: str | None = None
     # sha256 of a one-time token by which it joins from another machine, and when
     # that token stops working
-    join_hash: Mapped[str | None] = mapped_column(String(64))
-    join_expires: Mapped[str | None] = mapped_column(TIME)
+    join_hash: str | None = None
+    join_expires: str | None = None
 
 
-class Anticipation(Base):
+@dataclass(kw_only=True)
+class Anticipation(Record):
     """A dataset a sender says is coming, before any frame (signalling note, 3.1). Not
     a dataset: it is matched to one when collecting starts, and withdrawn or expired
     otherwise."""
 
-    __tablename__ = "anticipations"
+    collection: ClassVar[str] = "anticipations"
+    ids: ClassVar[frozenset[str]] = frozenset({"id"})
 
-    id: Mapped[str] = mapped_column(ID, primary_key=True)
-    received: Mapped[str] = mapped_column(TIME)
-    expires: Mapped[str] = mapped_column(TIME)
-    source: Mapped[str | None] = mapped_column(String(200))
-    source_dataset_id: Mapped[str | None] = mapped_column(String(200))
-    sender_ref: Mapped[str | None] = mapped_column(String(200))
-    storage: Mapped[str | None] = mapped_column(String(100))
-    key: Mapped[str | None] = mapped_column(String(1000))
-    kind: Mapped[str | None] = mapped_column(String(20))
-    body: Mapped[dict] = mapped_column(JSON, default=dict)
+    id: str
+    received: str
+    expires: str
+    source: str | None = None
+    source_dataset_id: str | None = None
+    sender_ref: str | None = None
+    storage: str | None = None
+    key: str | None = None
+    kind: str | None = None
+    body: dict = field(default_factory=dict)
+
+
+RECORDS: tuple[type[Record], ...] = (
+    Dataset,
+    Job,
+    Result,
+    Event,
+    LedgerEntry,
+    ProjectFile,
+    Worker,
+    Anticipation,
+)

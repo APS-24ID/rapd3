@@ -1,14 +1,13 @@
 import json
 
 import pytest
-from alembic.autogenerate import compare_metadata
-from alembic.runtime.migration import MigrationContext
 
 from rapd3.contract import ledger
 from rapd3.contract.verify import verify
 from rapd3.hub import BadSettings, Hub, JobStateError, NotFound, StaleReport, open_store
-from rapd3.hub.models import Base
-from rapd3.hub.store import current_revision, head_revision
+from rapd3.hub import store as store_module
+from rapd3.hub.models import Job
+from rapd3.hub.store import LockLost, StoreError
 from rapd3.ids import is_id, new_id
 from rapd3.runner.job import run_job
 
@@ -24,7 +23,7 @@ def hub(tmp_path, stub):
             raise LookupError(f"no pipeline {name!r}")
         return pipelines[name]
 
-    return Hub(open_store(tmp_path / "hub" / "store.db"), pipelines=find)
+    return Hub(open_store(), pipelines=find)
 
 
 @pytest.fixture
@@ -72,15 +71,95 @@ def test_ids_are_object_ids():
     assert len(ids) == 1000 and all(is_id(i) for i in ids)
 
 
-def test_store_is_migrated_on_opening_and_matches_the_tables(tmp_path):
-    sessions = open_store(tmp_path / "s.db")
-    engine = sessions.kw["bind"]
-    assert current_revision(engine) == head_revision() == "0009"
-    with engine.connect() as c:
-        assert compare_metadata(MigrationContext.configure(c), Base.metadata) == []
-        assert c.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
-        assert c.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
-    open_store(tmp_path / "s.db")  # opening again changes nothing
+def test_opening_makes_the_collections_and_indexes_and_changes_nothing_again():
+    store = open_store()
+    assert {"datasets", "jobs", "results", "events", "ledger", "workers", "hub"} <= set(
+        store.db.list_collection_names()
+    )
+    indexes = store.db.jobs.index_information()
+    open_store()  # opening again changes nothing
+    assert store.db.jobs.index_information() == indexes
+    unique = store.db.results.index_information()["record_hash_1"]
+    assert unique["unique"] is True
+
+
+def test_documents_are_moved_forward_to_the_present_shape(hub, monkeypatch):
+    queued = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    assert hub.store.db.jobs.find_one()["v"] == 1
+    monkeypatch.setattr(Job, "shape", 2)
+    monkeypatch.setitem(store_module.SHAPES, "jobs", [lambda doc: doc | {"note": "moved"}])
+    store = open_store(database=hub.store.name)
+    doc = store.db.jobs.find_one()
+    assert (doc["v"], doc["note"]) == (2, "moved")
+    assert Hub(store).job(queued.id).state == "queued"
+
+
+def test_a_database_of_a_newer_shape_is_refused(hub):
+    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    hub.store.db.jobs.update_many({}, {"$set": {"v": 99}})
+    with pytest.raises(StoreError, match="newer than this rapd3"):
+        open_store(database=hub.store.name)
+
+
+def test_events_are_numbered_in_order_with_no_gaps_when_written_at_once(hub):
+    import threading
+
+    def note(i):
+        for j in range(10):
+            hub.note("test.note", i=i, j=j)
+
+    threads = [threading.Thread(target=note, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    with pytest.raises(NotFound):
+        hub.start_job(new_id(), "w1")  # a refused change gives no number
+    hub.note("test.last")
+    seqs = [e["seq"] for e in hub.events_after(0, 1000)]
+    assert seqs == list(range(1, 42))
+    assert hub.events_after(38) == hub.events_after(0)[38:]
+
+
+def test_a_failed_change_writes_neither_the_change_nor_its_event(hub):
+    with pytest.raises(NotFound):
+        hub.queue_job(pipeline="stub-reduce", requester=PERSON, dataset_id=new_id())
+    assert hub.jobs() == [] and hub.events_after(0) == []
+    hub.note("test.after")
+    assert [e["seq"] for e in hub.events_after(0)] == [1]
+
+
+def test_record_ids_are_object_ids_in_mongodb(hub, dataset):
+    from bson import ObjectId
+
+    job = hub.queue_job(pipeline="stub-reduce", dataset_id=dataset.id, requester=PERSON)
+    doc = hub.store.db.jobs.find_one()
+    assert doc["_id"] == ObjectId(job.id) and doc["dataset_id"] == ObjectId(dataset.id)
+    assert isinstance(job.id, str) and hub.job(job.id).dataset_id == dataset.id
+
+
+def test_one_hub_holds_the_lock_and_one_that_lost_it_cannot_write(hub):
+    other = open_store(database=hub.store.name)
+    assert hub.store.take_lock("pid 1 on a")
+    assert not other.take_lock("pid 2 on b")
+    assert other.lock_holder() == "pid 1 on a"
+    hub.note("test.held")
+    assert other.take_lock("pid 2 on b", stopped="pid 1 on a")  # it was known to have stopped
+    with pytest.raises(LockLost):
+        hub.note("test.lost")
+    with pytest.raises(LockLost):
+        hub.store.renew_lock()
+    assert [e["kind"] for e in hub.events_after(0)] == ["test.held"]
+    other.renew_lock()
+    other.release_lock()
+    assert hub.store.lock_holder() is None
+
+
+def test_a_lapsed_lock_is_taken(hub, monkeypatch):
+    monkeypatch.setattr(store_module, "LEASE_S", 0)
+    assert hub.store.take_lock("pid 1 on a")
+    other = open_store(database=hub.store.name)
+    assert other.take_lock("pid 2 on b")
 
 
 # Datasets
@@ -349,3 +428,34 @@ def test_events_are_read_in_pages_by_seq(hub, dataset):
     assert [e["seq"] for e in page] == [3, 4]
     assert all(e["kind"] == "job.queued" for e in page)
     json.dumps(hub.events_after())
+
+
+def test_a_database_belongs_to_the_folder_that_first_used_it(tmp_path):
+    from rapd3.hub.store import remember
+
+    url, database = remember(tmp_path / "a", None, None)
+    assert json.loads((tmp_path / "a" / "store.json").read_text())["database"] == database
+    store = open_store(url, database)
+    store.claim("6b1f80000000000000000aaa")
+    store.claim("6b1f80000000000000000aaa")  # the same folder again
+    with pytest.raises(StoreError, match="belongs to the rapd3 folder of project"):
+        store.claim("6b1f80000000000000000bbb")
+
+
+def test_an_address_is_written_down_without_its_password():
+    from rapd3.hub.store import without_password
+
+    assert (
+        without_password("mongodb://rapd3:s3cret@db.example:27017/?replicaSet=rs0")
+        == "mongodb://rapd3@db.example:27017/?replicaSet=rs0"
+    )
+    assert without_password("mongodb://127.0.0.1:27017/") == "mongodb://127.0.0.1:27017/"
+    assert (
+        without_password(
+            "mongodb://rapd3@h:27017/?replicaSet=rs0&tls=true&tlsCertificateKeyFilePassword=k"
+        )
+        == "mongodb://rapd3@h:27017/?replicaSet=rs0&tls=true"
+    )
+    assert without_password("mongodb://h/?tlsCertificateKeyFilePassword=k&tls=true") == (
+        "mongodb://h/?tls=true"
+    )

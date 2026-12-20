@@ -218,7 +218,7 @@ def test_the_hub_warns_while_a_server_lacks_a_workers_user(sentinel_cluster, tmp
     from rapd3.hub import Hub, open_store
     from rapd3.hub.command import UserCheck
 
-    hub = Hub(open_store(tmp_path / "store.db"))
+    hub = Hub(open_store())
     bus = RedisBus(sentinel_cluster.url, prefix=f"rapd3:t{uuid.uuid4().hex[:8]}:", retry_s=5)
     hub.add_worker("w1")
     hub.set_bus_secret("w1", secret_hash("x"))
