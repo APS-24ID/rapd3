@@ -152,8 +152,10 @@ def mongo_password(user: str | None, path: Path | None = None) -> str | None:
 
 
 def without_password(url: str) -> str:
-    """The address with any password taken out, fit to write down or log."""
-    return re.sub(r"(//[^:/@]+):[^@/]*@", r"\1@", url)
+    """The address with any password taken out, fit to write down or log: the
+    user's, and a TLS key file's (`tlsCertificateKeyFilePassword`)."""
+    url = re.sub(r"(//[^:/@]+):[^@/]*@", r"\1@", url)
+    return re.sub(r"([?&])tlsCertificateKeyFilePassword=[^&]*&?", r"\1", url).rstrip("&?")
 
 
 def client_for(url: str) -> MongoClient:

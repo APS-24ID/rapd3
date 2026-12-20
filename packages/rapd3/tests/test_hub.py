@@ -450,3 +450,12 @@ def test_an_address_is_written_down_without_its_password():
         == "mongodb://rapd3@db.example:27017/?replicaSet=rs0"
     )
     assert without_password("mongodb://127.0.0.1:27017/") == "mongodb://127.0.0.1:27017/"
+    assert (
+        without_password(
+            "mongodb://rapd3@h:27017/?replicaSet=rs0&tls=true&tlsCertificateKeyFilePassword=k"
+        )
+        == "mongodb://rapd3@h:27017/?replicaSet=rs0&tls=true"
+    )
+    assert without_password("mongodb://h/?tlsCertificateKeyFilePassword=k&tls=true") == (
+        "mongodb://h/?tls=true"
+    )

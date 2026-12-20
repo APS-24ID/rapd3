@@ -124,6 +124,17 @@ read from `~/.config/rapd3/mongo-rapd3.password` (mode 600) or
 `$RAPD3_MONGO_PASSWORD`. A database belongs to the folder that first used it, as
 the result files are in that folder; another folder is refused.
 
+rapd3 can also keep its database on a replica set that other systems share. It
+needs a user with the `readWrite` role on its own database and nothing more: no
+cluster-wide or admin privileges, and no change stream beyond its own database.
+Name the replica set, the user's database and any TLS in the address, as MongoDB
+takes them:
+
+```bash
+rapd3 start --database rapd3 \
+  --mongo 'mongodb://rapd3@db1:27017,db2:27017,db3:27017/?replicaSet=NAME&authSource=rapd3&tls=true&tlsCAFile=/path/ca.pem'
+```
+
 MongoDB's database is what to back up: `mongodump --db rapd3 --out <folder>`, and
 always before upgrading rapd3, which moves documents to a new shape when the hub
 next starts and cannot move them back. A worker needs no MongoDB.
