@@ -155,7 +155,7 @@ def tls_redis(tmp_path, tls):
 
 
 def test_a_join_token_works_once_and_not_after_it_expires(tmp_path):
-    hub = Hub(open_store(tmp_path / "s.db"))
+    hub = Hub(open_store())
     token, expires = hub.issue_join("far")
     assert hub.worker("far").state == "offline" and expires > "2026"
     assert hub.redeem_join(token) == "far"
@@ -177,7 +177,7 @@ def test_a_join_token_is_never_taken_for_an_option(tmp_path):
     # read as an option, so it is hex.
     from rapd3.cli import build_parser
 
-    hub = Hub(open_store(tmp_path / "s.db"))
+    hub = Hub(open_store())
     for _ in range(50):
         token, _ = hub.issue_join("far")
         assert len(token) == 64 and int(token, 16) >= 0
@@ -192,7 +192,7 @@ def test_a_join_token_is_never_taken_for_an_option(tmp_path):
 def test_the_workers_address_serves_nothing_but_joining_and_a_jobs_files(tmp_path):
     from rapd3.hub.command import _serve_http
 
-    hub = Hub(open_store(tmp_path / "s.db"))
+    hub = Hub(open_store())
     hub.add_worker("w1")
     port = _free_port()
     _serve_http(make_worker_app(hub, storages={"results": tmp_path}), port)
@@ -232,7 +232,7 @@ def test_a_worker_joins_over_https_and_runs_a_job_through_redis_with_tls(
     from rapd3.hub.dispatch import Dispatcher
 
     monkeypatch.setattr(bus_module, "CREDENTIALS", tmp_path / "config")
-    hub = Hub(open_store(tmp_path / "store.db"), pipelines=lambda n: stubs[n])
+    hub = Hub(open_store(), pipelines=lambda n: stubs[n])
     bus = RedisBus(tls_redis, prefix="rapd3:t:", ca=str(tls.ca), retry_s=10)
     started = SimpleNamespace(redis=tls_redis, redis_for_workers=None, site="t")
     options = {

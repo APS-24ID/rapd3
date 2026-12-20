@@ -12,12 +12,12 @@ import pytest
 import uvicorn
 
 from rapd3.bus import LocalBus
-from rapd3.contract import ledger
 from rapd3.hub import FINAL, Hub, open_store
 from rapd3.hub.api import make_app
 from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.command import follow, storage_for
 from rapd3.hub.dispatch import Dispatcher
+from rapd3.hub.store import remember, stored_ledger
 from rapd3.planner import Planner
 from rapd3.planner.dimple import DimpleAfterReduce
 from rapd3.worker import Worker
@@ -49,7 +49,10 @@ class Place:
     def __init__(self, tmp_path, stubs):
         self.stubs = stubs
         self.hub = Hub(
-            open_store(tmp_path / "store.db"), pipelines=_finder(stubs), project_id=PROJECT
+            # a folder's database, as `rapd3 start` names it in store.json
+            open_store(*remember(tmp_path, None, None)),
+            pipelines=_finder(stubs),
+            project_id=PROJECT,
         )
         self.planner = Planner(
             self.hub,
@@ -184,7 +187,7 @@ def test_process_follows_a_job_live_to_its_result(place, nxmx):
     result_id = place.client.job(job["job_id"])["result_id"]
     document = place.client.result(result_id)
     head = httpx.get(f"{place.url}/ledger/head").json()
-    entries = ledger.read(Path(place.hub.sessions.kw["bind"].url.database))
+    entries = stored_ledger(place.hub.store)
     assert head == {"seq": 1, "entry_hash": entries[0].entry_hash}
     assert entries[0].record_hash == document["record_hash"]
 

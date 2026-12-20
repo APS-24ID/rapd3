@@ -36,7 +36,7 @@ def signal(state, ref="r1", **extra):
 @pytest.fixture
 def hub(tmp_path, stubs):
     clock = Ticking()
-    hub = Hub(open_store(tmp_path / "store.db"), pipelines=lambda n: stubs[n], clock=clock)
+    hub = Hub(open_store(), pipelines=lambda n: stubs[n], clock=clock)
     hub.clock_set = clock
     return hub
 
@@ -140,7 +140,7 @@ def test_a_complete_dataset_starts_its_standard_reduction_once(hub, nxmx):
 def test_the_dispatcher_acts_on_signals_and_again_on_those_read_before_a_restart(
     tmp_path, stubs, new_bus
 ):
-    hub = Hub(open_store(tmp_path / "store.db"), pipelines=lambda n: stubs[n])
+    hub = Hub(open_store(), pipelines=lambda n: stubs[n])
     bus = new_bus()
     dispatcher = Dispatcher(hub, bus, storages={"results": tmp_path})
     bus.add("signals", "signal.dataset", signal("started"), sender=SENDER, msg_id="m1")
