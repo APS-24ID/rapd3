@@ -1,5 +1,7 @@
 # A shared record that others read, beside the hub's private working store
 
+_Superseded in part on 2026-12-20 by ADR 0015: MongoDB is rapd3's only database, and an outlet process writes the records NE-CAT's remote system reads. The rules here for records others read (one writer, versioned and published shapes, shared object ids, RAPD 2's database never written) still apply, now to the outlet's records._
+
 The hub keeps its own private working store for work in progress: the queue, job leases and worker check-ins. No other system reads it. Beside it, rapd3 writes a shared record: the permanent record of sessions, datasets, dataset groups, results, projects and samples. Other systems, such as NE-CAT's remote system, read the shared record to display rapd3's results, and only rapd3 writes to it. A private store alone gives too little permanence and too little interoperability. Letting other systems write would bring back RAPD 2's problem: record shapes that every part depends on and nobody owns.
 
 Every shared record carries its kind and a record version, a number naming the shape it is written in. A change that only adds fields keeps the version, and any other change raises it. While a shape is changing, rapd3 can write a record in both the old and the new version, so each system that reads it moves over when it is ready. Readers ignore fields they do not know. The shapes are published, one definition per kind and version.
