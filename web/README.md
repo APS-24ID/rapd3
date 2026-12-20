@@ -1,0 +1,35 @@
+# rapd3's website
+
+The pages people open to see rapd3 at work (`docs/research/rapd3-web-design.md`).
+An Angular application, built in CI and put in the `rapd3` wheel; the hub serves it
+at every address outside `/api/`. Nothing at install or run time needs Node.
+
+It reads only the hub's HTTP interface, through a client typed from the hub's
+OpenAPI description (`src/app/api/schema.d.ts`, made by `npm run client`), and
+follows the hub's events: each page reads its state with the event seq it was read
+at (`Rapd3-Event-Seq`), then opens one stream from there (section 6).
+
+## Working on it
+
+Node 22.22, 24.15 or 26 and npm, then, in this folder:
+
+```bash
+npm ci                 # the packages, into node_modules/
+npm start              # http://localhost:4200, with /api passed to a hub on 127.0.0.1:8730
+npm test               # the unit tests (Vitest)
+npm run build          # into packages/rapd3/src/rapd3/web/static/, which the hub serves
+npm run client         # after changing the hub's API: the typed client again
+```
+
+`npm start` needs a hub (`rapd3 start`). CI fails if `schema.d.ts` differs from what
+`npm run client` makes, if a test fails, or if the first load is over 300 kB.
+
+## What is here
+
+| Path | What |
+|---|---|
+| `src/app/api/` | The typed client and the reads pages start from |
+| `src/app/live/stream.ts` | A page's one event stream: opens after a seq, resumes, says live, reconnecting or offline |
+| `src/app/datasets/` | Recent datasets, newest first, a page at a time (standing in for beamline status in M1) |
+| `src/app/dataset/` | A dataset with its processing, live: its state is a pure function of the read and the events after it (`dataset-state.ts`) |
+| `src/testing/` | Made-up records in the hub's shapes, and a fake hub and streams |

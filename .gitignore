@@ -6,3 +6,7 @@ dist/
 build/
 .pytest_cache/
 .ruff_cache/
+# The website: its packages, its build cache, and the built site CI puts in the wheel
+web/node_modules/
+web/.angular/
+packages/rapd3/src/rapd3/web/static/

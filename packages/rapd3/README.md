@@ -312,8 +312,8 @@ dataset with every job on it, each with its result's key figures and the jobs
 that took its result as an input (`used_by`, as DIMPLE takes a reduction's);
 `GET /jobs`, `/jobs/{id}` and `POST /jobs/{id}/cancel`; `GET /results/{id}` and
 its files at `/results/{id}/files/{name}`; `GET /ledger` and `/ledger/head`; the
-event log in pages at `GET /events?after=` or live as Server-Sent Events at `GET
-/events/stream`, resuming from `Last-Event-ID` and filtered by `job_id`,
+event log in pages at `GET /events?after=`, also only a dataset's or a job's
+(`dataset_id`, `job_id`), or live as Server-Sent Events at `GET /events/stream`, resuming from `Last-Event-ID` and filtered by `job_id`,
 `dataset_id` and `kind` (repeatable; `kind=job.` is every `job.*` event). Every
 other read carries the event log's head, read just before it, in the
 `Rapd3-Event-Seq` header: a page reads its state, then follows the stream from
@@ -321,6 +321,11 @@ there and misses nothing. `POST /pool/workers/{name}` adds a worker and shows it
 token once; the hub keeps only its hash. A worker uploads a result's files with
 `PUT /jobs/{id}/{attempt}/files/{name}` and its token, which works only for the
 job it holds. Reads never wait on writes: each reads one snapshot of the database.
+
+Every address outside `/api/` is the website (`web/` in the repository), whose
+built files the wheel carries in `rapd3/web/static/`: the hub sends a file that is
+there, and `index.html` for any page address, such as `/datasets/{id}`. A rapd3
+built without the website says so at `/`.
 
 ## The message layer: `rapd3.bus`
 

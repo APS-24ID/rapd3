@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
@@ -39,6 +39,12 @@ API = "/api/v1"
 # Every read a page starts from carries the event log's head as it was just before
 # the read (web design, section 6): following the stream from it misses nothing.
 SEQ_HEADER = "Rapd3-Event-Seq"
+# The website, built in CI and put in the wheel (web design, section 9)
+SITE = Path(__file__).resolve().parents[1] / "web" / "static"
+NO_SITE = """<!doctype html><meta charset="utf-8"><title>rapd3</title>
+<p>This installation of rapd3 has no website: it was built without it.
+The hub's API is at <a href="/api/v1/docs">/api/v1/docs</a>.</p>
+"""
 
 
 class NewDataset(BaseModel):
@@ -77,6 +83,105 @@ class Join(BaseModel):
 class Cancel(BaseModel):
     reason: str = "cancelled"
     by: str = "local"
+
+
+# What the website reads, described in full so that its client, generated from
+# `/api/v1/openapi.json`, is typed (web design, section 9). Every field is always
+# sent, so each is required in the description, even one that may be null.
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class LocationOut(Out):
+    storage: str
+    key: str
+    original: bool = True
+    added: str | None = None
+
+
+class DatasetOut(Out):
+    dataset_id: str
+    created: str
+    source: str | None = None
+    source_dataset_id: str | None = None
+    kind: str
+    state: str = Field(description="anticipated, collecting, complete, aborted or withdrawn")
+    first: int | None = None
+    last: int | None = None
+    locations: list[LocationOut]
+
+
+class DatasetPage(Out):
+    datasets: list[DatasetOut] = Field(description="newest first")
+    next: str | None = Field(description="the `before` of the next page; none on the last")
+
+
+class ResultFigures(Out):
+    """A result's key figures, as a list or a row shows them."""
+
+    result_id: str
+    attempt: int
+    question: str
+    outcome: str = Field(description="succeeded or negative")
+    created: str
+    record_hash: str
+    space_group_number: int | None = None
+    space_group: str | None = Field(None, description="Hermann–Mauguin symbol")
+    d_high: float | None = Field(None, description="Å")
+    percent_possible: float | None = None
+    negative_reason: str | None = None
+    negative_message: str | None = None
+
+
+class JobOut(Out):
+    job_id: str
+    dataset_id: str | None = None
+    question: str
+    pipeline: str
+    settings: dict
+    requester: dict
+    priority: int
+    standard: bool
+    state: str = Field(description="queued, running, succeeded, negative, failed, cancelled, lost")
+    attempt: int
+    worker: str | None = None
+    waits_for: str | None = None
+    time_limit_s: float
+    cancel_requested: str | None = None
+    queued_at: str
+    started_at: str | None = None
+    ended_at: str | None = None
+    step: str | None = Field(None, description="the last step reported")
+    reason: str | None = None
+    partial: dict | None = Field(None, description="the summary so far, while it runs")
+    waiting: dict | None = Field(
+        None, description='why no worker has taken it: {"why", "message", "workers"}'
+    )
+    result_id: str | None = None
+    inputs: list[dict] | None = None
+
+
+class ProcessingJob(JobOut):
+    result: ResultFigures | None = None
+    used_by: list[str] = Field(description="the jobs that took this job's result as an input")
+
+
+class Processing(Out):
+    dataset: DatasetOut
+    jobs: list[ProcessingJob] = Field(description="oldest first")
+
+
+class EventOut(Out):
+    """One event of the log. Its other fields depend on its kind."""
+
+    model_config = ConfigDict(extra="allow", json_schema_serialization_defaults_required=True)
+    seq: int
+    at: str
+    kind: str
+    dataset_id: str | None = None
+    job_id: str | None = None
 
 
 def dataset_dict(d: Dataset) -> dict:
@@ -118,6 +223,7 @@ JOB_FIELDS = (
     "partial",
     "result_id",
     "inputs",
+    "waiting",
 )
 
 
@@ -130,6 +236,8 @@ def result_figures(r) -> dict | None:
     at `/results/{result_id}`."""
     if r is None:
         return None
+    summary = r.document.get("summary") or {}
+    symmetry = summary.get("cell_symmetry") or {}
     return {
         "result_id": r.id,
         "attempt": r.attempt,
@@ -138,9 +246,11 @@ def result_figures(r) -> dict | None:
         "created": r.created,
         "record_hash": r.record_hash,
         "space_group_number": r.space_group_number,
+        "space_group": (symmetry.get("space_group") or {}).get("symbol"),
         "d_high": r.d_high,
         "percent_possible": r.percent_possible,
         "negative_reason": r.negative_reason,
+        "negative_message": (summary.get("negative") or {}).get("message"),
     }
 
 
@@ -177,13 +287,15 @@ def make_app(
     prepare_worker=None,
     forget_worker=None,
     only: frozenset[str] | None = None,
+    site: Path | None = SITE,
 ) -> FastAPI:
     """The app. `worker_bus(name)` says what a worker is told of the message layer
     when it joins: on Redis, its own user and password; `prepare_worker(name)` gives,
     as a join token is made, what an administrator must do first (on Redis, the
     commands that make its user); `forget_worker(name)`, as it is removed, what
     undoes that. `only`: serve these paths alone (under `/api/v1`), and no
-    description of the API."""
+    description of the API, nor the website. `site`: the website's built files,
+    served at every address outside `/api/`."""
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
     app = FastAPI(
@@ -230,7 +342,7 @@ def make_app(
         dataset, created = hub.add_dataset(**new.model_dump())
         return dataset_dict(dataset) | {"new": created}
 
-    @api.get("/datasets")
+    @api.get("/datasets", response_model=DatasetPage)
     def list_datasets(
         state: str | None = None,
         beamline: str | None = None,
@@ -255,11 +367,11 @@ def make_app(
             "next": page[-1].id if len(page) == limit else None,
         }
 
-    @api.get("/datasets/{dataset_id}")
+    @api.get("/datasets/{dataset_id}", response_model=DatasetOut)
     def get_dataset(dataset_id: str) -> dict:
         return dataset_dict(found(hub.dataset, dataset_id))
 
-    @api.get("/datasets/{dataset_id}/processing")
+    @api.get("/datasets/{dataset_id}/processing", response_model=Processing)
     def dataset_processing(dataset_id: str) -> dict:
         """The dataset and every job on it, oldest first: each with its settings, its
         state, its result's key figures, and the jobs that took its result as an
@@ -286,7 +398,7 @@ def make_app(
     def queue_job(new: NewJob) -> dict:
         return job_dict(found(hub.queue_job, **new.model_dump()))
 
-    @api.get("/jobs")
+    @api.get("/jobs", response_model=list[JobOut])
     def list_jobs(
         state: str | None = None,
         waits_for: str | None = None,
@@ -296,7 +408,7 @@ def make_app(
         found = hub.jobs(state=state, limit=limit, waits_for=waits_for, dataset_id=dataset_id)
         return [job_dict(j) for j in found]
 
-    @api.get("/jobs/{job_id}")
+    @api.get("/jobs/{job_id}", response_model=JobOut)
     def get_job(job_id: str) -> dict:
         return job_dict(found(hub.job, job_id))
 
@@ -508,9 +620,17 @@ def make_app(
         head = ledger_rules.head(hub.ledger())
         return {"seq": head[0], "entry_hash": head[1]} if head else {"seq": 0, "entry_hash": None}
 
-    @api.get("/events")
-    def events(after: int = 0, limit: int = Query(500, le=5000)) -> list[dict]:
-        return hub.events_after(after, limit)
+    @api.get("/events", response_model=list[EventOut])
+    def events(
+        after: int = 0,
+        limit: int = Query(500, le=5000),
+        dataset_id: str | None = None,
+        job_id: str | None = None,
+    ) -> list[dict]:
+        """Events after `after`, oldest first; only a dataset's or a job's, if asked.
+        A page reads a dataset's past events beside its state, then follows the
+        stream from the seq that read gave (web design, section 6)."""
+        return hub.events_after(after, limit, dataset_id=dataset_id, job_id=job_id)
 
     @api.get("/events/stream", response_class=EventSourceResponse)
     async def stream(
@@ -552,7 +672,37 @@ def make_app(
     if only is not None:
         api.routes[:] = [r for r in api.routes if getattr(r, "path", None) in only]
     app.include_router(api)
+    if only is None and site is not None:
+        _serve_site(app, site)
     return app
+
+
+def _serve_site(app: FastAPI, root: Path) -> None:
+    """The website's files, and `index.html` for any page address, such as
+    `/datasets/{id}`: the page itself reads the address. A missing file with a
+    suffix is not found, not a page; so is anything under `/api/`."""
+    root = root.resolve()
+
+    @app.api_route(
+        "/api/{rest:path}",
+        methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+        include_in_schema=False,
+    )
+    def not_in_api(rest: str):
+        raise HTTPException(404, "Not Found")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def page(path: str):
+        index = root / "index.html"
+        if not index.is_file():
+            return HTMLResponse(NO_SITE, status_code=503)
+        if path:
+            file = (root / path).resolve()
+            if file.is_relative_to(root) and file.is_file():
+                return FileResponse(file)
+            if "." in path.rsplit("/", 1)[-1]:
+                raise HTTPException(404, "Not Found")
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 # What workers on other machines reach (decision 36, as amended 2026-12-14)
@@ -575,3 +725,17 @@ def make_worker_app(hub: Hub, **options) -> FastAPI:
     description. Served over HTTPS on its own address; everything else stays on
     localhost until sign-in (decision 36)."""
     return make_app(hub, only=WORKER_PATHS, **options)
+
+
+def openapi_document() -> dict:
+    """The API's description, as `/api/v1/openapi.json` gives it, made without a hub:
+    the website's typed client is generated from it (web design, section 9)."""
+    return make_app(None, site=None).openapi()  # type: ignore[arg-type]
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    json.dump(openapi_document(), sys.stdout, indent=2, ensure_ascii=False)
+    sys.stdout.write("\n")
