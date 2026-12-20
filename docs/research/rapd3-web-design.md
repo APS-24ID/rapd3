@@ -413,15 +413,15 @@ With a `fresh` free set, the R-free line reads "R-free 0.214 (free set not match
 
 ## 11. What the hub's API needs for these pages
 
-The API has datasets, jobs, results, files, the pool, the ledger and the event log (`rapd3.hub.api`). The pages need these additions. They are listed here, not made: the store is being rewritten for MongoDB (ADR 0015), and each addition belongs with that work or with its milestone.
+The API has datasets, jobs, results, files, the pool, the ledger and the event log (`rapd3.hub.api`). The pages need these additions; each belongs with its milestone. *Made 2026-12-20, for M1:* the API under `/api/v1/`; `GET /api/v1/datasets` with `state`, `beamline`, `session_id` and `since`, in pages; `GET /api/v1/datasets/{id}/processing`, which is both the dataset-with-jobs read and the every-job-and-result read below; the `Rapd3-Event-Seq` header on every read; and the stream's `kind` filter. The stream's beamline filter waits for beamline on job events (M2, with session).
 
 | Need | For | Milestone |
 |---|---|---|
-| The API under `/api/v1/` | Page addresses and API addresses must not collide (section 9) | M1 |
-| `GET /datasets` with filters (beamline, session, state, since) and paging | Status, session and user start pages | M1 |
-| A dataset with its jobs and their results' key figures in one read | Dataset page and rows | M1 |
-| The event sequence number with every read a page starts from | "First the state, then the stream" (section 6) | M1 |
-| Stream filters by session, beamline and event kind, beside `job_id` and `dataset_id` | One stream per page | M1 (beamline), M2 (session) |
+| The API under `/api/v1/` | Page addresses and API addresses must not collide (section 9) | M1, made |
+| `GET /datasets` with filters (beamline, session, state, since) and paging | Status, session and user start pages | M1, made |
+| A dataset with its jobs and their results' key figures in one read | Dataset page and rows | M1, made (`/datasets/{id}/processing`) |
+| The event sequence number with every read a page starts from | "First the state, then the stream" (section 6) | M1, made (`Rapd3-Event-Seq` header) |
+| Stream filters by session, beamline and event kind, beside `job_id` and `dataset_id` | One stream per page | Kind made; beamline and session in M2, with the events that carry them |
 | Session id and beamline on dataset and job events | Filtering and placing rows (P 3.4 already plans session and group ids from M2) | M2 |
 | `GET /me`: the person, staff flag and groups | Start page, what to list | M2 |
 | Sign-in routes and the session cookie, beside bearer tokens | Section 7 | M2 |
@@ -430,7 +430,7 @@ The API has datasets, jobs, results, files, the pool, the ledger and the event l
 | A worker's heartbeat age, pipelines, ranks, holds and current step | Pool page | M3 to M4 |
 | The queue in the order jobs will be given out | Jobs page | M4 |
 | People's names by id, for "asked by" | Result page (names are never in the result, ADR 0007) | M2 |
-| Every job and result on a dataset, with its settings and which one DIMPLE used, in one read | Session rows, opened | M1 |
+| Every job and result on a dataset, with its settings and which one DIMPLE used, in one read | Session rows, opened | M1, made (`/datasets/{id}/processing`, `used_by`) |
 | The sample camera's picture at collection, with the beam position | Session rows, opened | Open (section 13) |
 
 ## 12. Order of work

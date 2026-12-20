@@ -470,14 +470,16 @@ class SentinelCluster:
     def server_at(self, port: int) -> "RedisServer":
         return next(s for s in self.servers if s.port == port)
 
-    def settle(self, *, timeout: float = 30) -> None:
+    def settle(self, *, timeout: float = 90) -> None:
         """Wait until the Sentinels agree on a master that knows two linked replicas, and
-        each Sentinel sees both replicas and the other two Sentinels."""
+        each Sentinel sees both replicas and the other two Sentinels. A Sentinel finds
+        replicas by asking the master every 10 s, so a slow machine can take a while."""
         import time
 
         import redis
 
         deadline = time.monotonic() + timeout
+        last = "nothing yet"
         while True:
             try:
                 port = self.master_port()
@@ -486,6 +488,13 @@ class SentinelCluster:
                     v for k, v in info.items() if k.startswith("slave") and v["state"] == "online"
                 ]
                 states = [self._sentinel(p).sentinel_master(MASTER) for p, _ in self.sentinels]
+                last = (
+                    f"master {port} with {len(linked)} linked replicas; Sentinels see "
+                    + ", ".join(
+                        f"{st['num-slaves']} replicas and {st['num-other-sentinels']} Sentinels"
+                        for st in states
+                    )
+                )
                 if (
                     info["role"] == "master"
                     and len(linked) == 2
@@ -498,10 +507,10 @@ class SentinelCluster:
                     and len(self.replicas_up()) == 2
                 ):
                     return
-            except (redis.RedisError, RuntimeError, KeyError):
-                pass
+            except (redis.RedisError, RuntimeError, KeyError) as error:
+                last = f"{type(error).__name__}: {error}"
             if time.monotonic() > deadline:
-                raise RuntimeError("the Sentinels did not settle")
+                raise RuntimeError(f"the Sentinels did not settle in {timeout:.0f} s: {last}")
             time.sleep(0.1)
 
     def replicas_up(self) -> list[int]:

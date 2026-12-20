@@ -6,6 +6,8 @@ from pathlib import Path
 
 import httpx
 
+API = "/api/v1"
+
 
 def _ssl_context(ca):
     import ssl
@@ -31,8 +33,10 @@ class HubClient:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.url = url.rstrip("/")
         verify = _ssl_context(ca) if ca else True
+        # Paths below, and the file addresses the hub gives (`jobs/.../files/...`),
+        # are relative to the API's root.
         self.http = httpx.Client(
-            base_url=self.url, headers=headers, timeout=timeout_s, verify=verify
+            base_url=self.url + API, headers=headers, timeout=timeout_s, verify=verify
         )
 
     def _call(self, method: str, path: str, **kw) -> dict | list:
@@ -116,6 +120,13 @@ class HubClient:
 
     def project_files(self, project_id: str) -> list[dict]:
         return self._call("GET", f"/projects/{project_id}/files")
+
+    def datasets(self, **filters) -> dict:
+        """A page of datasets, newest first: `{"datasets": [...], "next": ...}`."""
+        return self._call("GET", "/datasets", params={k: v for k, v in filters.items() if v})
+
+    def dataset_processing(self, dataset_id: str) -> dict:
+        return self._call("GET", f"/datasets/{dataset_id}/processing")
 
     def jobs(self, **filters) -> list[dict]:
         return self._call("GET", "/jobs", params={k: v for k, v in filters.items() if v})
