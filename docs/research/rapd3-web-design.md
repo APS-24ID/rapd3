@@ -107,6 +107,14 @@ The session's datasets, newest first, one row each. Rows update live, so the pag
 - the key figures from the standard reduction's summary, as soon as they arrive: space group, resolution (`resolution.d_high`), completeness, CC½ and I/σ(I) in the outer shell. For DIMPLE: R-free after refinement, and the top blob's peak in σ.
 - a negative result's reason in words (`Negative.message`), for example "could not index".
 
+A row opens to show more, without leaving the page (decided 2026-12-20, after the mockups):
+
+- **the sample's picture at collection**, from the beamline's sample camera, with the beam's position marked. Where the picture comes from is open (section 13);
+- **every integration or processing run on the dataset's data**: the standard reduction, reruns with other settings and other programs. Each shows its pipeline and settings, its state, its headline result and a link to its result page. The run DIMPLE used is marked. The collapsed row shows that run, with a count of the others ("+2");
+- **DIMPLE's headline figures**: R-work, R-free and the number of unmodelled blobs, with a link to the result.
+
+The mockup also shows a "Run again with other settings…" button there. It appears only to people who may request jobs (section 13, question 3).
+
 ### 5.4 Dataset, with its live processing
 
 Answers "what happened to this dataset, and what is happening now?"
@@ -422,6 +430,8 @@ The API has datasets, jobs, results, files, the pool, the ledger and the event l
 | A worker's heartbeat age, pipelines, ranks, holds and current step | Pool page | M3 to M4 |
 | The queue in the order jobs will be given out | Jobs page | M4 |
 | People's names by id, for "asked by" | Result page (names are never in the result, ADR 0007) | M2 |
+| Every job and result on a dataset, with its settings and which one DIMPLE used, in one read | Session rows, opened | M1 |
+| The sample camera's picture at collection, with the beam position | Session rows, opened | Open (section 13) |
 
 ## 12. Order of work
 
@@ -443,4 +453,5 @@ The plan gives the page 6 to 8 weeks: 3 to 4 in M1, 1 to 2 in M2, 1 in M3 and 1 
 3. **Requesting jobs from the page.** The plan says the page takes requests, with forms generated from each pipeline's settings schema (R 5.6). This note holds that back until after M6, because the command line and agents already take requests. *Recommendation:* staff-only reruns with changed settings in M4, users after M6.
 4. **RAPD 2 beside rapd3 for staff during M5.** M5's comparison is a report (P M5). Should the status page also link a dataset to RAPD 2's result for the same run? It would read RAPD 2's database, which only remote does today. *Recommendation:* no; keep it in the report.
 5. **Phase 2.** Snapshots, indexing and strategies (from `rapd3-strategy`) will add questions with their own views and a diffraction image display. The dataset page is laid out so they appear as more job cards, and the session row gains a strategy column. Designed when phase 2 is planned.
-6. **Notifications.** Not in phase 1 (ADR 0013). A browser notification when a watched dataset finishes would be a page feature, not a new consumer, and could come cheaply after M6.
+6. **The sample picture.** The opened session row shows the sample camera's picture taken at collection, with the beam's position. rapd3 does not receive it today. It would come with the dataset from the collection system, or be read from where the beamline stores it, and be kept as a file of the dataset. To decide with the beamline's control software. *Needed in M2, with the session page.*
+7. **Notifications.** Not in phase 1 (ADR 0013). A browser notification when a watched dataset finishes would be a page feature, not a new consumer, and could come cheaply after M6.
