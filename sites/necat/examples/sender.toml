@@ -77,12 +77,19 @@ aborted = "aborted"     # unconfirmed name
 [kinds]
 run = "run"
 
-# rapd3's own Redis, where signals are sent (decision 39). Leave this section out
-# and the sender only logs. The user is made by an administrator from
-# `rapd3 redis --site necat --sender rapd3-sender-a`.
+# rapd3's Redis, where signals are sent (decision 39). Leave this section out and
+# the sender only logs. The user is made by an administrator, on every server, from
+# `rapd3 redis --site necat --sender rapd3-sender-a`. The url is one server,
+# redis://HOST:6379/0, or Sentinels and the master's name; rediss for TLS.
 # [rapd3]
-# url = "rediss://rapd3-hub.example.org:6380/0"
+# url = "redis+sentinel://sentinel-1.example.org:26379,sentinel-2.example.org:26379,sentinel-3.example.org:26379/rapd3-primary/0"
 # site = "necat"
 # username = "rapd3-sender-a"
 # password_file = "~/.config/rapd3/redis-rapd3-sender-a.password"
+# sentinel_password_file = "~/.config/rapd3/sentinel.password"  # if the Sentinels ask
+# TLS is a setting: rediss+sentinel:// for TLS to the Sentinels and the servers
+# (?sentinel_tls=no or yes to set the Sentinels apart; ?check_hostname=no if the
+# certificates do not name the addresses the Sentinels give), then:
 # ca = "~/.config/rapd3/ca.pem"
+# cert = "~/.config/rapd3/sender.pem"   # if Redis asks clients for a certificate
+# key = "~/.config/rapd3/sender.key"

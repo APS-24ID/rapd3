@@ -27,11 +27,11 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ matrix.python }}
-      # Redis for the message layer's tests; without it they are skipped. Ubuntu's is
-      # Redis 7.0, which has no CLIENT SETINFO, and Homebrew's is newer, so the
-      # workers' users are tested both without that rule and with it.
+      # Redis and its Sentinel for the message layer's tests; without them they are
+      # skipped. Ubuntu's is Redis 7.0, which has no CLIENT SETINFO, and Homebrew's is
+      # newer, so the workers' users are tested both without that rule and with it.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y redis-server && redis-server --version
+        run: sudo apt-get update && sudo apt-get install -y redis-server redis-sentinel && redis-server --version
       - if: runner.os == 'macOS'
         run: brew install redis && redis-server --version
       # MongoDB, which the hub keeps its record in (ADR 0015): MongoDB's own build,

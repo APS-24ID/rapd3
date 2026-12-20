@@ -7,7 +7,8 @@ so a reader that crashes gets it again; every handler is safe to repeat.
 
 `LocalBus` keeps all of it in one SQLite file, for a single machine with no Redis.
 `RedisBus` keeps it in Redis or Valkey, for workers on other machines (M3,
-decision 35); `open_bus` chooses.
+decision 35): one server, or a master and its replicas behind Sentinel (decision 39,
+amended); `open_bus` chooses.
 """
 
 import os
@@ -69,9 +70,22 @@ def prefix_for(site: str) -> str:
 def redis_password(user: str | None, path: Path | None = None) -> str | None:
     """A Redis password: from `$RAPD3_REDIS_PASSWORD`, else from a file readable by
     its owner alone, `~/.config/rapd3/redis-<user>.password` unless named."""
-    if os.environ.get("RAPD3_REDIS_PASSWORD"):
-        return os.environ["RAPD3_REDIS_PASSWORD"]
-    path = path or (CREDENTIALS / f"redis-{user or 'default'}.password")
+    return _secret(
+        "RAPD3_REDIS_PASSWORD", path or (CREDENTIALS / f"redis-{user or 'default'}.password")
+    )
+
+
+def sentinel_password_for(user: str | None, path: Path | None = None) -> str | None:
+    """The Sentinels' own password, if they ask for one: from `$RAPD3_SENTINEL_PASSWORD`,
+    else from `~/.config/rapd3/sentinel-<user>.password`, readable by its owner alone."""
+    return _secret(
+        "RAPD3_SENTINEL_PASSWORD", path or (CREDENTIALS / f"sentinel-{user or 'default'}.password")
+    )
+
+
+def _secret(variable: str, path: Path) -> str | None:
+    if os.environ.get(variable):
+        return os.environ[variable]
     if not path.exists():
         return None
     if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
@@ -87,22 +101,45 @@ def open_bus(
     username: str | None = None,
     password: str | None = None,
     ca: str | None = None,
+    sentinel_password: str | None = None,
+    cert: str | None = None,
+    key: str | None = None,
 ) -> "Bus":
     """`RedisBus` when a Redis address is given, else `LocalBus` in the file `local`.
 
     The address names the user, never the password: `redis://rapd3-hub@host:6379/0`,
-    or `rediss://` for TLS.
+    `redis+sentinel://rapd3-hub@s1,s2,s3/MASTER/0` through Sentinel, and `rediss` for
+    TLS (`rapd3.bus.address`). `ca`, `cert` and `key` are used only with TLS.
     """
     if not redis:
         return LocalBus(local, prefix=prefix_for(site))
-    from urllib.parse import urlsplit
-
+    from rapd3.bus.address import parse
     from rapd3.bus.redis_bus import RedisBus
 
-    username = username or urlsplit(redis).username
+    address = parse(redis)
+    username = username or address.username
     if password is None:
         password = redis_password(username)
-    return RedisBus(redis, prefix=prefix_for(site), username=username, password=password, ca=ca)
+    if sentinel_password is None and address.sentinel:
+        sentinel_password = sentinel_password_for(address.sentinel_user)
+    return RedisBus(
+        redis,
+        prefix=prefix_for(site),
+        username=username,
+        password=password,
+        ca=ca,
+        sentinel_password=sentinel_password,
+        cert=cert,
+        key=key,
+    )
 
 
-__all__ = ["Bus", "LocalBus", "Message", "open_bus", "prefix_for", "redis_password"]
+__all__ = [
+    "Bus",
+    "LocalBus",
+    "Message",
+    "open_bus",
+    "prefix_for",
+    "redis_password",
+    "sentinel_password_for",
+]

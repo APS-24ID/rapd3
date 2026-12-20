@@ -95,8 +95,11 @@ def run_follow(args: argparse.Namespace) -> int:
                 username=t.username,
                 password=t.password(),
                 ca=str(t.ca) if t.ca else None,
+                sentinel_password=t.sentinel_password(),
+                cert=str(t.cert) if t.cert else None,
+                key=str(t.key) if t.key else None,
             )
-        except (ConfigError, OSError) as e:
+        except (ConfigError, OSError, ValueError) as e:
             print(f"rapd3-necat: rapd3's Redis: {e}", file=sys.stderr)
             return 2
     log.info(

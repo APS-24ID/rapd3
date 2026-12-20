@@ -498,6 +498,53 @@ def test_redis_restarted_between_a_finish_and_its_confirmation_loses_no_result(
     assert bus.pending("w1", "jobs:w1") == []  # acknowledged only once recorded
 
 
+@pytest.mark.parametrize("lost", [False, True], ids=["finish-replicated", "finish-lost"])
+def test_a_failover_between_a_finish_and_its_confirmation_loses_no_result(
+    tmp_path, stub, own_cluster, running, nxmx, lost
+):
+    """The master is killed after the worker's `job.finished` and before the hub's
+    `job.recorded`. Replication is asynchronous, so the new master may hold the finish
+    or not: with `lost`, it does not (removed from the new master, as the tail a
+    failover drops), and the worker's resending must bring it."""
+    import redis as redis_py
+
+    from rapd3.bus.redis_bus import RedisBus
+
+    STUB["stub-reduce"] = stub
+    hub = Hub(open_store(), pipelines=lambda n: {"stub-reduce": stub}[n])
+    bus = RedisBus(own_cluster.url, prefix="rapd3:t:", retry_s=30)
+    results = tmp_path / "results"
+    dispatcher = Dispatcher(hub, bus, storages={"results": results}, expiry_s=15)
+    hub.add_worker("w1")
+    worker_bus = RedisBus(own_cluster.url, prefix="rapd3:t:", retry_s=30)
+    running(_worker(worker_bus, results, expiry_s=15))
+    job = _queue(hub, nxmx)
+    _until(dispatcher, lambda: _state(hub, job) == "running")
+    # The hub stops reading; the worker finishes and waits for the confirmation.
+    deadline = time.monotonic() + 30
+    while not any(m.type == "job.finished" for m in bus.entries("worker-events:w1")):
+        assert time.monotonic() < deadline, "the worker never finished"
+        time.sleep(0.05)
+    assert _state(hub, job) == "running"
+    assert bus.redis.wait(2, 2000) == 2  # the finish is on both replicas
+    new = own_cluster.failover(kill=True)
+    if lost:
+        on_new = redis_py.Redis(port=new, decode_responses=True)
+        finished = [
+            entry_id
+            for entry_id, fields in on_new.xrange("rapd3:t:worker-events:w1")
+            if fields["type"] == "job.finished"
+        ]
+        assert finished and on_new.xdel("rapd3:t:worker-events:w1", *finished) == len(finished)
+    _until(dispatcher, lambda: _state(hub, job) in FINAL)
+    done = hub.job(job.id)
+    assert done.state == "succeeded", done.reason
+    assert len([e for e in hub.events_after() if e["kind"] == "job.finished"]) == 1
+    _until(dispatcher, lambda: hub.worker("w1").state == "idle")
+    assert bus.pending("w1", "jobs:w1") == []  # acknowledged only once recorded
+    assert verify(hub.result(done.result_id), storages={"results": results}).failed is False
+
+
 def test_a_finished_job_judged_lost_meanwhile_is_given_up_and_run_again(place, running, nxmx):
     hub, bus, results, dispatcher, _ = place
     hub.add_worker("w1")

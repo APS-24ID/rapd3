@@ -1,6 +1,6 @@
 # Redis carries the messages between rapd3's own processes
 
-*Decided by the maintainer on 2026-11-30. Supersedes ADR 0002. Amended 2026-12-01: the hub assigns each job to an idle worker through that worker's own stream, instead of workers pulling from a stream per kind and label (see `docs/research/rapd3-redis-signalling.md`, section 6). Amended 2026-12-02: workers take named pipelines and are chosen by rank, with no kinds or labels, and get their Redis users from the hub (ADR 0006). Amended 2026-12-06: each worker reports on its own stream, and acknowledges a job only once the hub confirms it has recorded the result (ADR 0014). Amended 2026-12-14: at NE-CAT, rapd3 runs a Redis server of its own on the hub's machine, not the controls team's (phase 1 plan, decision 39).*
+*Decided by the maintainer on 2026-11-30. Supersedes ADR 0002. Amended 2026-12-01: the hub assigns each job to an idle worker through that worker's own stream, instead of workers pulling from a stream per kind and label (see `docs/research/rapd3-redis-signalling.md`, section 6). Amended 2026-12-02: workers take named pipelines and are chosen by rank, with no kinds or labels, and get their Redis users from the hub (ADR 0006). Amended 2026-12-06: each worker reports on its own stream, and acknowledges a job only once the hub confirms it has recorded the result (ADR 0014). Amended 2026-12-14: at NE-CAT, rapd3 runs a Redis server of its own on the hub's machine, not the controls team's (phase 1 plan, decision 39). Amended 2026-12-20: at NE-CAT, rapd3 uses NE-CAT's shared Redis, a master and two replicas behind Sentinel, and workers' Redis users are made by an administrator on every server, not by the hub (decision 39, amended).*
 
 rapd3's own processes pass messages to each other through Redis (or Valkey, which accepts the same commands). These processes are the hub, the workers, the senders, the record adapter and the publisher. Redis carries:
 
@@ -58,7 +58,7 @@ Each kind of process gets its own Redis user, defined with ACLs and limited to i
 - a sender writes only `signals`;
 - the publisher reads only `events`.
 
-The hub creates and removes workers' Redis users itself (`rapd3 pool add-worker` and `remove-worker`, with a one-time join token: ADR 0006), so its own Redis user may manage ACL users and no other user may. Redis traffic between hosts uses TLS. A worker therefore holds Redis credentials for its own user, but no database credentials and no site file.
+The hub creates and removes workers' Redis users itself (`rapd3 pool add-worker` and `remove-worker`, with a one-time join token: ADR 0006), so its own Redis user may manage ACL users and no other user may. *Amended 2026-12-20:* `ACL SETUSER` is not replicated, so on a master with replicas a user made by the hub on the master alone would be unknown after a failover. An administrator makes workers' users instead, on every server, from the exact commands `rapd3 pool add-worker` prints (the password given by its sha256), and deletes them from those `remove-worker` prints; the hub's user may only read users, to check that every server knows each worker's, and warns when one does not. Redis traffic between hosts uses TLS. A worker therefore holds Redis credentials for its own user, but no database credentials and no site file.
 
 ## Considered options
 

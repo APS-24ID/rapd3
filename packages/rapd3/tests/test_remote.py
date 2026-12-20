@@ -1,6 +1,7 @@
 """A worker on another machine: joining with a one-time token, over HTTPS and Redis
 with TLS, and what the hub's workers' address serves (decision 36, as amended)."""
 
+import hashlib
 import shutil
 import socket
 import stat
@@ -28,77 +29,9 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture(scope="module")
-def tls(tmp_path_factory):
-    """A certificate authority of the tests' own, and a certificate for this machine."""
-    if shutil.which("openssl") is None:
-        pytest.skip("openssl is not installed")
-    d = tmp_path_factory.mktemp("tls")
-
-    def openssl(*args):
-        subprocess.run(["openssl", *args], cwd=d, check=True, capture_output=True)
-
-    # Extensions a strict check asks for (Python 3.13 sets VERIFY_X509_STRICT): the
-    # authority's key usage, and the key identifiers that link the two.
-    (d / "ca.cnf").write_text(
-        "[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = rapd3 test CA\n"
-        "[ca]\nbasicConstraints = critical, CA:TRUE\n"
-        "keyUsage = critical, keyCertSign, cRLSign\nsubjectKeyIdentifier = hash\n"
-    )
-    openssl(
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-keyout",
-        "ca.key",
-        "-out",
-        "ca.pem",
-        "-days",
-        "2",
-        "-config",
-        "ca.cnf",
-        "-extensions",
-        "ca",
-    )
-    openssl(
-        "req",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-keyout",
-        "server.key",
-        "-out",
-        "server.csr",
-        "-subj",
-        "/CN=localhost",
-    )
-    (d / "server.ext").write_text(
-        "basicConstraints = CA:FALSE\n"
-        "keyUsage = critical, digitalSignature, keyEncipherment\n"
-        "extendedKeyUsage = serverAuth\n"
-        "subjectAltName = DNS:localhost, IP:127.0.0.1\n"
-        "subjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid, issuer\n"
-    )
-    openssl(
-        "x509",
-        "-req",
-        "-in",
-        "server.csr",
-        "-CA",
-        "ca.pem",
-        "-CAkey",
-        "ca.key",
-        "-CAcreateserial",
-        "-out",
-        "server.pem",
-        "-days",
-        "2",
-        "-extfile",
-        "server.ext",
-    )
-    return SimpleNamespace(ca=d / "ca.pem", cert=d / "server.pem", key=d / "server.key")
+def _touch(path: Path) -> Path:
+    path.touch()
+    return path
 
 
 @pytest.fixture
@@ -132,6 +65,8 @@ def tls_redis(tmp_path, tls):
             "",
             "--dir",
             str(tmp_path),
+            "--aclfile",
+            str(_touch(tmp_path / "users.acl")),
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -228,7 +163,13 @@ def test_a_worker_joins_over_https_and_runs_a_job_through_redis_with_tls(
     from rapd3 import bus as bus_module
     from rapd3.bus.redis_bus import RedisBus
     from rapd3.cli import build_parser
-    from rapd3.hub.command import _forget_worker, _serve_http, _worker_bus, connect_worker
+    from rapd3.hub.command import (
+        _forget_worker,
+        _prepare_worker,
+        _serve_http,
+        _worker_bus,
+        connect_worker,
+    )
     from rapd3.hub.dispatch import Dispatcher
 
     monkeypatch.setattr(bus_module, "CREDENTIALS", tmp_path / "config")
@@ -239,6 +180,7 @@ def test_a_worker_joins_over_https_and_runs_a_job_through_redis_with_tls(
         "storages": {"results": tmp_path / "results"},
         "files_root": tmp_path / "files",
         "worker_bus": _worker_bus(bus, started, hub),
+        "prepare_worker": _prepare_worker(bus, hub),
         "forget_worker": _forget_worker(bus),
     }
     local_port, workers_port = _free_port(), _free_port()
@@ -252,7 +194,12 @@ def test_a_worker_joins_over_https_and_runs_a_job_through_redis_with_tls(
         target=dispatcher.serve, args=(stop,), kwargs={"block_s": 0.05}, daemon=True
     ).start()
 
-    token = HubClient(f"http://127.0.0.1:{local_port}").join_token("far")["token"]
+    given = HubClient(f"http://127.0.0.1:{local_port}").join_token("far")
+    token = given["token"]
+    # The hub makes no users: an administrator runs what it printed, on every server.
+    assert given["redis"]["servers"] == [f"localhost:{tls_redis.rsplit(':', 1)[1].split('/')[0]}"]
+    assert given["redis"]["commands"][-1] == "ACL SAVE"
+    _admin(tls_redis, tls, given["redis"]["commands"])
     address = f"https://localhost:{workers_port}"
     with pytest.raises(httpx.ConnectError):  # the hub's certificate is checked
         HubClient(address).join(token)
@@ -295,5 +242,68 @@ def test_a_worker_joins_over_https_and_runs_a_job_through_redis_with_tls(
 
     again = connect_worker(build_parser().parse_args(argv))  # from what it kept
     assert again.bus.get_key("hb:far") in (None, "idle")
-    HubClient(f"http://127.0.0.1:{local_port}").remove_worker("far")
-    assert bus.redis.acl_getuser(bus_module.redis_bus.worker_user("rapd3:t:", "far")) is None
+    removed = HubClient(f"http://127.0.0.1:{local_port}").remove_worker("far")
+    user = bus_module.redis_bus.worker_user("rapd3:t:", "far")
+    assert removed["redis"]["commands"] == [f"ACL DELUSER {user}", "ACL SAVE"]
+    _admin(tls_redis, tls, removed["redis"]["commands"])
+    assert bus.redis.acl_getuser(user) is None
+
+
+def _admin(url, tls, lines):
+    import shlex
+
+    import redis
+
+    client = redis.Redis.from_url(url, ssl_ca_certs=str(tls.ca))
+    for line in lines:
+        client.execute_command(*shlex.split(line))
+
+
+def test_a_worker_cannot_join_redis_until_it_was_added_by_add_worker(
+    tmp_path, redis_server, monkeypatch
+):
+    from rapd3 import bus as bus_module
+    from rapd3.bus.redis_bus import RedisBus
+    from rapd3.hub.command import _pending, _prepare_worker, _worker_bus
+
+    monkeypatch.setattr(bus_module, "CREDENTIALS", tmp_path / "config")
+    hub = Hub(open_store())
+    bus = RedisBus(redis_server.url, prefix="rapd3:tj:", retry_s=2)
+    started = SimpleNamespace(redis=redis_server.url, redis_for_workers=None, site="tj")
+    app = make_app(
+        hub, worker_bus=_worker_bus(bus, started, hub), prepare_worker=_prepare_worker(bus, hub)
+    )
+    port = _free_port()
+    from rapd3.hub.command import _serve_http
+
+    _serve_http(app, port)
+    client = HubClient(f"http://127.0.0.1:{port}")
+    with pytest.raises(HubError, match="409.*pool add-worker"):
+        client.add_worker("near")  # no password waits for it
+    token = client.join_token("near")["token"]
+    waiting = _pending(bus, "near")
+    assert stat.S_IMODE(waiting.stat().st_mode) == 0o600
+    joined = client.join(token)
+    assert not waiting.exists()  # handed over once
+    assert joined["bus"]["user"] == "rapd3-tj-worker-near" and len(joined["bus"]["password"]) == 64
+    assert (
+        hub.worker("near").bus_secret_hash
+        == hashlib.sha256(joined["bus"]["password"].encode()).hexdigest()
+    )
+    assert "rapd3-hub" not in joined["bus"]["url"]
+
+
+def test_a_workers_tls_files_for_redis_are_kept_with_what_it_joined_with():
+    from rapd3.cli import build_parser
+    from rapd3.hub.command import _redis_tls
+
+    base = ["worker", "start", "far", "--hub", "https://h:8731"]
+    args = build_parser().parse_args(
+        [*base, "--redis-ca", "/r/ca.pem", "--redis-cert", "/r/me.pem", "--redis-key", "/r/me.key"]
+    )
+    kept = _redis_tls(args, {})
+    assert kept == {"ca": "/r/ca.pem", "cert": "/r/me.pem", "key": "/r/me.key"}
+    later = build_parser().parse_args([*base, "--redis-cert", "/r/new.pem"])
+    assert _redis_tls(later, kept) == kept | {"cert": "/r/new.pem"}
+    start = build_parser().parse_args(["start", "--redis-cert", "/h.pem", "--redis-key", "/h.key"])
+    assert (start.redis_cert, start.redis_key) == ("/h.pem", "/h.key")
