@@ -459,3 +459,8 @@ def test_an_address_is_written_down_without_its_password():
     assert without_password("mongodb://h/?tlsCertificateKeyFilePassword=k&tls=true") == (
         "mongodb://h/?tls=true"
     )
+
+
+def test_a_path_is_refused_as_the_store(tmp_path):
+    with pytest.raises(ValueError, match="not a MongoDB address"):
+        open_store(tmp_path / "store.db")

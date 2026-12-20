@@ -29,7 +29,7 @@ jobs:
           python-version: ${{ matrix.python }}
       # Redis for the message layer's tests; without it they are skipped.
       - if: runner.os == 'Linux'
-        run: sudo apt-get install -y redis-server
+        run: sudo apt-get update && sudo apt-get install -y redis-server
       - if: runner.os == 'macOS'
         run: brew install redis
       # MongoDB, which the hub keeps its record in (ADR 0015): MongoDB's own build,

@@ -569,7 +569,9 @@ def sending(server, tmp_path, target):
     return f
 
 
-def test_signals_are_sent_to_rapd3_and_the_hub_records_the_collection(server, tmp_path):
+def test_signals_are_sent_to_rapd3_and_the_hub_records_the_collection(
+    server, tmp_path, mongo_database
+):
     from rapd3.bus import LocalBus
     from rapd3.hub import Hub, open_store
     from rapd3.hub.dispatch import Dispatcher
@@ -591,7 +593,7 @@ def test_signals_are_sent_to_rapd3_and_the_hub_records_the_collection(server, tm
     assert [x.get("sent") is not None for x in logged(tmp_path)] == [True, False, True, True]
     assert f.signals_sent == 3
 
-    hub = Hub(open_store(tmp_path / "store.db"))
+    hub = Hub(open_store())  # this test's own database
     start_planner(hub, without=["dimple-after-reduce"])
     Dispatcher(hub, bus, storages={"results": tmp_path}).tick()
     (dataset,) = hub.datasets()
