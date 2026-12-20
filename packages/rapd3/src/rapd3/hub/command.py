@@ -1,7 +1,8 @@
 """`rapd3 start`, `rapd3 process` and `rapd3 worker start`: rapd3 on one machine.
 
 Everything lives in one folder (`--data`, default `~/.local/share/rapd3`): the
-hub's store, the local message layer and the results location. `rapd3 start`
+local message layer, the results location, and `store.json`, which names the
+MongoDB database the hub keeps its record in (ADR 0015). `rapd3 start`
 runs the hub and one worker named `local`; `rapd3 process` records a dataset,
 queues a job for it and prints each step as it arrives; `rapd3 worker start`
 adds another worker on the same machine.
@@ -40,7 +41,7 @@ from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.dispatch import Dispatcher
 from rapd3.hub.files import PROJECTS
 from rapd3.hub.hub import Hub
-from rapd3.hub.store import open_store
+from rapd3.hub.store import LockLost, StoreError, open_store, remember
 from rapd3.ids import new_id
 from rapd3.planner import start_planner
 from rapd3.runner.command import _setting
@@ -75,8 +76,13 @@ class Place:
             return None
         return json.loads(self.address.read_text())["url"]
 
-    def hub(self, project_id: str | None = None) -> Hub:
-        return Hub(open_store(self.data / "store.db"), project_id=project_id)
+    def hub(self, args=None, project_id: str | None = None) -> Hub:
+        """The hub on this folder's database: as given to `rapd3 start`, else as
+        written down in `store.json`, else MongoDB on this machine."""
+        url, database = remember(
+            self.data, getattr(args, "mongo", None), getattr(args, "database", None)
+        )
+        return Hub(open_store(url, database), project_id=project_id)
 
     def bus(self, args=None, **credentials):
         """The message layer: Redis if `--redis` is given, else the local one."""
@@ -165,6 +171,19 @@ def add_parsers(commands, worker_commands) -> None:
         "--redis-ca",
         metavar="FILE",
         help="the certificate authority to check a rediss:// server against",
+    )
+    start.add_argument(
+        "--mongo",
+        metavar="URL",
+        help="the MongoDB replica set that holds rapd3's record: "
+        "mongodb://USER@HOST:PORT/?replicaSet=NAME, the password in "
+        "~/.config/rapd3/mongo-USER.password (mode 600) or $RAPD3_MONGO_PASSWORD. "
+        "Default: as last given for --data, else $RAPD3_MONGO, else "
+        "mongodb://127.0.0.1:27017/?replicaSet=rs0",
+    )
+    start.add_argument(
+        "--database",
+        help="the database's name (default: as last given for --data, else rapd3)",
     )
     start.add_argument(
         "--workers-listen",
@@ -414,7 +433,7 @@ def _logging(log_file: Path | None) -> None:
         force=True,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    for quiet in ("alembic", "httpx"):
+    for quiet in ("pymongo", "httpx"):
         logging.getLogger(quiet).setLevel(logging.WARNING)
 
 
@@ -431,6 +450,20 @@ def _holder_alive(holder: str) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _take_store_lock(store, me: str) -> bool:
+    """Take the hub's lock in the database: free, lapsed, or held by a hub on this
+    machine that has stopped."""
+    if store.take_lock(me):
+        return True
+    holder = store.lock_holder()
+    if holder is not None and not _holder_alive(holder):
+        logging.getLogger(__name__).warning(
+            "taking over the database's lock from %s, which has stopped", holder
+        )
+        return store.take_lock(me, stopped=holder)
+    return False
 
 
 def main_start(args: argparse.Namespace) -> int:
@@ -456,8 +489,24 @@ def main_start(args: argparse.Namespace) -> int:
     if holder is not None:
         logging.getLogger(__name__).warning("taking over the lock of %s, which has stopped", holder)
     me = f"pid {os.getpid()} on {socket.gethostname()}"
+    try:
+        hub = place.hub(args, project_id=place.project_id())
+        hub.store.claim(place.project_id())
+        if not _take_store_lock(hub.store, me):
+            print(
+                f"rapd3 start: a hub is already running on database {hub.store.name} "
+                f"({hub.store.lock_holder()})",
+                file=sys.stderr,
+            )
+            hub.store.close()
+            return 2
+    except (StoreError, PermissionError) as error:
+        print(f"rapd3 start: the database: {error}", file=sys.stderr)
+        return 2
+    except Exception as error:  # MongoDB unreachable, or not a replica set
+        print(f"rapd3 start: the database: {type(error).__name__}: {error}", file=sys.stderr)
+        return 2
     bus.set_key(LOCK, me, 15)
-    hub = place.hub(project_id=place.project_id())
     planner = start_planner(hub, without=args.without_rule)
     logging.getLogger(__name__).info(
         "planner rules: %s", ", ".join(r.name for r, _ in planner.rules) or "none"
@@ -485,6 +534,7 @@ def main_start(args: argparse.Namespace) -> int:
         )
     except OSError as error:
         bus.delete_key(LOCK)
+        hub.store.release_lock()
         print(f"rapd3 start: {error}", file=sys.stderr)
         return 2
     if args.workers_listen:
@@ -499,6 +549,7 @@ def main_start(args: argparse.Namespace) -> int:
         except (OSError, ValueError) as error:
             server.should_exit = True
             bus.delete_key(LOCK)
+            hub.store.release_lock()
             print(f"rapd3 start: workers' address: {error}", file=sys.stderr)
             return 2
         logging.getLogger(__name__).info(
@@ -520,6 +571,14 @@ def main_start(args: argparse.Namespace) -> int:
     redis_run = bus.run_id() if isinstance(bus, RedisBus) else None
     while not stop.wait(5):
         bus.set_key(LOCK, me, 15)
+        try:
+            hub.store.renew_lock()
+        except LockLost as error:
+            logging.getLogger(__name__).error("stopping: %s", error)
+            stop.set()
+            break
+        except Exception:  # the database unreachable for a moment; the lease decides
+            logging.getLogger(__name__).exception("could not renew the hub's lock")
         if isinstance(bus, RedisBus):
             redis_run = _watch_redis(bus, hub, dispatcher, redis_run)
     for t in threads:
@@ -528,6 +587,8 @@ def main_start(args: argparse.Namespace) -> int:
     http.join(10)
     place.address.unlink(missing_ok=True)
     bus.delete_key(LOCK)
+    hub.store.release_lock()
+    hub.store.close()
     return 0
 
 

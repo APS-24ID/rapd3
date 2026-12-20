@@ -18,13 +18,17 @@ rapd3 is a planned rebuild of RAPD, the software that processes macromolecular c
 | --- | --- | --- |
 | `rapd3` | [packages/rapd3](packages/rapd3) | The contract, hub, worker, shared runner, command line and web page |
 | `rapd3-pipelines` | [packages/rapd3-pipelines](packages/rapd3-pipelines) | Wrappers around crystallography programs, and the pipelines built from them |
-| `rapd3-mongo` | [packages/rapd3-mongo](packages/rapd3-mongo) | The writer of the shared record to MongoDB |
+| `rapd3-mongo` | [packages/rapd3-mongo](packages/rapd3-mongo) | The outlet: writes, from rapd3's MongoDB database, the records NE-CAT's remote system reads (ADR 0015) |
 | `rapd3-agent` | [packages/rapd3-agent](packages/rapd3-agent) | The MCP server and JSON command line for AI agents |
 | `rapd3-necat` | [sites/necat](sites/necat) | NE-CAT's site package: sender, Authenticator adapter, copier and reference consumer |
 
 ## Development
 
 The repository is a [uv](https://docs.astral.sh/uv/) workspace. With uv installed:
+
+The hub's tests start their own MongoDB, so `mongod` must be on the PATH (see
+[packages/rapd3](packages/rapd3/README.md#mongodb-on-one-machine)); the message
+layer's Redis tests are skipped without `redis-server`.
 
 ```bash
 uv sync

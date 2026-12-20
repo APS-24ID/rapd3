@@ -86,6 +86,48 @@ rapd3 worker start second --takes mxi-reduce -j 8   # another worker on this mac
 rapd3 verify --local ~/.local/share/rapd3 <result id> # check a result back to the data
 ```
 
+### MongoDB on one machine
+
+The hub keeps its record (datasets, jobs, results, the ledger, the event log,
+project files and the pool) in MongoDB (tested with 9.0), run as a replica set so that
+each change and its events are written in one transaction. On one machine that is
+a one-node replica set, listening on this machine only:
+
+```bash
+# macOS
+brew tap mongodb/brew && brew install mongodb-community
+# Rocky or Red Hat 9, Ubuntu: mongodb-org from MongoDB's own repository, as in
+# https://www.mongodb.com/docs/manual/administration/install-on-linux/
+```
+
+In its configuration file (`/etc/mongod.conf` on Linux,
+`$(brew --prefix)/etc/mongod.conf` on macOS) keep `net.bindIp: 127.0.0.1` and add
+
+```yaml
+replication:
+  replSetName: rs0
+```
+
+then start it (`sudo systemctl enable --now mongod`, or `brew services start
+mongodb-community`) and make the replica set once:
+
+```bash
+mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})'
+```
+
+`rapd3 start` then finds it at `mongodb://127.0.0.1:27017/?replicaSet=rs0` and
+keeps its record in the database `rapd3`. Give another with `--mongo URL` and
+`--database NAME` (or `$RAPD3_MONGO`); the folder remembers them in `store.json`,
+without any password, for later commands and `rapd3 verify --local`. An address
+names its user, `mongodb://rapd3@host:27017/?replicaSet=rs0`, and the password is
+read from `~/.config/rapd3/mongo-rapd3.password` (mode 600) or
+`$RAPD3_MONGO_PASSWORD`. A database belongs to the folder that first used it, as
+the result files are in that folder; another folder is refused.
+
+MongoDB's database is what to back up: `mongodump --db rapd3 --out <folder>`, and
+always before upgrading rapd3, which moves documents to a new shape when the hub
+next starts and cannot move them back. A worker needs no MongoDB.
+
 To keep it running, as a service of your user (a launchd agent on macOS, a
 systemd user unit on Linux), which starts at login and restarts after a crash:
 
@@ -96,11 +138,11 @@ rapd3 service uninstall --now      # stop it and remove it
 ```
 
 The service runs `rapd3 start` with the PATH of the shell that installed it, so it
-finds the same programs. Logs go to `logs/hub.log` in the data folder, rotated at
-10 MB. Upgrading rapd3 upgrades the store when the hub next starts, after copying
-it to `store.db.before-<revision>`: to undo an upgrade, put that copy back and
-install the earlier rapd3. A hub that crashed leaves its lock behind; the next one
-takes it over.
+finds the same programs, and needs MongoDB running first; if it is not, the hub
+stops and the service starts it again 10 s later. Logs go to `logs/hub.log` in the
+data folder, rotated at 10 MB. Upgrading rapd3 upgrades the database when the hub
+next starts; back it up first, as above. A hub that crashed leaves its lock
+behind; the next one takes it over.
 
 An important job can wait a little for the best worker rather than go at once to
 a slower one: `rapd3 start --hold mxi-reduce=20 --hold-priority 5` holds jobs of
@@ -191,8 +233,9 @@ name already used is refused, so a result's provenance always names the bytes it
 was made from.
 
 Everything is kept in one folder (`--data`, default `~/.local/share/rapd3`, or
-`$RAPD3_DATA`): the hub's store, the message layer, the results location and the
-files workers send the hub, and project files. Only one hub runs on a folder. It listens on
+`$RAPD3_DATA`): the name of the hub's database, the message layer, the results
+location and the files workers send the hub, and project files. Only one hub runs
+on a folder, and on a database. It listens on
 `http://127.0.0.1:8730` (`--port`), on this machine only until sign-in exists,
 and writes its address to `hub.json` in the folder, where `rapd3 process` and
 `rapd3 worker start` find it (or give `--hub`). Without `--redis`, workers share
@@ -203,10 +246,18 @@ inputs it cannot read from the hub.
 
 ## The hub: `rapd3.hub`
 
-- **The store** is SQLite by default, on the hub's own disk, written against
-  SQLAlchemy 2 so PostgreSQL stays possible. `open_store(path)` brings its schema up
-  to date with the migrations in `rapd3/hub/migrations`, so upgrading rapd3
-  upgrades the store.
+- **The store** is MongoDB (ADR 0015), a collection per kind of record
+  (`rapd3.hub.models`). `open_store(url, database)` makes the indexes and moves
+  documents of an older shape forward: each document carries its shape version,
+  `v`, and `rapd3.hub.store.SHAPES` holds the steps between versions, so
+  upgrading rapd3 upgrades the store. A database with documents newer than this
+  rapd3 knows is refused. Each change runs in one transaction, run again if
+  MongoDB asks (after an election, say), with every write majority-acknowledged
+  and journalled.
+- **One hub per database.** The hub holds a lock in the database, a 15 s lease it
+  renews every 5 s, timed by the server's clock; every transaction it writes first
+  touches the lock where it names this hub, so a hub that has lost its lock can
+  never commit, and stops.
 - **Datasets** get their own ids. A repeated signal finds the same dataset, by
   the sender's own dataset id or by its original location; a new location is
   recorded as a copy.
@@ -220,9 +271,12 @@ inputs it cannot read from the hub.
 - **A result** is checked as `rapd3 verify` checks it, against every file it
   names, before it is recorded. One that fails the check is not recorded, and its
   job ends failed at step `result`. An accepted result goes into the ledger, a
-  table in the store, which `rapd3 verify --ledger` reads.
+  collection in the database, which `rapd3 verify --ledger` reads.
 - **Every change writes its event** in the same transaction, to the ordered event
-  log, and then onto the `events` stream.
+  log, and then onto the `events` stream. An event's number comes from a counter
+  every such transaction writes, so two cannot commit at once: numbers follow the
+  order of commits, with no gaps, and a reader that has seen number n never later
+  finds a new event below it.
 - **Giving out jobs** (`rapd3.hub.dispatch`): each job that can start goes to the
   idle worker with the best rank, then the one idle longest, among those that take
   its pipeline, read its dataset's storage location and accept its priority.
@@ -246,8 +300,7 @@ event log in pages at `GET /events?after=` or live as Server-Sent Events at `GET
 `dataset_id`. `POST /pool/workers/{name}` adds a worker and shows its token once;
 the hub keeps only its hash. A worker uploads a result's files with `PUT
 /jobs/{id}/{attempt}/files/{name}` and its token, which works only for the job it
-holds. Reads never wait on writes: only writes take the store's
-lock.
+holds. Reads never wait on writes: each reads one snapshot of the database.
 
 ## The message layer: `rapd3.bus`
 

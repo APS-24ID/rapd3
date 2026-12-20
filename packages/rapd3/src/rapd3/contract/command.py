@@ -31,9 +31,7 @@ def add_parser(subparsers) -> None:
         type=Path,
         help="the result document, JSON; or, with --local, a result or job id",
     )
-    p.add_argument(
-        "--ledger", type=Path, help="the ledger: a JSON Lines file, or a hub's store or its folder"
-    )
+    p.add_argument("--ledger", type=Path, help="the ledger: a JSON Lines file, or a rapd3 folder")
     p.add_argument("--results", type=Path, help="a folder of result documents, for the inputs")
     p.add_argument(
         "--storage",
@@ -55,18 +53,16 @@ def add_parser(subparsers) -> None:
     p.set_defaults(func=main)
 
 
-def stored_results(store: Path) -> dict[str, dict]:
-    """Every result document in a hub's store, opened read-only, by result id."""
-    import sqlite3
+def stored_results(data: Path) -> dict[str, dict]:
+    """Every result document in the database of a rapd3 folder, by result id."""
+    from rapd3.hub.store import open_folder_store
+    from rapd3.hub.store import stored_results as read
 
-    if not store.exists():
-        raise FileNotFoundError(f"no hub store {store}")
-    db = sqlite3.connect(f"file:{store.resolve()}?mode=ro", uri=True)
+    store = open_folder_store(data)
     try:
-        rows = db.execute("SELECT id, document FROM results").fetchall()
+        return read(store)
     finally:
-        db.close()
-    return {result_id: json.loads(document) for result_id, document in rows}
+        store.close()
 
 
 def main(args: argparse.Namespace) -> int:
@@ -78,8 +74,8 @@ def main(args: argparse.Namespace) -> int:
         args.hub_files = args.hub_files or local / "files"
         args.projects = args.projects or local / "projects"
         try:
-            stored = stored_results(local / "store.db")
-        except (OSError, ValueError) as error:
+            stored = stored_results(local)
+        except Exception as error:  # no store.json, MongoDB unreachable
             print(f"rapd3 verify: cannot read the store in {local}: {error}", file=sys.stderr)
             return 2
     by_job = {d.get("job_id"): d for d in stored.values()}

@@ -3,7 +3,8 @@
 Each method is one transaction: the change, and the event that announces it,
 are written together or not at all, so the event log never says something the
 record does not hold (section 10 of the signalling note). Listeners (the
-`events` stream, Server-Sent Events) are told after the commit.
+`events` stream, Server-Sent Events) are told after the commit. A transaction's
+work is a function, which the store may run again if MongoDB asks it to.
 
 Every report from a worker names the job and its attempt, and is taken only from
 the worker holding that attempt; anything else is a `StaleReport`. A report
@@ -13,15 +14,13 @@ repeated after it was recorded is the same report, and changes nothing (section 
 import hashlib
 import logging
 import secrets
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import asdict
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TypeVar
 
 from pydantic import ValidationError
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from pymongo import ASCENDING, DESCENDING
 
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
@@ -38,7 +37,7 @@ from rapd3.hub.models import (
     Result,
     Worker,
 )
-from rapd3.hub.store import WRITE
+from rapd3.hub.store import Store, Tx
 from rapd3.ids import new_id
 from rapd3.runner.pipeline import find_pipeline, needs, required
 
@@ -48,6 +47,8 @@ JOB_STATES = ("queued", "running", "succeeded", "negative", "failed", "lost", "c
 FINAL = frozenset(JOB_STATES[2:])
 ANSWERS = frozenset({"succeeded", "negative"})
 DEFAULT_TIME_LIMIT_S = 3600.0
+
+T = TypeVar("T")
 
 
 class HubError(Exception):
@@ -95,16 +96,24 @@ def _another(record, source, source_id) -> bool:
     )
 
 
+def _at(storage, key, *, original: bool | None = None) -> dict:
+    """A filter for datasets with a location."""
+    where: dict = {"storage": storage, "key": key}
+    if original is not None:
+        where["original"] = original
+    return {"locations": {"$elemMatch": where}}
+
+
 class Hub:
     def __init__(
         self,
-        sessions: sessionmaker,
+        store: Store,
         *,
         clock: Callable[[], str] = _now,
         pipelines: Callable[[str], type] = find_pipeline,
         project_id: str | None = None,
     ):
-        self.sessions = sessions
+        self.store = store
         self.find_pipeline = pipelines
         # Every dataset's project, until datasets and projects are records (M2)
         self.project_id = project_id
@@ -113,24 +122,23 @@ class Hub:
 
     # Transactions and events
 
-    @contextmanager
-    def _write(self) -> Iterator[tuple[Session, list[Event]]]:
-        added: list[Event] = []
-        with self.sessions.begin() as session:
-            session.connection(execution_options={WRITE: True})  # takes the write lock now
-            yield session, added
-        for event in added:
+    def _write(self, body: Callable[[Tx], T]) -> T:
+        value, events = self.store.write(body)
+        for event in events:
             out = event_dict(event)
             for listener in self.listeners:
                 try:
                     listener(out)
                 except Exception:  # a listener's fault never undoes the record
                     log.exception("event listener failed on event %s", event.seq)
+        return value
+
+    def _read(self, body: Callable[[Tx], T]) -> T:
+        return self.store.read(body)
 
     def _event(
         self,
-        session: Session,
-        added: list,
+        tx: Tx,
         kind: str,
         /,
         *,
@@ -147,15 +155,15 @@ class Hub:
                 "standard": job.standard,
             } | body
         event = Event(
+            seq=tx.next_seq("events"),
             at=self.clock(),
             kind=kind,
             dataset_id=dataset_id,
             job_id=job.id if job else None,
             body=body,
         )
-        session.add(event)
-        session.flush()  # gives it its seq
-        added.append(event)
+        tx.insert(event)
+        tx.events.append(event)
         return event
 
     # Datasets
@@ -178,20 +186,15 @@ class Hub:
         otherwise on the original location (section 4). Returns the dataset and
         whether it is new.
         """
-        with self._write() as (s, added):
+
+        def body(tx: Tx) -> tuple[Dataset, bool]:
             found = None
             if source and source_dataset_id:
-                found = s.scalar(
-                    select(Dataset).where(
-                        Dataset.source == source, Dataset.source_dataset_id == source_dataset_id
-                    )
+                found = tx.find_one(
+                    Dataset, {"source": source, "source_dataset_id": source_dataset_id}
                 )
             if found is None:
-                found = s.scalar(
-                    select(Dataset)
-                    .join(Location)
-                    .where(Location.storage == storage, Location.key == key, Location.original)
-                )
+                found = tx.find_one(Dataset, _at(storage, key, original=True))
             if found is not None:
                 if not any(loc.storage == storage and loc.key == key for loc in found.locations):
                     found.locations.append(
@@ -209,13 +212,11 @@ class Hub:
                 first=first,
                 last=last,
                 meta=meta or {},
+                locations=[Location(storage=storage, key=key, original=True, added=now)],
             )
-            dataset.locations.append(Location(storage=storage, key=key, original=True, added=now))
-            s.add(dataset)
-            s.flush()
+            tx.add(dataset)
             self._event(
-                s,
-                added,
+                tx,
                 "dataset.complete",
                 dataset_id=dataset.id,
                 dataset_kind=kind,
@@ -228,21 +229,22 @@ class Hub:
             )
             return dataset, True
 
+        return self._write(body)
+
     def datasets(self, limit: int = 100) -> list[Dataset]:
         """The newest datasets, oldest of them first."""
-        with self.sessions() as s:
-            found = list(s.scalars(select(Dataset).order_by(Dataset.created.desc()).limit(limit)))
-            for dataset in found:
-                dataset.locations  # noqa: B018 - loaded while the session is open
-            return found[::-1]
+        found = self._read(
+            lambda tx: tx.find(
+                Dataset, sort=[("created", DESCENDING), ("id", DESCENDING)], limit=limit
+            )
+        )
+        return found[::-1]
 
     def dataset(self, dataset_id: str) -> Dataset:
-        with self.sessions() as s:
-            found = s.get(Dataset, dataset_id)
-            if found is None:
-                raise NotFound(f"no dataset {dataset_id}")
-            found.locations  # noqa: B018 - loaded while the session is open
-            return found
+        found = self._read(lambda tx: tx.get(Dataset, dataset_id))
+        if found is None:
+            raise NotFound(f"no dataset {dataset_id}")
+        return found
 
     # Signals from senders (signalling note, sections 3.1 to 3.3 and 4)
 
@@ -263,11 +265,12 @@ class Hub:
             return f"refused: {problem}"
         state = body["state"]
         source, source_id = signals.source_of(body)
-        with self._write() as (s, added):
+
+        def write(tx: Tx) -> str:
             if state in ("anticipated", "withdrawn"):
-                return self._anticipation(s, added, body, source, source_id)
+                return self._anticipation(tx, body, source, source_id)
             storage, key = body["storage"], body["files"][0]
-            dataset = self._signalled(s, source, source_id, storage, key)
+            dataset = self._signalled(tx, source, source_id, storage, key)
             if dataset is not None and _another(dataset, source, source_id):
                 # One dataset holds a path; another collection's data is not its.
                 reason = (
@@ -275,8 +278,7 @@ class Hub:
                     f"{dataset.source_dataset_id}, another collection"
                 )
                 self._event(
-                    s,
-                    added,
+                    tx,
                     "signal.refused",
                     reason=reason,
                     sender=sender,
@@ -290,11 +292,11 @@ class Hub:
                 meta["files"] = body["files"]
             if dataset is None:
                 early = self._anticipated(
-                    s, source, source_id, body.get("sender_ref"), storage, key
+                    tx, source, source_id, body.get("sender_ref"), storage, key
                 )
                 if early is not None:
                     meta["anticipated_at"] = early.received
-                    s.delete(early)
+                    tx.delete(early)
                 dataset = Dataset(
                     id=new_id(),
                     created=self.clock(),
@@ -303,32 +305,25 @@ class Hub:
                     kind=body["kind"],
                     state=signals.DATASET_STATE[state],
                     meta=meta,
+                    locations=[
+                        Location(storage=storage, key=key, original=True, added=self.clock())
+                    ],
                 )
-                dataset.locations.append(
-                    Location(storage=storage, key=key, original=True, added=self.clock())
-                )
-                s.add(dataset)
-                s.flush()
-                self._dataset_event(s, added, dataset, state)
+                tx.add(dataset)
+                self._dataset_event(tx, dataset, state)
                 return f"new dataset {dataset.id}, {dataset.state}"
-            return self._advance(s, added, dataset, state, meta)
+            return self._advance(tx, dataset, state, meta)
 
-    def _signalled(self, s, source, source_id, storage, key) -> Dataset | None:
+        return self._write(write)
+
+    def _signalled(self, tx: Tx, source, source_id, storage, key) -> Dataset | None:
         if source and source_id:
-            found = s.scalar(
-                select(Dataset).where(
-                    Dataset.source == source, Dataset.source_dataset_id == source_id
-                )
-            )
+            found = tx.find_one(Dataset, {"source": source, "source_dataset_id": source_id})
             if found is not None:
                 return found
-        return s.scalar(
-            select(Dataset)
-            .join(Location)
-            .where(Location.storage == storage, Location.key == key, Location.original)
-        )
+        return tx.find_one(Dataset, _at(storage, key, original=True))
 
-    def _advance(self, s, added, dataset: Dataset, state: str, meta: dict) -> str:
+    def _advance(self, tx: Tx, dataset: Dataset, state: str, meta: dict) -> str:
         """A later signal for a dataset the hub holds: the state moves on, or the
         signal is dropped as behind it (section 3.3)."""
         now, was = dataset.state, dataset.meta or {}
@@ -345,16 +340,15 @@ class Hub:
             return f"dropped: progress for dataset {dataset.id} is stale"
         dataset.meta = was | meta
         dataset.state = signals.DATASET_STATE[state]
-        self._dataset_event(s, added, dataset, state, corrected=now == "aborted" or None)
+        self._dataset_event(tx, dataset, state, corrected=now == "aborted" or None)
         return f"dataset {dataset.id}: {now} -> {dataset.state}"
 
-    def _dataset_event(self, s, added, dataset: Dataset, state: str, **extra) -> None:
+    def _dataset_event(self, tx: Tx, dataset: Dataset, state: str, **extra) -> None:
         location = next(loc for loc in dataset.locations if loc.original)
         kind = {"started": "dataset.collecting"}.get(state, f"dataset.{state}")
         meta = dataset.meta or {}
         self._event(
-            s,
-            added,
+            tx,
             kind,
             dataset_id=dataset.id,
             dataset_kind=dataset.kind,
@@ -367,36 +361,35 @@ class Hub:
             **{k: v for k, v in extra.items() if v is not None},
         )
 
-    def _anticipated(self, s, source, source_id, sender_ref, storage, key) -> Anticipation | None:
+    def _anticipated(
+        self, tx: Tx, source, source_id, sender_ref, storage, key
+    ) -> Anticipation | None:
         """The anticipation a signal fulfils or withdraws: by the source's id, by the
         planned path, or by `sender_ref` (section 3.1)."""
         tests = []
         if source and source_id:
-            tests.append(
-                (Anticipation.source == source) & (Anticipation.source_dataset_id == source_id)
-            )
+            tests.append({"source": source, "source_dataset_id": source_id})
         if storage and key:
-            tests.append((Anticipation.storage == storage) & (Anticipation.key == key))
+            tests.append({"storage": storage, "key": key})
         if sender_ref:
-            tests.append(Anticipation.sender_ref == sender_ref)
+            tests.append({"sender_ref": sender_ref})
         for test in tests:
-            found = s.scalar(select(Anticipation).where(test))
+            found = tx.find_one(Anticipation, test, sort=[("received", ASCENDING)])
             if found is not None and not _another(found, source, source_id):
                 return found
         return None
 
-    def _anticipation(self, s, added, body: dict, source, source_id) -> str:
+    def _anticipation(self, tx: Tx, body: dict, source, source_id) -> str:
         storage = body.get("storage")
         key = (body.get("files") or [None])[0]
         sender_ref = body.get("sender_ref")
-        early = self._anticipated(s, source, source_id, sender_ref, storage, key)
+        early = self._anticipated(tx, source, source_id, sender_ref, storage, key)
         if body["state"] == "withdrawn":
             if early is None:
                 return "dropped: withdrawn, but nothing was anticipated"
-            s.delete(early)
+            tx.delete(early)
             self._event(
-                s,
-                added,
+                tx,
                 "dataset.withdrawn",
                 anticipation=early.id,
                 sender_ref=early.sender_ref,
@@ -405,7 +398,7 @@ class Hub:
             return f"anticipation {early.id} withdrawn"
         if early is not None:
             return f"dropped: anticipation {early.id} already known"
-        if source and source_id and self._signalled(s, source, source_id, storage, key):
+        if source and source_id and self._signalled(tx, source, source_id, storage, key):
             return "dropped: anticipated, but collecting has already started"
         received = self.clock()
         expires = (
@@ -423,10 +416,9 @@ class Hub:
             kind=body.get("kind"),
             body=body,
         )
-        s.add(early)
+        tx.add(early)
         self._event(
-            s,
-            added,
+            tx,
             "dataset.anticipated",
             anticipation=early.id,
             sender_ref=sender_ref,
@@ -439,25 +431,28 @@ class Hub:
         return f"anticipation {early.id}"
 
     def anticipations(self) -> list[Anticipation]:
-        with self.sessions() as s:
-            return list(s.scalars(select(Anticipation).order_by(Anticipation.received)))
+        return self._read(
+            lambda tx: tx.find(Anticipation, sort=[("received", ASCENDING), ("id", ASCENDING)])
+        )
 
     def expire_anticipations(self) -> int:
         """Withdraw each anticipated dataset whose time has passed with no `started`."""
         now = self.clock()
-        with self._write() as (s, added):
-            gone = list(s.scalars(select(Anticipation).where(Anticipation.expires < now)))
+
+        def body(tx: Tx) -> int:
+            gone = tx.find(Anticipation, {"expires": {"$lt": now}})
             for early in gone:
-                s.delete(early)
+                tx.delete(early)
                 self._event(
-                    s,
-                    added,
+                    tx,
                     "dataset.withdrawn",
                     anticipation=early.id,
                     sender_ref=early.sender_ref,
                     reason="expired: collecting never started",
                 )
-        return len(gone)
+            return len(gone)
+
+        return self._write(body)
 
     # Jobs: queued, then running, then one of the final conditions
 
@@ -487,22 +482,24 @@ class Hub:
             declared.Settings.model_validate(settings)
         except ValidationError as error:
             raise BadSettings(f"{pipeline}: {first_error(error)}") from None
-        inputs = [dict(i) for i in inputs or []]
-        with self._write() as (s, added):
-            waits_for, dataset_id = self._check_inputs(
-                s, declared, inputs, waits_for=waits_for, dataset_id=dataset_id
+        given = [dict(i) for i in inputs or []]
+
+        def body(tx: Tx) -> Job:
+            checked = [dict(i) for i in given]
+            waits, dataset = self._check_inputs(
+                tx, declared, checked, waits_for=waits_for, dataset_id=dataset_id
             )
-            if dataset_id is not None and s.get(Dataset, dataset_id) is None:
-                raise NotFound(f"no dataset {dataset_id}")
-            if waits_for is not None:
-                before = s.get(Job, waits_for)
+            if dataset is not None and tx.get(Dataset, dataset) is None:
+                raise NotFound(f"no dataset {dataset}")
+            if waits is not None:
+                before = tx.get(Job, waits)
                 if before is None:
-                    raise NotFound(f"no job {waits_for}")
+                    raise NotFound(f"no job {waits}")
                 if before.state in FINAL and before.state != "succeeded":
-                    raise JobStateError(f"job {waits_for} has ended {before.state}")
+                    raise JobStateError(f"job {waits} has ended {before.state}")
             job = Job(
                 id=new_id(),
-                dataset_id=dataset_id,
+                dataset_id=dataset,
                 question=declared.question,
                 pipeline=declared.name,
                 settings=settings,
@@ -511,19 +508,20 @@ class Hub:
                 standard=standard,
                 state="queued",
                 attempt=1,
-                waits_for=waits_for,
+                waits_for=waits,
                 time_limit_s=time_limit_s,
                 queued_at=self.clock(),
-                inputs=inputs or None,
+                inputs=checked or None,
             )
-            s.add(job)
-            s.flush()
-            self._event(s, added, "job.queued", job=job, priority=priority, waits_for=waits_for)
+            tx.add(job)
+            self._event(tx, "job.queued", job=job, priority=priority, waits_for=waits)
             return job
+
+        return self._write(body)
 
     def _check_inputs(
         self,
-        s: Session,
+        tx: Tx,
         declared: type,
         inputs: list[dict],
         *,
@@ -545,11 +543,11 @@ class Hub:
                 role = kind.removeprefix("result:")
                 if item.get("kind") != "result" or item.get("role") != role:
                     raise BadSettings(f"input {name!r} is a result's {role}")
-                before = s.get(Job, item.get("job_id") or "")
+                before = tx.get(Job, item.get("job_id") or "")
                 if before is None:
                     raise NotFound(f"no job {item.get('job_id')}")
                 if before.state == "succeeded":
-                    document = s.get(Result, before.result_id).document
+                    document = tx.get(Result, before.result_id).document
                     if not any(f["role"] == role for f in document.get("files", [])):
                         raise BadSettings(f"the result of job {before.id} has no {role} file")
                 elif before.state in FINAL:
@@ -563,7 +561,7 @@ class Hub:
             else:
                 if item.get("kind") != "project_file":
                     raise BadSettings(f"input {name!r} is a project file")
-                if s.get(ProjectFile, (item.get("project_id"), item.get("name"))) is None:
+                if self._project_file(tx, item.get("project_id"), item.get("name")) is None:
                     raise NotFound(
                         f"no file {item.get('name')!r} in project {item.get('project_id')}"
                     )
@@ -574,12 +572,13 @@ class Hub:
     def resolved_inputs(self, job: Job) -> list[dict]:
         """The job's inputs as its offer carries them: each file with its sha256 and size,
         and a result's record hash and where the result says the file is."""
-        out = []
-        with self.sessions() as s:
+
+        def body(tx: Tx) -> list[dict]:
+            out = []
             for item in job.inputs or []:
                 if item["kind"] == "result":
-                    before = s.get(Job, item["job_id"])
-                    result = s.get(Result, before.result_id) if before.result_id else None
+                    before = tx.get(Job, item["job_id"])
+                    result = tx.get(Result, before.result_id) if before.result_id else None
                     if result is None:
                         raise JobStateError(f"job {before.id} has no result")
                     f = next(
@@ -598,9 +597,11 @@ class Hub:
                         }
                     )
                 else:
-                    pf = s.get(ProjectFile, (item["project_id"], item["name"]))
+                    pf = self._project_file(tx, item["project_id"], item["name"])
                     out.append(item | {"sha256": pf.sha256, "size": pf.size})
-        return out
+            return out
+
+        return self._read(body)
 
     # Project files
 
@@ -624,10 +625,11 @@ class Hub:
             raise BadSettings(
                 f"kind {kind!r} is not one of {', '.join(sorted(PROJECT_FILE_KINDS))}"
             )
-        with self._write() as (s, added):
-            if goes_with is not None and s.get(ProjectFile, (project_id, goes_with)) is None:
+
+        def body(tx: Tx) -> tuple[ProjectFile, bool]:
+            if goes_with is not None and self._project_file(tx, project_id, goes_with) is None:
                 raise NotFound(f"no file {goes_with!r} in project {project_id}")
-            found = s.get(ProjectFile, (project_id, name))
+            found = self._project_file(tx, project_id, name)
             if found is not None:
                 if found.sha256 != sha256:
                     raise Conflict(
@@ -640,6 +642,7 @@ class Hub:
                     )
                 return found, False
             record = ProjectFile(
+                id=new_id(),
                 project_id=project_id,
                 name=name,
                 kind=kind,
@@ -648,11 +651,9 @@ class Hub:
                 added=self.clock(),
                 goes_with=goes_with,
             )
-            s.add(record)
-            s.flush()
+            tx.add(record)
             self._event(
-                s,
-                added,
+                tx,
                 "project.file_added",
                 project_id=project_id,
                 name=name,
@@ -662,31 +663,29 @@ class Hub:
             )
             return record, True
 
+        return self._write(body)
+
     def note(self, kind: str, /, *, dataset_id: str | None = None, **body) -> None:
         """Record an event that changes no record, such as a planner rule's failure."""
-        with self._write() as (s, added):
-            self._event(s, added, kind, dataset_id=dataset_id, **body)
+        self._write(lambda tx: self._event(tx, kind, dataset_id=dataset_id, **body))
 
     def project_file(self, project_id: str, name: str) -> ProjectFile:
-        with self.sessions() as s:
-            found = s.get(ProjectFile, (project_id, name))
-            if found is None:
-                raise NotFound(f"no file {name!r} in project {project_id}")
-            return found
+        found = self._read(lambda tx: self._project_file(tx, project_id, name))
+        if found is None:
+            raise NotFound(f"no file {name!r} in project {project_id}")
+        return found
 
     def project_files(self, project_id: str) -> list[ProjectFile]:
-        with self.sessions() as s:
-            return list(
-                s.scalars(
-                    select(ProjectFile)
-                    .where(ProjectFile.project_id == project_id)
-                    .order_by(ProjectFile.added, ProjectFile.name)
-                )
+        return self._read(
+            lambda tx: tx.find(
+                ProjectFile,
+                {"project_id": project_id},
+                sort=[("added", ASCENDING), ("name", ASCENDING)],
             )
+        )
 
     def job(self, job_id: str) -> Job:
-        with self.sessions() as s:
-            return self._job(s, job_id)
+        return self._read(lambda tx: self._job(tx, job_id))
 
     def jobs(
         self,
@@ -698,42 +697,49 @@ class Hub:
     ) -> list[Job]:
         """The newest jobs first; only those in a state, waiting for a job, or of a
         dataset, if asked."""
-        with self.sessions() as s:
-            query = select(Job).order_by(Job.queued_at.desc(), Job.id.desc()).limit(limit)
-            if state:
-                query = query.where(Job.state == state)
-            if waits_for:
-                query = query.where(Job.waits_for == waits_for)
-            if dataset_id:
-                query = query.where(Job.dataset_id == dataset_id)
-            return list(s.scalars(query))
+        query: dict = {}
+        if state:
+            query["state"] = state
+        if waits_for:
+            query["waits_for"] = waits_for
+        if dataset_id:
+            query["dataset_id"] = dataset_id
+        return self._read(
+            lambda tx: tx.find(
+                Job, query, sort=[("queued_at", DESCENDING), ("id", DESCENDING)], limit=limit
+            )
+        )
 
     def ready_jobs(self) -> list[Job]:
         """Queued jobs that can start now, most important first, then oldest first."""
-        with self.sessions() as s:
-            jobs = s.scalars(
-                select(Job)
-                .where(Job.state == "queued")
-                .order_by(Job.priority.desc(), Job.queued_at, Job.id)
-            ).all()
-            waited = {j.waits_for for j in jobs if j.waits_for}
-            done = set(
-                s.scalars(select(Job.id).where(Job.id.in_(waited), Job.state == "succeeded"))
+
+        def body(tx: Tx) -> list[Job]:
+            jobs = tx.find(
+                Job,
+                {"state": "queued"},
+                sort=[("priority", DESCENDING), ("queued_at", ASCENDING), ("id", ASCENDING)],
             )
+            waited = sorted({j.waits_for for j in jobs if j.waits_for})
+            done = {j.id for j in tx.find(Job, {"id": {"$in": waited}, "state": "succeeded"})}
             return [j for j in jobs if j.waits_for is None or j.waits_for in done]
+
+        return self._read(body)
 
     def start_job(self, job_id: str, worker: str) -> Job:
         """The job is given to a worker (its offer is on the worker's stream)."""
-        with self._write() as (s, added):
-            job = self._job(s, job_id)
+
+        def body(tx: Tx) -> Job:
+            job = self._job(tx, job_id)
             if job.state != "queued":
                 raise JobStateError(f"job {job_id} is {job.state}, not queued")
-            if job.waits_for and s.get(Job, job.waits_for).state != "succeeded":
+            if job.waits_for and tx.get(Job, job.waits_for).state != "succeeded":
                 raise JobStateError(f"job {job_id} waits for {job.waits_for}")
             job.state, job.worker, job.started_at = "running", worker, self.clock()
             job.waiting = None
-            self._event(s, added, "job.started", job=job, worker=worker)
+            self._event(tx, "job.started", job=job, worker=worker)
             return job
+
+        return self._write(body)
 
     def record_step(
         self,
@@ -745,18 +751,21 @@ class Hub:
         partial: dict | None = None,
     ) -> Job:
         """A step started or finished, with the summary so far, checked for types only."""
-        with self._write() as (s, added):
-            job = self._held(s, job_id, attempt, worker)
-            body = {"step": step, "status": status, "summary_partial": None, "problem": None}
+
+        def body(tx: Tx) -> Job:
+            job = self._held(tx, job_id, attempt, worker)
+            said = {"step": step, "status": status, "summary_partial": None, "problem": None}
             if partial is not None:
                 try:
                     validate_summary(f"{job.question}/1", partial, partial=True)
-                    job.partial, body["summary_partial"] = partial, partial
+                    job.partial, said["summary_partial"] = partial, partial
                 except (ValidationError, ValueError) as error:
-                    body["problem"] = first_error(error)
+                    said["problem"] = first_error(error)
             job.step = step
-            self._event(s, added, "job.step", job=job, **body)
+            self._event(tx, "job.step", job=job, **said)
             return job
+
+        return self._write(body)
 
     def finish_job(
         self,
@@ -778,20 +787,22 @@ class Hub:
         """
         if outcome not in ANSWERS | {"failed", "cancelled"}:
             raise ValueError(f"unknown outcome {outcome!r}")
-        with self._write() as (s, added):
-            job = self._job(s, job_id)
+
+        def body(tx: Tx) -> Job:
+            ends, at, why = outcome, step, reason
+            job = self._job(tx, job_id)
             if job.state in FINAL and job.attempt == attempt and job.worker == worker:
                 return job  # the same report again; the worker missed `job.recorded`
-            job = self._held(s, job_id, attempt, worker)
-            body: dict = {"outcome": outcome}
-            if outcome in ANSWERS:
-                problems = self._check(s, job, outcome, document, files or {})
+            job = self._held(tx, job_id, attempt, worker)
+            said: dict = {"outcome": ends}
+            if ends in ANSWERS:
+                problems = self._check(tx, job, ends, document, files or {})
                 if problems:
-                    outcome, step, reason = "failed", "result", "; ".join(problems)
-                    body = {"outcome": outcome}
+                    ends, at, why = "failed", "result", "; ".join(problems)
+                    said = {"outcome": ends}
                 else:
-                    result = self._record_result(s, job, outcome, document)
-                    body |= {
+                    result = self._record_result(tx, job, ends, document)
+                    said |= {
                         "result_id": result.id,
                         "record_hash": result.record_hash,
                         "summary": document["summary"],
@@ -800,19 +811,22 @@ class Hub:
                             for f in document["files"]
                         ],
                     }
-            if outcome not in ANSWERS:
-                job.step, job.reason = step or job.step, reason
-                body |= {"step": job.step, "reason": reason}
-            job.state, job.ended_at, job.cancel_requested = outcome, self.clock(), None
-            self._event(s, added, "job.finished", job=job, **body)
-            if outcome != "succeeded":
-                self._cancel_waiting(s, added, job)
+            if ends not in ANSWERS:
+                job.step, job.reason = at or job.step, why
+                said |= {"step": job.step, "reason": why}
+            job.state, job.ended_at, job.cancel_requested = ends, self.clock(), None
+            self._event(tx, "job.finished", job=job, **said)
+            if ends != "succeeded":
+                self._cancel_waiting(tx, job)
             return job
+
+        return self._write(body)
 
     def mark_lost(self, job_id: str, attempt: int, *, retry: bool, why: str) -> Job:
         """The worker stopped answering: queue the job once more as a new attempt, or end it."""
-        with self._write() as (s, added):
-            job = self._job(s, job_id)
+
+        def body(tx: Tx) -> Job:
+            job = self._job(tx, job_id)
             if job.state != "running" or job.attempt != attempt:
                 raise JobStateError(f"job {job_id} attempt {attempt} is not running")
             worker = job.worker
@@ -822,8 +836,7 @@ class Hub:
             else:
                 job.state, job.ended_at, job.reason = "lost", self.clock(), why
             self._event(
-                s,
-                added,
+                tx,
                 "job.lost",
                 job=job,
                 lost_attempt=attempt,
@@ -832,8 +845,10 @@ class Hub:
                 reason=why,
             )
             if not retry:
-                self._cancel_waiting(s, added, job)
+                self._cancel_waiting(tx, job)
             return job
+
+        return self._write(body)
 
     def cancel_job(self, job_id: str, reason: str, *, by: str) -> Job:
         """Cancel a job. One already with a worker is only asked to stop.
@@ -842,8 +857,9 @@ class Hub:
         to its worker, whose `job.finished` with outcome `cancelled` ends it, or
         `cancel_unanswered` does after the grace period (section 9).
         """
-        with self._write() as (s, added):
-            job = self._job(s, job_id)
+
+        def body(tx: Tx) -> Job:
+            job = self._job(tx, job_id)
             if job.state in FINAL:
                 raise JobStateError(f"job {job_id} has already ended {job.state}")
             if job.state == "running":
@@ -851,72 +867,83 @@ class Hub:
                 return job
             job.state, job.ended_at, job.reason = "cancelled", self.clock(), f"{reason} (by {by})"
             self._event(
-                s, added, "job.finished", job=job, outcome="cancelled", reason=job.reason, step=None
+                tx, "job.finished", job=job, outcome="cancelled", reason=job.reason, step=None
             )
-            self._cancel_waiting(s, added, job)
+            self._cancel_waiting(tx, job)
             return job
+
+        return self._write(body)
 
     def cancel_unanswered(self, job_id: str) -> Job:
         """The worker did not answer a cancel in time: the job is cancelled without it."""
-        with self._write() as (s, added):
-            job = self._job(s, job_id)
+
+        def body(tx: Tx) -> Job:
+            job = self._job(tx, job_id)
             if job.state != "running" or not job.cancel_requested:
                 raise JobStateError(f"job {job_id} is not being cancelled")
             job.state, job.ended_at = "cancelled", self.clock()
             job.reason = f"{job.cancel_requested}; the worker did not answer"
             self._event(
-                s,
-                added,
+                tx,
                 "job.finished",
                 job=job,
                 outcome="cancelled",
                 reason=job.reason,
                 step=job.step,
             )
-            self._cancel_waiting(s, added, job)
+            self._cancel_waiting(tx, job)
             return job
+
+        return self._write(body)
 
     def held(self, job_id: str, attempt: int, worker: str) -> Job:
         """The job, if `worker` holds this attempt of it; otherwise `StaleReport`."""
-        with self.sessions() as s:
-            return self._held(s, job_id, attempt, worker)
+        return self._read(lambda tx: self._held(tx, job_id, attempt, worker))
 
     def set_waiting(self, job_id: str, waiting: dict) -> bool:
         """Why no worker has taken a queued job; a `job.waiting` event only when it changes."""
-        with self._write() as (s, added):
-            job = self._job(s, job_id)
+
+        def body(tx: Tx) -> bool:
+            job = self._job(tx, job_id)
             if job.state != "queued" or job.waiting == waiting:
                 return False
             job.waiting = waiting
-            self._event(s, added, "job.waiting", job=job, **waiting)
+            self._event(tx, "job.waiting", job=job, **waiting)
             return True
+
+        return self._write(body)
 
     def record_event(self, kind: str, **body) -> dict:
         """An event about no job or dataset, such as `pool.versions_changed`."""
-        with self._write() as (s, added):
-            return event_dict(self._event(s, added, kind, **body))
+        return event_dict(self._write(lambda tx: self._event(tx, kind, **body)))
 
     def running_jobs(self) -> list[Job]:
-        with self.sessions() as s:
-            return list(s.scalars(select(Job).where(Job.state == "running").order_by(Job.id)))
+        return self._read(lambda tx: tx.find(Job, {"state": "running"}, sort=[("id", ASCENDING)]))
 
     # Workers
 
     def add_worker(self, name: str) -> Worker:
         """A worker the hub will read reports from and offer jobs to."""
-        with self._write() as (s, _added):
-            worker = s.get(Worker, name)
+
+        def body(tx: Tx) -> Worker:
+            worker = tx.get(Worker, name)
             if worker is None:
                 worker = Worker(name=name, added=self.clock(), state="offline")
-                s.add(worker)
+                tx.add(worker)
             worker.removed = None
             return worker
+
+        return self._write(body)
 
     def issue_token(self, name: str) -> str:
         """A new HTTP token for the worker, replacing any before; only its hash is kept."""
         token = secrets.token_urlsafe(32)
-        with self._write() as (s, _added):
-            self._worker(s, name).token_hash = hashlib.sha256(token.encode()).hexdigest()
+        digest = hashlib.sha256(token.encode()).hexdigest()
+
+        def body(tx: Tx) -> None:
+            self._worker(tx, name).token_hash = digest
+
+        self._write(body)
         return token
 
     def issue_join(self, name: str, *, ttl_s: float = 86400.0) -> tuple[str, str]:
@@ -925,14 +952,17 @@ class Hub:
         hex, as it is typed after --join, where a leading "-" would be read as an option."""
         token = secrets.token_hex(32)
         expires = (datetime.now(UTC) + timedelta(seconds=ttl_s)).isoformat(timespec="milliseconds")
-        with self._write() as (s, _added):
-            worker = s.get(Worker, name)
+
+        def body(tx: Tx) -> None:
+            worker = tx.get(Worker, name)
             if worker is None:
                 worker = Worker(name=name, added=self.clock(), state="offline")
-                s.add(worker)
+                tx.add(worker)
             worker.removed = None
             worker.join_hash = hashlib.sha256(token.encode()).hexdigest()
             worker.join_expires = expires
+
+        self._write(body)
         return token, expires
 
     def redeem_join(self, token: str) -> str:
@@ -940,53 +970,57 @@ class Hub:
         anything after fails. Raises NotFound for a token unknown, spent or expired."""
         digest = hashlib.sha256(token.encode()).hexdigest()
         now = datetime.now(UTC).isoformat(timespec="milliseconds")
-        with self._write() as (s, _added):
-            worker = s.scalar(select(Worker).where(Worker.join_hash == digest))
+
+        def body(tx: Tx) -> tuple[str | None, bool]:
+            worker = tx.find_one(Worker, {"join_hash": digest})
             if worker is None or worker.removed is not None:
-                raise NotFound("no such join token, or it has been used")
+                return None, False
             expired = worker.join_expires is not None and worker.join_expires < now
             worker.join_hash, worker.join_expires = None, None
-            if expired:
-                raise NotFound("the join token has expired; ask for a new one")
-            return worker.name
+            return worker.name, expired
+
+        name, expired = self._write(body)
+        if name is None:
+            raise NotFound("no such join token, or it has been used")
+        if expired:
+            raise NotFound("the join token has expired; ask for a new one")
+        return name
 
     def set_bus_secret(self, name: str, secret_hash: str | None) -> None:
-        with self._write() as (s, _added):
-            self._worker(s, name).bus_secret_hash = secret_hash
+        def body(tx: Tx) -> None:
+            self._worker(tx, name).bus_secret_hash = secret_hash
+
+        self._write(body)
 
     def worker_for_token(self, token: str) -> str | None:
         digest = hashlib.sha256(token.encode()).hexdigest()
-        with self.sessions() as s:
-            worker = s.scalar(
-                select(Worker).where(Worker.token_hash == digest, Worker.removed.is_(None))
-            )
-            return worker.name if worker else None
+        worker = self._read(lambda tx: tx.find_one(Worker, {"token_hash": digest, "removed": None}))
+        return worker.name if worker else None
 
     def remove_worker(self, name: str) -> Worker:
-        with self._write() as (s, _added):
-            worker = self._worker(s, name)
+        def body(tx: Tx) -> Worker:
+            worker = self._worker(tx, name)
             worker.removed, worker.state, worker.token_hash = self.clock(), "offline", None
             worker.bus_secret_hash = None
             worker.join_hash = worker.join_expires = None
             return worker
 
+        return self._write(body)
+
     def workers(self, *, include_removed: bool = False) -> list[Worker]:
-        with self.sessions() as s:
-            query = select(Worker).order_by(Worker.name)
-            if not include_removed:
-                query = query.where(Worker.removed.is_(None))
-            return list(s.scalars(query))
+        query = {} if include_removed else {"removed": None}
+        return self._read(lambda tx: tx.find(Worker, query, sort=[("name", ASCENDING)]))
 
     def worker(self, name: str) -> Worker:
-        with self.sessions() as s:
-            return self._worker(s, name)
+        return self._read(lambda tx: self._worker(tx, name))
 
     def set_worker(
         self, name: str, state: str, *, ready: dict | None = None, job_id: str | None = None
     ) -> Worker:
         """A worker said it is ready, was given a job, or went away."""
-        with self._write() as (s, _added):
-            worker = self._worker(s, name)
+
+        def body(tx: Tx) -> Worker:
+            worker = self._worker(tx, name)
             if ready is not None:
                 worker.ready, worker.ready_at = ready, self.clock()
             if state == "idle" and worker.state != "idle":
@@ -994,51 +1028,53 @@ class Hub:
             worker.state, worker.job_id = state, job_id
             return worker
 
+        return self._write(body)
+
     # Results, the ledger and the event log
 
     def result(self, result_id: str) -> dict:
-        with self.sessions() as s:
-            found = s.get(Result, result_id)
-            if found is None:
-                raise NotFound(f"no result {result_id}")
-            return found.document
+        found = self._read(lambda tx: tx.get(Result, result_id))
+        if found is None:
+            raise NotFound(f"no result {result_id}")
+        return found.document
 
     def ledger(self) -> list[ledger_rules.Entry]:
-        with self.sessions() as s:
-            rows = s.scalars(select(LedgerEntry).order_by(LedgerEntry.seq)).all()
-            return [
-                ledger_rules.Entry(
-                    seq=r.seq,
-                    record_hash=r.record_hash,
-                    prev_entry_hash=r.prev_entry_hash,
-                    time=r.time,
-                )
-                for r in rows
-            ]
+        rows = self._read(lambda tx: tx.find(LedgerEntry, sort=[("seq", ASCENDING)]))
+        return [
+            ledger_rules.Entry(
+                seq=r.seq,
+                record_hash=r.record_hash,
+                prev_entry_hash=r.prev_entry_hash,
+                time=r.time,
+            )
+            for r in rows
+        ]
 
     def events_after(self, seq: int = 0, limit: int = 500) -> list[dict]:
-        with self.sessions() as s:
-            rows = s.scalars(
-                select(Event).where(Event.seq > seq).order_by(Event.seq).limit(limit)
-            ).all()
-            return [event_dict(e) for e in rows]
+        rows = self._read(
+            lambda tx: tx.find(Event, {"seq": {"$gt": seq}}, sort=[("seq", ASCENDING)], limit=limit)
+        )
+        return [event_dict(e) for e in rows]
 
     # Inside
 
-    def _job(self, s: Session, job_id: str) -> Job:
-        job = s.get(Job, job_id)
+    def _job(self, tx: Tx, job_id: str) -> Job:
+        job = tx.get(Job, job_id)
         if job is None:
             raise NotFound(f"no job {job_id}")
         return job
 
-    def _worker(self, s: Session, name: str) -> Worker:
-        worker = s.get(Worker, name)
+    def _worker(self, tx: Tx, name: str) -> Worker:
+        worker = tx.get(Worker, name)
         if worker is None:
             raise NotFound(f"no worker {name}")
         return worker
 
-    def _held(self, s: Session, job_id: str, attempt: int, worker: str) -> Job:
-        job = self._job(s, job_id)
+    def _project_file(self, tx: Tx, project_id, name) -> ProjectFile | None:
+        return tx.find_one(ProjectFile, {"project_id": project_id, "name": name})
+
+    def _held(self, tx: Tx, job_id: str, attempt: int, worker: str) -> Job:
+        job = self._job(tx, job_id)
         if job.state != "running" or job.attempt != attempt or job.worker != worker:
             log.warning(
                 "dropped a report from %s about job %s attempt %s: the job is %s, "
@@ -1054,7 +1090,7 @@ class Hub:
         return job
 
     def _check(
-        self, s: Session, job: Job, outcome: str, document: dict | None, files: dict[str, Path]
+        self, tx: Tx, job: Job, outcome: str, document: dict | None, files: dict[str, Path]
     ) -> list[str]:
         if not document:
             return ["no result document"]
@@ -1063,14 +1099,14 @@ class Hub:
             problems.append(f"the result names job {document.get('job_id')}, not {job.id}")
         if document.get("question") != job.question:
             problems.append(f"the result answers {document.get('question')}, not {job.question}")
-        if s.scalar(select(Result.id).where(Result.record_hash == document.get("record_hash"))):
+        if tx.exists(Result, {"record_hash": document.get("record_hash")}):
             problems.append("a result with this record hash is already recorded")
         said = document.get("provenance", {}).get("execution", {}).get("outcome")
         if said != outcome:
             problems.append(f"the result's provenance says {said}, the report {outcome}")
         return problems
 
-    def _record_result(self, s: Session, job: Job, outcome: str, document: dict) -> Result:
+    def _record_result(self, tx: Tx, job: Job, outcome: str, document: dict) -> Result:
         summary = document["summary"]
         cs = summary.get("cell_symmetry") or {}
         result = Result(
@@ -1090,29 +1126,35 @@ class Hub:
             ),
             negative_reason=(summary.get("negative") or {}).get("reason"),
         )
-        s.add(result)
+        tx.add(result)
         job.result_id = result.id
-        last = s.scalar(select(LedgerEntry).order_by(LedgerEntry.seq.desc()).limit(1))
+        last = tx.find_one(LedgerEntry, {}, sort=[("seq", DESCENDING)])
         entry = ledger_rules.Entry(
             seq=last.seq + 1 if last else 1,
             record_hash=result.record_hash,
             prev_entry_hash=last.entry_hash if last else None,
             time=self.clock(),
         )
-        s.add(LedgerEntry(**asdict(entry), entry_hash=entry.entry_hash))
+        tx.add(
+            LedgerEntry(
+                seq=entry.seq,
+                record_hash=entry.record_hash,
+                prev_entry_hash=entry.prev_entry_hash,
+                time=entry.time,
+                entry_hash=entry.entry_hash,
+            )
+        )
         return result
 
-    def _cancel_waiting(self, s: Session, added: list, ended: Job) -> None:
+    def _cancel_waiting(self, tx: Tx, ended: Job) -> None:
         """Jobs waiting on one that will not succeed cannot run (section 9)."""
-        for job in s.scalars(
-            select(Job).where(Job.waits_for == ended.id, Job.state == "queued")
-        ).all():
+        for job in tx.find(Job, {"waits_for": ended.id, "state": "queued"}):
             job.state, job.ended_at = "cancelled", self.clock()
             job.reason = f"the job it waits for, {ended.id}, ended {ended.state}"
             self._event(
-                s, added, "job.finished", job=job, outcome="cancelled", reason=job.reason, step=None
+                tx, "job.finished", job=job, outcome="cancelled", reason=job.reason, step=None
             )
-            self._cancel_waiting(s, added, job)
+            self._cancel_waiting(tx, job)
 
 
 def event_dict(event: Event) -> dict:

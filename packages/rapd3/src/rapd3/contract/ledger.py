@@ -3,7 +3,7 @@
 Each entry is `{seq, record_hash, prev_entry_hash, time}`; an entry's own hash is
 sha256 over its canonical JSON, and the next entry carries it. Removing,
 reordering or slipping in an entry breaks every hash after it. The hub keeps the
-ledger in its store; until the hub exists it is a JSON Lines file.
+ledger in its MongoDB database; it can also be a JSON Lines file.
 """
 
 import json
@@ -27,10 +27,9 @@ class Entry:
 
 
 def read(path: Path) -> list[Entry]:
-    """The ledger from a JSON Lines file, or from a hub's store (a `.db` file or its folder)."""
+    """The ledger from a JSON Lines file, or from the database of a single-machine
+    rapd3's folder (the one its `store.json` names)."""
     if path.is_dir():
-        path = path / "store.db"
-    if path.suffix == ".db":
         return read_store(path)
     if not path.exists():
         return []
@@ -54,20 +53,15 @@ def append(path: Path, record_hash: str, *, time: str | None = None) -> Entry:
     return entry
 
 
-def read_store(path: Path) -> list[Entry]:
-    """The ledger table of a hub's store, opened read-only."""
-    import sqlite3
+def read_store(data: Path) -> list[Entry]:
+    """The ledger in the database of a rapd3 folder."""
+    from rapd3.hub.store import open_folder_store, stored_ledger
 
-    if not path.exists():
-        raise FileNotFoundError(f"no hub store {path}")
-    db = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+    store = open_folder_store(data)
     try:
-        rows = db.execute(
-            "SELECT seq, record_hash, prev_entry_hash, time FROM ledger ORDER BY seq"
-        ).fetchall()
+        return stored_ledger(store)
     finally:
-        db.close()
-    return [Entry(*row) for row in rows]
+        store.close()
 
 
 def check(entries: list[Entry]) -> list[str]:

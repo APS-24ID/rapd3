@@ -28,7 +28,7 @@ def place(tmp_path, stub, new_bus):
     """A hub, its message layer and its results folder; the whole suite runs on each
     message layer in turn, local and Redis."""
     STUB["stub-reduce"] = stub
-    hub = Hub(open_store(tmp_path / "store.db"), pipelines=lambda n: {"stub-reduce": stub}[n])
+    hub = Hub(open_store(), pipelines=lambda n: {"stub-reduce": stub}[n])
     bus = new_bus()
     results = tmp_path / "results"
     clock = Clock()
@@ -474,7 +474,7 @@ def test_redis_restarted_between_a_finish_and_its_confirmation_loses_no_result(
     from rapd3.bus.redis_bus import RedisBus
 
     STUB["stub-reduce"] = stub
-    hub = Hub(open_store(tmp_path / "store.db"), pipelines=lambda n: {"stub-reduce": stub}[n])
+    hub = Hub(open_store(), pipelines=lambda n: {"stub-reduce": stub}[n])
     bus = RedisBus(own_redis.url, prefix="rapd3:t:", retry_s=30)
     results = tmp_path / "results"
     dispatcher = Dispatcher(hub, bus, storages={"results": results}, expiry_s=15)

@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        # 24.04 named, as MongoDB's build below is for it.
+        os: [ubuntu-24.04]
         python: ["3.11", "3.13"]
         # Hosted macOS runners are scarce, so macOS gets one Python version.
         include:
@@ -31,6 +32,27 @@ jobs:
         run: sudo apt-get install -y redis-server
       - if: runner.os == 'macOS'
         run: brew install redis
+      # MongoDB, which the hub keeps its record in (ADR 0015): MongoDB's own build,
+      # checked against the sha256 written here. The tests start it themselves as
+      # a one-node replica set.
+      - name: Install MongoDB
+        env:
+          MONGODB: "9.0.8"
+          LINUX_SHA256: 834da9b0eb7cd5dcd95f69a56f3a249505307e12026f7b0951d5e502dde4b26a
+          MACOS_SHA256: 8e057ec463a52cfdea4b1b8f5d5108a622d9116dfff76332854b3627db772833
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            file="mongodb-linux-x86_64-ubuntu2404-$MONGODB.tgz" url="https://fastdl.mongodb.org/linux"
+            sum="$LINUX_SHA256"
+          else
+            file="mongodb-macos-arm64-$MONGODB.tgz" url="https://fastdl.mongodb.org/osx"
+            sum="$MACOS_SHA256"
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/$file" "$url/$file"
+          echo "$sum  $RUNNER_TEMP/$file" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/mongodb"
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/mongodb" --strip-components 1
+          echo "$RUNNER_TEMP/mongodb/bin" >> "$GITHUB_PATH"
       - run: uv sync --locked
       - run: uv run ruff check
       - run: uv run ruff format --check
