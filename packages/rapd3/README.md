@@ -303,15 +303,24 @@ Record ids are MongoDB object ids (`rapd3.ids`), made without a MongoDB client.
 
 ### Its HTTP interface (`rapd3.hub.api`)
 
-JSON, described at `/openapi.json`. `POST /datasets` and `POST /jobs`; `GET
-/jobs`, `/jobs/{id}` and `POST /jobs/{id}/cancel`; `GET /results/{id}` and its
-files at `/results/{id}/files/{name}`; `GET /ledger` and `/ledger/head`; the
+JSON under `/api/v1/`, described at `/api/v1/openapi.json`; the paths below are
+under it, and the addresses outside it are left for the website. `POST /datasets`
+and `POST /jobs`; `GET /datasets`, newest first, filtered by `state`,
+`beamline`, `session_id` and `since`, in pages (`limit`, and `before` set to the
+page's `next`); `GET /datasets/{id}` and `/datasets/{id}/processing`, the
+dataset with every job on it, each with its result's key figures and the jobs
+that took its result as an input (`used_by`, as DIMPLE takes a reduction's);
+`GET /jobs`, `/jobs/{id}` and `POST /jobs/{id}/cancel`; `GET /results/{id}` and
+its files at `/results/{id}/files/{name}`; `GET /ledger` and `/ledger/head`; the
 event log in pages at `GET /events?after=` or live as Server-Sent Events at `GET
-/events/stream`, resuming from `Last-Event-ID` and filtered by `job_id` or
-`dataset_id`. `POST /pool/workers/{name}` adds a worker and shows its token once;
-the hub keeps only its hash. A worker uploads a result's files with `PUT
-/jobs/{id}/{attempt}/files/{name}` and its token, which works only for the job it
-holds. Reads never wait on writes: each reads one snapshot of the database.
+/events/stream`, resuming from `Last-Event-ID` and filtered by `job_id`,
+`dataset_id` and `kind` (repeatable; `kind=job.` is every `job.*` event). Every
+other read carries the event log's head, read just before it, in the
+`Rapd3-Event-Seq` header: a page reads its state, then follows the stream from
+there and misses nothing. `POST /pool/workers/{name}` adds a worker and shows its
+token once; the hub keeps only its hash. A worker uploads a result's files with
+`PUT /jobs/{id}/{attempt}/files/{name}` and its token, which works only for the
+job it holds. Reads never wait on writes: each reads one snapshot of the database.
 
 ## The message layer: `rapd3.bus`
 

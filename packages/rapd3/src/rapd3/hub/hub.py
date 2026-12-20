@@ -36,6 +36,7 @@ from rapd3.hub.models import (
     ProjectFile,
     Result,
     Worker,
+    oid,
 )
 from rapd3.hub.store import Store, Tx
 from rapd3.ids import new_id
@@ -239,6 +240,78 @@ class Hub:
             )
         )
         return found[::-1]
+
+    def find_datasets(
+        self,
+        *,
+        state: str | None = None,
+        beamline: str | None = None,
+        session_id: str | None = None,
+        since: str | None = None,
+        before: str | None = None,
+        limit: int = 50,
+    ) -> list[Dataset]:
+        """Datasets, newest first, filtered as asked. `since` is a time, as `created`
+        is written; `before` a dataset id, for the next page: only datasets after it
+        in this order are given."""
+        clauses: list[dict] = []
+        if state:
+            clauses.append({"state": state})
+        if beamline:
+            clauses.append({"meta.beamline": beamline})
+        if session_id:
+            clauses.append({"meta.session_id": session_id})
+        if since:
+            clauses.append({"created": {"$gte": since}})
+
+        def body(tx: Tx) -> list[Dataset]:
+            where = list(clauses)
+            if before:
+                last = tx.get(Dataset, before)
+                if last is None:
+                    raise NotFound(f"no dataset {before}")
+                where.append(
+                    {
+                        "$or": [
+                            {"created": {"$lt": last.created}},
+                            {"created": last.created, "_id": {"$lt": oid(last.id)}},
+                        ]
+                    }
+                )
+            return tx.find(
+                Dataset,
+                {"$and": where} if where else {},
+                sort=[("created", DESCENDING), ("id", DESCENDING)],
+                limit=limit,
+            )
+
+        return self._read(body)
+
+    def dataset_processing(self, dataset_id: str) -> dict:
+        """A dataset with every job on it, oldest first, each with its result's key
+        figures, and which later jobs took that result as an input (as DIMPLE takes
+        a reduction's merged data)."""
+
+        def body(tx: Tx) -> dict:
+            dataset = tx.get(Dataset, dataset_id)
+            if dataset is None:
+                raise NotFound(f"no dataset {dataset_id}")
+            jobs = tx.find(
+                Job,
+                {"dataset_id": dataset_id},
+                sort=[("queued_at", ASCENDING), ("id", ASCENDING)],
+            )
+            ids = [j.result_id for j in jobs if j.result_id]
+            results = {r.id: r for r in tx.find(Result, {"id": {"$in": ids}})} if ids else {}
+            return {"dataset": dataset, "jobs": jobs, "results": results}
+
+        return self._read(body)
+
+    def event_head(self) -> int:
+        """The newest event's place in the log, 0 if there is none: read before a
+        page's state, so that following the log from it misses nothing."""
+        newest = self._read(lambda tx: tx.find_one(Event, {}, sort=[("seq", DESCENDING)]))
+        return newest.seq if newest else 0
 
     def dataset(self, dataset_id: str) -> Dataset:
         found = self._read(lambda tx: tx.get(Dataset, dataset_id))

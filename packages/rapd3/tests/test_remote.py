@@ -131,7 +131,7 @@ def test_the_workers_address_serves_nothing_but_joining_and_a_jobs_files(tmp_pat
     hub.add_worker("w1")
     port = _free_port()
     _serve_http(make_worker_app(hub, storages={"results": tmp_path}), port)
-    outside = httpx.Client(base_url=f"http://127.0.0.1:{port}")
+    outside = httpx.Client(base_url=f"http://127.0.0.1:{port}/api/v1")
     for method, path in [
         ("GET", "/jobs"),
         ("GET", "/jobs/6b1f80000000000000000001"),

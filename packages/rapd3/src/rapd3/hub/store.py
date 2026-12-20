@@ -95,6 +95,8 @@ INDEXES: dict[type[Record], list[tuple[list[tuple[str, int]], dict]]] = {
             {"unique": True, "partialFilterExpression": {"locations.key": {"$exists": True}}},
         ),
         ([("created", DESCENDING), ("_id", DESCENDING)], {}),
+        ([("meta.beamline", ASCENDING), ("created", DESCENDING), ("_id", DESCENDING)], {}),
+        ([("meta.session_id", ASCENDING), ("created", DESCENDING), ("_id", DESCENDING)], {}),
     ],
     Anticipation: [
         ([("source", ASCENDING), ("source_dataset_id", ASCENDING)], {}),

@@ -85,6 +85,7 @@ class Place:
             )
         )
         self.url = f"http://127.0.0.1:{port}"
+        self.api = f"{self.url}/api/v1"
         threading.Thread(target=self.server.run, daemon=True).start()
         while not self.server.started:
             time.sleep(0.02)
@@ -148,14 +149,19 @@ def place(tmp_path, stubs):
 
 def test_health_and_the_openapi_description(place):
     assert place.client.health()["ok"] is True
-    paths = httpx.get(f"{place.url}/openapi.json").json()["paths"]
+    paths = httpx.get(f"{place.api}/openapi.json").json()["paths"]
     assert {
-        "/jobs",
-        "/jobs/{job_id}",
-        "/results/{result_id}",
-        "/events/stream",
-        "/jobs/{job_id}/{attempt}/files/{name}",
+        "/api/v1/datasets",
+        "/api/v1/datasets/{dataset_id}/processing",
+        "/api/v1/jobs",
+        "/api/v1/jobs/{job_id}",
+        "/api/v1/results/{result_id}",
+        "/api/v1/events/stream",
+        "/api/v1/jobs/{job_id}/{attempt}/files/{name}",
     } <= set(paths)
+    # nothing outside /api/v1/: those addresses are the website's
+    assert all(p.startswith("/api/v1/") for p in paths)
+    assert httpx.get(f"{place.url}/health").status_code == 404
 
 
 def test_jobs_are_queued_read_and_refused_with_reasons(place, nxmx):
@@ -171,7 +177,7 @@ def test_jobs_are_queued_read_and_refused_with_reasons(place, nxmx):
     assert place.client.cancel(job["job_id"], "not needed")["state"] == "cancelled"
     with pytest.raises(HubError, match="^409:"):
         place.client.cancel(job["job_id"], "again")
-    listed = httpx.get(f"{place.url}/jobs", params={"state": "cancelled"}).json()
+    listed = httpx.get(f"{place.api}/jobs", params={"state": "cancelled"}).json()
     assert [j["job_id"] for j in listed] == [job["job_id"]]
 
 
@@ -186,7 +192,7 @@ def test_process_follows_a_job_live_to_its_result(place, nxmx):
     assert "succeeded: P 21 21 21" in lines[-2] and lines[-1].strip().startswith("result ")
     result_id = place.client.job(job["job_id"])["result_id"]
     document = place.client.result(result_id)
-    head = httpx.get(f"{place.url}/ledger/head").json()
+    head = httpx.get(f"{place.api}/ledger/head").json()
     entries = stored_ledger(place.hub.store)
     assert head == {"seq": 1, "entry_hash": entries[0].entry_hash}
     assert entries[0].record_hash == document["record_hash"]
@@ -217,11 +223,11 @@ def test_the_event_stream_resumes_from_the_last_event_seen(place, nxmx):
         place.queue(nxmx)
     events = place.client.events(after=0)
     assert [next(events)["seq"] for _ in range(4)] == [1, 2, 3, 4]
-    with httpx.stream("GET", f"{place.url}/events/stream", headers={"Last-Event-ID": "2"}) as r:
+    with httpx.stream("GET", f"{place.api}/events/stream", headers={"Last-Event-ID": "2"}) as r:
         lines = r.iter_lines()
         first = next(line for line in lines if line.startswith("id:"))
     assert first == "id: 3"
-    paged = httpx.get(f"{place.url}/events", params={"after": 2, "limit": 2}).json()
+    paged = httpx.get(f"{place.api}/events", params={"after": 2, "limit": 2}).json()
     assert [e["seq"] for e in paged] == [3, 4]
 
 
@@ -235,14 +241,14 @@ def test_a_worker_that_cannot_reach_the_results_location_uploads_its_files(place
     merged = next(f for f in document["files"] if f["role"] == "merged")
     assert merged["where"]["url"] == f"jobs/{job['job_id']}/1/files/merged.mtz"
     assert (place.files / f"{job['job_id']}.1" / "merged.mtz").is_file()
-    got = httpx.get(f"{place.url}/results/{done['result_id']}/files/merged.mtz")
+    got = httpx.get(f"{place.api}/results/{done['result_id']}/files/merged.mtz")
     assert got.status_code == 200 and hashlib.sha256(got.content).hexdigest() == merged["sha256"]
 
 
 def test_uploads_need_the_token_of_the_worker_holding_the_job(place, nxmx):
     job = place.queue(nxmx)
     token = place.client.add_worker("w9")["token"]
-    url = f"{place.url}/jobs/{job['job_id']}/1/files/merged.mtz"
+    url = f"{place.api}/jobs/{job['job_id']}/1/files/merged.mtz"
     assert httpx.put(url, content=b"x").status_code == 401
     bad = httpx.put(url, content=b"x", headers={"Authorization": "Bearer nonsense"})
     assert bad.status_code == 401
@@ -252,7 +258,7 @@ def test_uploads_need_the_token_of_the_worker_holding_the_job(place, nxmx):
     ok = httpx.put(url, content=b"x", headers={"Authorization": f"Bearer {token}"})
     assert ok.status_code == 201 and ok.json()["size"] == 1
     sneaky = httpx.put(
-        f"{place.url}/jobs/{job['job_id']}/1/files/..%2Fstore.db",
+        f"{place.api}/jobs/{job['job_id']}/1/files/..%2Fstore.db",
         content=b"x",
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -359,13 +365,13 @@ def test_project_files_are_kept_and_never_changed(place, tmp_path):
         _model(place, tmp_path, text="data_other\n")
     assert (place.projects / PROJECT / "apo.cif").read_text() == "data_apo\n"
     assert sorted(p.name for p in (place.projects / PROJECT).iterdir()) == ["apo.cif"]
-    listed = httpx.get(f"{place.url}/projects/{PROJECT}/files").json()
+    listed = httpx.get(f"{place.api}/projects/{PROJECT}/files").json()
     assert [f["name"] for f in listed] == ["apo.cif"]
-    got = httpx.get(f"{place.url}/projects/{PROJECT}/files/apo.cif")
+    got = httpx.get(f"{place.api}/projects/{PROJECT}/files/apo.cif")
     assert got.text == "data_apo\n"
-    bad = httpx.put(f"{place.url}/projects/not-an-id/files/apo.cif", content=b"x")
+    bad = httpx.put(f"{place.api}/projects/not-an-id/files/apo.cif", content=b"x")
     assert bad.status_code == 422
-    bad = httpx.put(f"{place.url}/projects/{PROJECT}/files/..%2Fx", content=b"x")
+    bad = httpx.put(f"{place.api}/projects/{PROJECT}/files/..%2Fx", content=b"x")
     assert bad.status_code in (404, 422)
 
 
@@ -437,7 +443,7 @@ def test_only_the_worker_holding_a_job_fetches_its_inputs(place, nxmx, tmp_path)
     fit = place.client.queue_job(
         pipeline="stub-fit", inputs=_fit_inputs(reduce["job_id"]), settings={"mode": "good"}
     )
-    url = f"{place.url}/jobs/{fit['job_id']}/inputs/model"
+    url = f"{place.api}/jobs/{fit['job_id']}/inputs/model"
     assert httpx.get(url).status_code == 401
     assert httpx.get(url, headers={"Authorization": f"Bearer {token}"}).status_code == 403
     assert place.wait(fit["job_id"])["state"] == "succeeded"
@@ -508,6 +514,16 @@ def test_a_standard_reduction_in_a_project_with_a_model_is_followed_by_dimple(
     assert done["state"] == "succeeded", done
     request = place.client.result(done["result_id"])["provenance"]["request"]
     assert request["requester"] == {"kind": "rule", "id": "dimple-after-reduce@1.0"}
+    # The dataset's processing, in one read: the reduction, marked as the one DIMPLE used
+    seen = place.client.dataset_processing(reduce["dataset_id"])
+    assert seen["dataset"]["dataset_id"] == reduce["dataset_id"]
+    assert [j["job_id"] for j in seen["jobs"]] == [reduce["job_id"], fit["job_id"]]
+    first, second = seen["jobs"]
+    assert first["used_by"] == [fit["job_id"]] and second["used_by"] == []
+    assert first["settings"] == {} and first["state"] == "succeeded"
+    assert first["result"]["result_id"] == first["result_id"]
+    assert first["result"]["question"] == "reduce" and first["result"]["outcome"] == "succeeded"
+    assert second["result"]["result_id"] == done["result_id"]
 
 
 def test_dimple_is_not_proposed_without_a_model_or_for_another_reduction(place, nxmx, tmp_path):
@@ -516,7 +532,7 @@ def test_dimple_is_not_proposed_without_a_model_or_for_another_reduction(place, 
     _model(place, tmp_path)
     extra = place.queue(nxmx)  # not the standard reduction
     assert place.client.jobs(waits_for=extra["job_id"]) == []
-    events = [e["kind"] for e in httpx.get(f"{place.url}/events").json()]
+    events = [e["kind"] for e in httpx.get(f"{place.api}/events").json()]
     assert "rule.failed" not in events
 
 
@@ -532,7 +548,7 @@ def test_a_rule_that_fails_is_recorded_and_changes_nothing_else(place, nxmx, tmp
     _model(place, tmp_path)
     reduce = place.queue(nxmx, standard=True)
     assert len(place.client.jobs(waits_for=reduce["job_id"])) == 1  # the other rule ran
-    failed = [e for e in httpx.get(f"{place.url}/events").json() if e["kind"] == "rule.failed"]
+    failed = [e for e in httpx.get(f"{place.api}/events").json() if e["kind"] == "rule.failed"]
     assert len(failed) == 2  # on the reduction, and on the DIMPLE job the other proposed
     assert {e["rule"] for e in failed} == {"broken"}
     assert failed[0]["error"] == "RuntimeError: no idea"
@@ -590,3 +606,75 @@ def test_process_with_a_model_keeps_it_and_shows_the_job_the_rule_adds(
     assert listed[0] == f"project {PROJECT}"
     assert "model     apo.cif" in listed[1]
     assert "free_set  apo-refined.mtz" in listed[2] and listed[2].endswith("for apo.cif")
+
+
+# What the website reads (web design, section 11)
+
+
+def test_datasets_are_listed_newest_first_filtered_and_in_pages(place, tmp_path):
+    made = []
+    for i, (beamline, session) in enumerate(
+        [("A", "s1"), ("B", "s1"), ("A", "s2"), ("A", "s2"), ("B", "s2")]
+    ):
+        dataset, _ = place.hub.add_dataset(
+            storage="local",
+            key=str(tmp_path / f"run{i}_master.h5"),
+            meta={"beamline": beamline, "session_id": session},
+        )
+        made.append(dataset.id)
+    newest_first = made[::-1]
+    page = place.client.datasets()
+    assert [d["dataset_id"] for d in page["datasets"]] == newest_first and page["next"] is None
+    on_a = place.client.datasets(beamline="A")["datasets"]
+    assert [d["dataset_id"] for d in on_a] == [made[3], made[2], made[0]]
+    in_s2_on_a = place.client.datasets(beamline="A", session_id="s2")["datasets"]
+    assert [d["dataset_id"] for d in in_s2_on_a] == [made[3], made[2]]
+    # Pages: each `next` is the `before` of the page after it
+    seen, before = [], None
+    while True:
+        page = place.client.datasets(limit=2, before=before)
+        seen += [d["dataset_id"] for d in page["datasets"]]
+        if page["next"] is None:
+            break
+        before = page["next"]
+    assert seen == newest_first
+    assert place.client.datasets(state="collecting")["datasets"] == []
+    with pytest.raises(HubError, match="^404: no dataset"):
+        place.client.datasets(before="0" * 24)
+
+
+def test_a_pages_first_read_carries_the_event_logs_head(place, nxmx):
+    assert httpx.get(f"{place.api}/datasets").headers["Rapd3-Event-Seq"] == "0"
+    job = place.queue(nxmx)
+
+    def head():
+        return httpx.get(f"{place.api}/events").json()[-1]["seq"]
+
+    for path in ("/datasets", f"/jobs/{job['job_id']}", f"/datasets/{job['dataset_id']}"):
+        # the dispatcher may add events meanwhile: the head is read just before the read
+        before = head()
+        given = int(httpx.get(f"{place.api}{path}").headers["Rapd3-Event-Seq"])
+        assert before <= given <= head()
+    # not on the live stream or a file, nor on what a page does not start from
+    assert "Rapd3-Event-Seq" not in httpx.post(f"{place.api}/jobs", json={}).headers
+
+
+def test_the_event_stream_keeps_only_the_kinds_asked_for(place, nxmx):
+    place.queue(nxmx)
+    place.queue(nxmx)
+    kinds = [e["kind"] for e in httpx.get(f"{place.api}/events").json()]
+    assert "job.queued" in kinds and any(not k.startswith("job.") for k in kinds)
+
+    def first_kinds(params, n):
+        got = []
+        with httpx.stream("GET", f"{place.api}/events/stream", params=params) as r:
+            for line in r.iter_lines():
+                if line.startswith("event:"):
+                    got.append(line.split(":", 1)[1].strip())
+                    if len(got) == n:
+                        return got
+        return got
+
+    assert first_kinds({"kind": "job.queued"}, 2) == ["job.queued", "job.queued"]
+    family = first_kinds({"kind": "job."}, 2)
+    assert all(k.startswith("job.") for k in family)
