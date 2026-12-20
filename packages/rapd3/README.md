@@ -394,9 +394,12 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   `~/.config/rapd3/` (mode 600) until the worker joins, keeps only its sha256 in the
   store, makes the worker's consumer groups, and prints the exact `ACL SETUSER`
   line, with the password as its sha256 (`#...`), and `ACL SAVE`, naming the
-  servers the Sentinels know. A worker cannot join before that: joining, or
-  `rapd3 worker start NAME` on the hub's machine, without a password waiting is
-  refused with 409. The hub's own worker in `rapd3 start` shares the hub's
+  servers the Sentinels know. On Redis 7.2 or newer, and Valkey, a user may also
+  name its client with `CLIENT SETINFO`; Redis 7.0 and 7.1 refuse a rule naming
+  that command, so the printed line gives it only when every server the hub can
+  ask is 7.2 or newer, and `rapd3 redis` prints a sender's user in both forms.
+  A worker cannot join before that: joining, or `rapd3 worker start NAME` on the
+  hub's machine, without a password waiting is refused with 409. The hub's own worker in `rapd3 start` shares the hub's
   connection. The hub's user may not make or delete users, only read them: every
   minute, and at once after a failover, it asks each server whether it knows each
   worker's user, and warns, naming the servers and workers, when one does not, and

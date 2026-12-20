@@ -265,6 +265,10 @@ class RedisBus:
     def delete_key(self, key: str) -> None:
         self.redis.delete(self.prefix + key)
 
+    def version(self) -> str:
+        """The server's Redis version; Valkey gives the Redis version it matches."""
+        return self.redis.info("server")["redis_version"]
+
     def run_id(self) -> str:
         """Redis's own id for this run of the server: it changes when Redis restarts."""
         return self.redis.info("server")["run_id"]
@@ -277,11 +281,15 @@ class RedisBus:
 
 # Redis users and their access rules (ADR 0014)
 
+# redis-py names itself with CLIENT SETINFO as it connects. Redis 7.2 and Valkey 7.2
+# know the command; Redis 7.0 and 7.1 refuse a rule naming it, so a user is given it
+# only on 7.2 or newer. Without it, redis-py carries on when the command is refused.
+SETINFO = "+client|setinfo"
+
 WORKER_COMMANDS = (
     "+ping",
     "+hello",
     "+client|setname",
-    "+client|setinfo",
     "+xreadgroup",
     "+xack",
     "+xpending",
@@ -293,18 +301,25 @@ WORKER_COMMANDS = (
 )
 
 
+def knows_setinfo(version: str) -> bool:
+    """Whether a server of this Redis version knows CLIENT SETINFO (7.2 or newer)."""
+    major, minor = (int(part) for part in version.split(".")[:2])
+    return (major, minor) >= (7, 2)
+
+
 def worker_user(prefix: str, worker: str) -> str:
     """A worker's Redis user name: the installation's prefix, then the worker."""
     return prefix.replace(":", "-") + "worker-" + worker
 
 
-def worker_rules(prefix: str, worker: str) -> list[str]:
+def worker_rules(prefix: str, worker: str, setinfo: bool) -> list[str]:
     """What a worker's Redis user may touch: its own offer, control and report
     streams and its heartbeat key, with the few commands the worker uses; and, by a
-    selector, deleting that key alone, as it stops."""
+    selector, deleting that key alone, as it stops. `setinfo` for Redis 7.2 or newer."""
     keys = [f"~{prefix}{name}:{worker}" for name in ("jobs", "control", "worker-events", "hb")]
     stop = f"(~{prefix}hb:{worker} +del)"
-    return ["reset", "on", "resetchannels", *keys, "-@all", *WORKER_COMMANDS, stop]
+    commands = [*WORKER_COMMANDS, SETINFO] if setinfo else list(WORKER_COMMANDS)
+    return ["reset", "on", "resetchannels", *keys, "-@all", *commands, stop]
 
 
 def hub_rules(prefix: str) -> list[str]:
@@ -331,12 +346,12 @@ def command_line(*words: str) -> str:
     return " ".join(f'"{w}"' if " " in w or not w else w for w in words)
 
 
-def worker_acl(prefix: str, worker: str, password_hash: str) -> list[str]:
+def worker_acl(prefix: str, worker: str, password_hash: str, setinfo: bool) -> list[str]:
     """The commands that make (or remake) a worker's user, its password given by its
     sha256, and save it in the server's ACL file: for an administrator to run on every
-    server, since `ACL SETUSER` is not replicated."""
+    server, since `ACL SETUSER` is not replicated. `setinfo` for Redis 7.2 or newer."""
     user = worker_user(prefix, worker)
-    rules = worker_rules(prefix, worker)
+    rules = worker_rules(prefix, worker, setinfo)
     return [command_line("ACL", "SETUSER", user, *rules, f"#{password_hash}"), "ACL SAVE"]
 
 
@@ -348,12 +363,31 @@ def new_worker_password() -> str:
     return uuid.uuid4().hex + uuid.uuid4().hex
 
 
+def all_know_setinfo(bus: RedisBus) -> bool:
+    """Whether every server behind the bus that the hub can ask knows CLIENT SETINFO,
+    so that one line serves them all; the master's version when none can be asked."""
+    versions = []
+    try:
+        servers = bus.servers()
+    except Exception:
+        servers = []
+    for host, port in servers:
+        client = bus.server(host, port)
+        try:
+            versions.append(client.info("server")["redis_version"])
+        except Exception:
+            pass
+        finally:
+            client.close()
+    return all(knows_setinfo(v) for v in versions or [bus.version()])
+
+
 def prepare_worker(bus: RedisBus, worker: str, password_hash: str) -> list[str]:
     """Make the worker's consumer groups, which its user may not, and give the
-    commands that make its user."""
+    commands that make its user, with CLIENT SETINFO only if every server knows it."""
     for stream in ("jobs", "control"):
         bus._group(bus._name(f"{stream}:{worker}"), worker, again=True)
-    return worker_acl(bus.prefix, worker, password_hash)
+    return worker_acl(bus.prefix, worker, password_hash, all_know_setinfo(bus))
 
 
 def missing_users(bus: RedisBus, workers: list[str]) -> dict[str, list[str] | str]:
@@ -378,9 +412,10 @@ def missing_users(bus: RedisBus, workers: list[str]) -> dict[str, list[str] | st
     return out
 
 
-def sender_rules(prefix: str) -> list[str]:
-    """A sender's: it may add to the `signals` stream and do nothing else."""
-    return [
+def sender_rules(prefix: str, setinfo: bool) -> list[str]:
+    """A sender's: it may add to the `signals` stream and do nothing else.
+    `setinfo` for Redis 7.2 or newer."""
+    rules = [
         "on",
         "resetchannels",
         f"~{prefix}signals",
@@ -388,9 +423,9 @@ def sender_rules(prefix: str) -> list[str]:
         "+ping",
         "+hello",
         "+client|setname",
-        "+client|setinfo",
         "+xadd",
     ]
+    return [*rules, SETINFO] if setinfo else rules
 
 
 def setup_text(site: str, user: str = "rapd3-hub", senders: list[str] = ()) -> str:
@@ -400,12 +435,17 @@ def setup_text(site: str, user: str = "rapd3-hub", senders: list[str] = ()) -> s
     prefix = f"rapd3:{site}:"
     rules = " ".join(hub_rules(prefix))
     sender_lines = "".join(
-        f"ACL SETUSER {name} reset {' '.join(sender_rules(prefix))} >PASSWORD\n" for name in senders
+        f"#    on Redis 7.2 or newer, or Valkey:\n"
+        f"ACL SETUSER {name} reset {' '.join(sender_rules(prefix, True))} >PASSWORD\n"
+        f"#    or on Redis 7.0 or 7.1:\n"
+        f"# ACL SETUSER {name} reset {' '.join(sender_rules(prefix, False))} >PASSWORD\n"
+        for name in senders
     )
     if sender_lines:
         sender_lines = (
             "#    Each sender's user may only add signals; its password goes in the sender's\n"
-            f"#    site file's password_file, on its own machine:\n{sender_lines}"
+            "#    site file's password_file, on its own machine. Redis before 7.2 refuses\n"
+            f"#    +client|setinfo, so give it the second form:\n{sender_lines}"
         )
     return f"""# rapd3 on Redis, installation {site!r} (keys {prefix}*).
 # Run this on every server: with Sentinel, on the master and on each replica, since
