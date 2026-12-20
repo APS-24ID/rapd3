@@ -80,8 +80,10 @@ def test_a_user_in_the_address_does_not_override_the_workers_own(redis_server, h
     w1 = RedisBus(address, prefix=hub_bus.prefix, username=user, password=password, retry_s=5)
     assert "rapd3-hub" not in w1.url
     assert w1.redis.connection_pool.connection_kwargs["username"] == user
-    with pytest.raises(NoPermissionError, match=user):  # logged in as the worker, limited
-        w1.redis.acl_whoami()
+    name = f"w1-{uuid.uuid4().hex[:8]}"
+    w1.redis.client_setname(name)  # the server says whose this connection is
+    (client,) = [c for c in hub_bus.redis.client_list() if c["name"] == name]
+    assert client["user"] == user
 
 
 def test_a_workers_user_forgotten_in_a_restart_is_made_again_from_its_hash(own_redis):
