@@ -30,6 +30,7 @@ import hashlib
 import json
 import time
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import redis
@@ -40,7 +41,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.retry import Retry
 from redis.sentinel import Sentinel
 
-from rapd3.bus.address import Address, parse
+from rapd3.bus.address import parse
 from rapd3.bus.message import Message
 
 RETRY_S = 60.0
@@ -71,23 +72,21 @@ class RedisBus:
         client: redis.Redis | None = None,
         ca: str | None = None,
         sentinel_password: str | None = None,
+        cert: str | None = None,
+        key: str | None = None,
     ):
         """`url`: one server or the Sentinels (`rapd3.bus.address`). `username` wins over
         the address's user. `ca`: the certificate authority to check servers (and
-        Sentinels) against when the address asks for TLS. `sentinel_password`: the
-        Sentinels' own, if they ask for one."""
+        Sentinels) against when the address asks for TLS. `cert` and `key`: this
+        process's own certificate and key (PEM), for servers and Sentinels that ask
+        clients for one (`tls-auth-clients yes`). `sentinel_password`: the Sentinels'
+        own, if they ask for one."""
         address = parse(url)
-        self.address = Address(
-            address.hosts,
-            address.tls,
-            address.master,
-            address.db,
-            username or address.username,
-            address.sentinel_user,
-        )
+        self.address = replace(address, username=username or address.username)
         # The address is kept without a user: the user is the connection's.
         self.url, self.prefix = self.address.url(user=False), prefix
         self._password, self._ca, self._sentinel_password = password, ca, sentinel_password
+        self._cert, self._key = cert, key
         self.sentinel: Sentinel | None = None
         attempts = max(1, int(retry_s / 2))
         options = self._options() | {
@@ -110,10 +109,18 @@ class RedisBus:
             self.redis = redis.Redis(host, port, db=self.address.db, **options)
         self._groups: set[tuple[str, str]] = set()
 
-    def _tls(self) -> dict:
-        if not self.address.tls:
+    def _tls(self, on: bool) -> dict:
+        """The TLS settings of a connection: none without TLS; else the certificate
+        authority, this process's own certificate if given, and the hostname check."""
+        if not on:
             return {}
-        return {"ssl": True} | ({"ssl_ca_certs": str(self._ca)} if self._ca else {})
+        out = {"ssl": True, "ssl_check_hostname": self.address.check_hostname}
+        if self._ca:
+            out["ssl_ca_certs"] = str(self._ca)
+        if self._cert:
+            out["ssl_certfile"] = str(self._cert)
+            out["ssl_keyfile"] = str(self._key or self._cert)
+        return out
 
     def _options(self) -> dict:
         """What every connection to a Redis server is made with."""
@@ -123,7 +130,7 @@ class RedisBus:
             "decode_responses": True,
             "socket_timeout": SOCKET_TIMEOUT_S,
             "socket_connect_timeout": 5,
-        } | self._tls()
+        } | self._tls(self.address.tls)
 
     def _sentinel_options(self) -> dict:
         return {
@@ -131,7 +138,7 @@ class RedisBus:
             "password": self._sentinel_password,
             "socket_timeout": 5,
             "socket_connect_timeout": 5,
-        } | self._tls()
+        } | self._tls(self.address.tls_to_sentinels)
 
     def servers(self) -> list[tuple[str, int]]:
         """Every Redis server behind the address: the master first, then the replicas

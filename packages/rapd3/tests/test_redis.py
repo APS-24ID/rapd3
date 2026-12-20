@@ -251,3 +251,52 @@ def test_the_setup_an_administrator_runs_names_the_hubs_rules_for_every_server()
     assert "ACL SETUSER rapd3-hub reset " + " ".join(hub_rules("rapd3:necat-test:")) in text
     assert "~rapd3:necat-test:*" in text and "on every server" in text
     assert "acl|setuser" not in text
+
+
+# TLS: off at NE-CAT for now, and turned on by settings alone (decision 39, amended)
+
+
+@pytest.mark.parametrize(
+    "sentinel_tls, cert, option",
+    [(True, "server", ""), (False, "server", ""), (True, "named", "check_hostname=no")],
+    ids=["tls-everywhere", "tls-servers-plain-sentinels", "certificates-name-a-host-only"],
+)
+def test_tls_to_the_sentinels_and_the_servers_is_a_matter_of_settings(
+    tmp_path, tls, new_cluster, sentinel_tls, cert, option
+):
+    """Servers serving TLS alone and asking clients for a certificate; the Sentinels
+    on TLS too, or not; certificates naming the servers' addresses, or only a hostname,
+    as when Sentinels give the master by IP address. Each is an address and files."""
+    from rapd3.bus import open_bus
+
+    cluster = new_cluster(tls=tls, sentinel_tls=sentinel_tls, cert=cert)
+    url = cluster.url + (("&" if "?" in cluster.url else "?") + option if option else "")
+    files = {"ca": str(tls.ca), "cert": str(tls.client), "key": str(tls.client_key)}
+    hub = open_bus(local=tmp_path / "unused.db", redis=url, site="tls", **files)
+    user, password = _add(cluster, hub, "w1")
+    w1 = open_bus(
+        local=tmp_path / "unused.db",
+        redis=url,
+        site="tls",
+        username=user,
+        password=password,
+        **files,
+    )
+    first = w1.add("worker-events:w1", "job.finished", {"job_id": "a"}, sender="worker:w1")
+    assert [m.entry_id for m in hub.read("hub", "hub", ["worker-events:w1"])] == [first]
+    assert missing_users(hub, ["w1"]) == {f"127.0.0.1:{s.port}": [] for s in cluster.servers}
+    cluster.failover(kill=True)  # and found again, over TLS
+    w1.set_key("hb:w1", "idle", 15)
+    assert hub.get_key("hb:w1") == "idle"
+
+    def refused(**given):
+        bus = RedisBus(url, prefix="rapd3:tls:", retry_s=1, **given)
+        with pytest.raises(redis_py.ConnectionError):
+            bus.get_key("hb:w1")
+
+    refused(ca=files["ca"])  # no certificate of its own: the server asks for one
+    refused(cert=files["cert"], key=files["key"])  # an authority it does not know
+    if option:  # the certificate names a host, not the address it was reached at
+        strict = RedisBus(cluster.url, prefix="rapd3:tls:", retry_s=1, **files)
+        with pytest.raises(redis_py.ConnectionError):
+            strict.get_key("hb:w1")

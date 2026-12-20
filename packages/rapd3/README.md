@@ -274,15 +274,29 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   `redis+sentinel://[USER@]S1[:PORT],S2,S3/MASTER[/DB]` is the Sentinels (port
   26379 unless given) and the name they know the master by: every operation goes
   to the master, and after a failover the client asks the Sentinels again and
-  carries on with the new one. `rediss://` and `rediss+sentinel://` use TLS, to the
-  Sentinels and the servers alike, checked against `--redis-ca` (or a worker's
-  `--ca`); without TLS, Redis passwords cross the network in the clear, which is
-  acceptable only on a network that carries nothing else. If the Sentinels ask for
-  a password of their own, add `?sentinel_user=NAME` to the address and keep the
-  password in `~/.config/rapd3/sentinel-NAME.password` (mode 600) or
-  `$RAPD3_SENTINEL_PASSWORD`; workers are given it as they join. The NE-CAT
-  sender takes the same addresses in its site file's `[rapd3] url`, with
-  `sentinel_password_file`.
+  carries on with the new one. If the Sentinels ask for a password of their own,
+  add `?sentinel_user=NAME` to the address and keep the password in
+  `~/.config/rapd3/sentinel-NAME.password` (mode 600) or `$RAPD3_SENTINEL_PASSWORD`;
+  workers are given it as they join. The NE-CAT sender takes the same addresses in
+  its site file's `[rapd3] url`, with `sentinel_password_file`.
+
+- **TLS** is turned on by settings alone; NE-CAT runs without it for now (decision
+  39, as amended), and turning it on later needs no change to rapd3. `rediss://`
+  and `rediss+sentinel://` use TLS, to the Sentinels and the servers alike.
+  `?sentinel_tls=no` (or `yes`) sets the Sentinels apart from the servers, for
+  Sentinels that also serve clients on a port without TLS. Certificates are
+  checked against `--redis-ca` (a worker's `--redis-ca`, else its `--ca`; the
+  sender's `ca`). Where Redis asks clients for a certificate (`tls-auth-clients
+  yes`, Redis's default once TLS is on), give `--redis-cert` and `--redis-key` to
+  `rapd3 start` and `rapd3 worker start` (a worker keeps them with what it was
+  given on joining), and `cert` and `key` to the sender. Sentinels give the master
+  by its IP address, so a certificate must name the address as well as the
+  hostname; if NE-CAT's name only hostnames, add `?check_hostname=no` (the chain
+  is still checked against the authority), and the Sentinels need `sentinel
+  tls-verify-hostnames no` or `tls-expected-peer-name` for their own connections.
+  The tests run all three ways (TLS everywhere with client certificates, Sentinels
+  without TLS for clients, certificates naming a hostname only), each through a
+  failover. Without TLS, Redis passwords cross the network in the clear.
 
 - **Workers on other machines.** `rapd3 pool add-worker NAME` prints a one-time
   token, good for 24 hours, of which the hub keeps only the hash, and, on Redis,

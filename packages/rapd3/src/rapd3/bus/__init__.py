@@ -102,12 +102,14 @@ def open_bus(
     password: str | None = None,
     ca: str | None = None,
     sentinel_password: str | None = None,
+    cert: str | None = None,
+    key: str | None = None,
 ) -> "Bus":
     """`RedisBus` when a Redis address is given, else `LocalBus` in the file `local`.
 
     The address names the user, never the password: `redis://rapd3-hub@host:6379/0`,
     `redis+sentinel://rapd3-hub@s1,s2,s3/MASTER/0` through Sentinel, and `rediss` for
-    TLS (`rapd3.bus.address`).
+    TLS (`rapd3.bus.address`). `ca`, `cert` and `key` are used only with TLS.
     """
     if not redis:
         return LocalBus(local, prefix=prefix_for(site))
@@ -127,6 +129,8 @@ def open_bus(
         password=password,
         ca=ca,
         sentinel_password=sentinel_password,
+        cert=cert,
+        key=key,
     )
 
 

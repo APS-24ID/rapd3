@@ -654,9 +654,12 @@ def test_the_rapd3_target_may_be_sentinels_and_the_masters_name(tmp_path):
         "site": "demo",
         "username": "rapd3-sender-a",
         "sentinel_password_file": str(secret),
+        "cert": "~/sender.pem",
+        "key": "~/sender.key",
     }
     t = parse(data).rapd3
     assert t.sentinel_password() == "watch"
+    assert (t.cert, t.key) == (Path("~/sender.pem").expanduser(), Path("~/sender.key").expanduser())
     bus = RedisBus(  # as `sender follow` makes it; it connects only when used
         t.url, prefix=prefix_for(t.site), username=t.username, sentinel_password="watch"
     )

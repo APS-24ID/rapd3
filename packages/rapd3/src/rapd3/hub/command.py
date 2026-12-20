@@ -89,6 +89,8 @@ class Place:
             redis=getattr(args, "redis", None),
             site=getattr(args, "site", None) or "local",
             ca=getattr(args, "redis_ca", None),
+            cert=getattr(args, "redis_cert", None),
+            key=getattr(args, "redis_key", None),
             **credentials,
         )
 
@@ -166,11 +168,7 @@ def add_parsers(commands, worker_commands) -> None:
         metavar="URL",
         help="the Redis address workers are told (default: --redis without its user)",
     )
-    start.add_argument(
-        "--redis-ca",
-        metavar="FILE",
-        help="the certificate authority to check a rediss:// server against",
-    )
+    _redis_tls_options(start)
     start.add_argument(
         "--workers-listen",
         metavar="HOST:PORT",
@@ -336,6 +334,11 @@ def add_parsers(commands, worker_commands) -> None:
         metavar="FILE",
         help="the certificate authority to check the hub's and Redis's certificates against",
     )
+    _redis_tls_options(
+        worker,
+        ca_help="the certificate authority to check Redis's (and the Sentinels') "
+        "certificates against, if not --ca's; kept with what joining gives",
+    )
     worker.add_argument(
         "--upload",
         action="store_true",
@@ -343,6 +346,26 @@ def add_parsers(commands, worker_commands) -> None:
         "cannot write to the results location does",
     )
     worker.set_defaults(func=main_worker)
+
+
+def _redis_tls_options(parser, ca_help: str | None = None) -> None:
+    """TLS to Redis, used only when the address is rediss:// or rediss+sentinel://, or
+    asks for TLS to the Sentinels: turning it on is a matter of settings."""
+    parser.add_argument(
+        "--redis-ca",
+        metavar="FILE",
+        help=ca_help
+        or "the certificate authority to check Redis's (and the Sentinels') certificates "
+        "against, with rediss:// or rediss+sentinel://",
+    )
+    parser.add_argument(
+        "--redis-cert",
+        metavar="FILE",
+        help="this machine's own certificate (PEM), for a Redis that asks clients for one",
+    )
+    parser.add_argument(
+        "--redis-key", metavar="FILE", help="its private key (PEM), if not in --redis-cert"
+    )
 
 
 def _hold(text: str) -> tuple[str, float]:
@@ -731,6 +754,7 @@ def connect_worker(args: argparse.Namespace) -> Worker:
         if joined["name"] != args.name:
             raise ValueError(f"that token is for worker {joined['name']}, not {args.name}")
         given = {"hub": args.hub, "ca": args.ca, "token": joined["token"], "bus": joined["bus"]}
+        given["redis_tls"] = _redis_tls(args, {})
         _keep_secret(kept, given)
         logging.getLogger(__name__).info("joined %s; credentials kept in %s", args.hub, kept)
     elif kept.exists() and (args.hub is None or args.hub == json.loads(kept.read_text())["hub"]):
@@ -744,11 +768,14 @@ def connect_worker(args: argparse.Namespace) -> Worker:
     told = given["bus"] or {"kind": "local"}
     ca = args.ca or given.get("ca")
     if told["kind"] == "redis":
+        tls = _redis_tls(args, given.get("redis_tls") or {})
         bus = open_bus(
             local=place.data / "bus.db",
             redis=told["url"],
             site=told["site"],
-            ca=ca,
+            ca=tls.get("ca") or ca,
+            cert=tls.get("cert"),
+            key=tls.get("key"),
             sentinel_password=told.get("sentinel_password"),
             **_credentials(told),
         )
@@ -763,6 +790,16 @@ def connect_worker(args: argparse.Namespace) -> Worker:
         upload_to=own if args.upload else None,
         fetch_from=own,
     )
+
+
+def _redis_tls(args, kept: dict) -> dict:
+    """A worker's TLS files for Redis: those given now, else those kept when it joined."""
+    given = {
+        "ca": getattr(args, "redis_ca", None),
+        "cert": getattr(args, "redis_cert", None),
+        "key": getattr(args, "redis_key", None),
+    }
+    return {k: str(v) for k, v in (kept | {k: v for k, v in given.items() if v}).items() if v}
 
 
 def _keep_secret(path: Path, value: dict) -> None:

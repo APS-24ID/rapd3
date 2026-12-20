@@ -86,5 +86,10 @@ run = "run"
 # site = "necat"
 # username = "rapd3-sender-a"
 # password_file = "~/.config/rapd3/redis-rapd3-sender-a.password"
-# ca = "~/.config/rapd3/ca.pem"                       # with rediss only
 # sentinel_password_file = "~/.config/rapd3/sentinel.password"  # if the Sentinels ask
+# TLS is a setting: rediss+sentinel:// for TLS to the Sentinels and the servers
+# (?sentinel_tls=no or yes to set the Sentinels apart; ?check_hostname=no if the
+# certificates do not name the addresses the Sentinels give), then:
+# ca = "~/.config/rapd3/ca.pem"
+# cert = "~/.config/rapd3/sender.pem"   # if Redis asks clients for a certificate
+# key = "~/.config/rapd3/sender.key"

@@ -51,3 +51,38 @@ def test_sentinels_and_the_masters_name():
 def test_wrong_addresses_say_why(url, problem):
     with pytest.raises(ValueError, match=problem):
         parse(url)
+
+
+def test_tls_options():
+    a = parse("rediss+sentinel://s1/m/0?sentinel_tls=no&check_hostname=no")
+    assert a.tls and not a.tls_to_sentinels and not a.check_hostname
+    assert parse(a.url()) == a
+    assert parse("rediss+sentinel://s1/m").tls_to_sentinels
+    assert parse("redis+sentinel://s1/m?sentinel_tls=yes").tls_to_sentinels
+    assert parse("rediss://h/0?check_hostname=false").check_hostname is False
+    with pytest.raises(ValueError, match="yes or no"):
+        parse("rediss://h/0?check_hostname=maybe")
+    with pytest.raises(ValueError, match="for an address of Sentinels"):
+        parse("rediss://h/0?sentinel_tls=no")
+
+
+def test_tls_settings_reach_every_connection():
+    from rapd3.bus.redis_bus import RedisBus
+
+    bus = RedisBus(
+        "rediss+sentinel://u@s1/m/0?sentinel_tls=no&check_hostname=no",
+        ca="/ca.pem",
+        cert="/me.pem",
+        key="/me.key",
+    )
+    server = bus.redis.connection_pool.connection_kwargs
+    assert (server["ssl_ca_certs"], server["ssl_certfile"], server["ssl_keyfile"]) == (
+        "/ca.pem",
+        "/me.pem",
+        "/me.key",
+    )
+    assert server["ssl_check_hostname"] is False
+    sentinel = bus.sentinel.sentinels[0].connection_pool.connection_kwargs
+    assert "ssl_ca_certs" not in sentinel
+    plain = RedisBus("redis://h/0", ca="/ca.pem", cert="/me.pem")
+    assert "ssl_ca_certs" not in plain.redis.connection_pool.connection_kwargs  # TLS off

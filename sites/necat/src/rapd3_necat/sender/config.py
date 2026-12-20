@@ -60,6 +60,8 @@ class Rapd3Target:
     password_file: Path | None = None
     ca: Path | None = None
     sentinel_password_file: Path | None = None  # if the Sentinels ask for a password
+    cert: Path | None = None  # its own certificate, for a Redis asking clients for one
+    key: Path | None = None  # its key, if not in cert
 
     def password(self) -> str | None:
         return _secret(self.password_file)
@@ -194,6 +196,8 @@ def parse(site: dict) -> SenderConfig:
             username=table.get("username"),
             password_file=_path(table["password_file"]) if table.get("password_file") else None,
             ca=_path(table["ca"]) if table.get("ca") else None,
+            cert=_path(table["cert"]) if table.get("cert") else None,
+            key=_path(table["key"]) if table.get("key") else None,
             sentinel_password_file=(
                 _path(table["sentinel_password_file"])
                 if table.get("sentinel_password_file")
