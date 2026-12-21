@@ -213,84 +213,87 @@ def reduce_summary(
     }
 
 
-def blocks(summary: dict) -> list[dict]:
-    """A key-value overview, the statistics by shell, and CC½ by resolution."""
-    stats, res, cs = (
-        summary.get("statistics"),
-        summary.get("resolution"),
-        summary.get("cell_symmetry"),
-    )
-    if not (stats and res and cs):
-        return []
-    o, outer = stats["overall"], stats["outer"]
+POINTS = 360  # the most points a plot by image takes, as mxi's report bins by the degree
 
-    def both(key, fmt):
-        a, b = o.get(key), outer.get(key)
-        if a is None:
-            return None
-        return f"{fmt.format(a)} ({fmt.format(b)})" if b is not None else fmt.format(a)
 
-    cell = " ".join(
-        f"{cs['cell'][n]['value']:.2f}" for n in ("a", "b", "c", "alpha", "beta", "gamma")
-    )
-    items = [
-        {"label": "Space group", "value": cs["space_group"]["symbol"], "unit": None},
-        {"label": "Cell", "value": cell, "unit": "Å, °"},
-        {"label": "Resolution", "value": f"{o['d_res_low']:.2f}–{res['d_high']:.2f}", "unit": "Å"},
-        {"label": "Completeness", "value": both("percent_possible", "{:.1f}"), "unit": "%"},
-        {"label": "Multiplicity", "value": both("multiplicity", "{:.1f}"), "unit": None},
-        {"label": "I/σ(I)", "value": both("mean_i_over_sigma", "{:.1f}"), "unit": None},
-        {"label": "CC½", "value": both("cc_half", "{:.3f}"), "unit": None},
-        {"label": "Rmeas", "value": both("r_meas", "{:.3f}"), "unit": None},
-    ]
-    columns = [
-        ("Low", "Å"),
-        ("High", "Å"),
-        ("Completeness", "%"),
-        ("Multiplicity", None),
-        ("I/σ(I)", None),
-        ("Rmeas", None),
-        ("CC½", None),
-    ]
-    keys = [
-        "d_res_low",
-        "d_res_high",
-        "percent_possible",
-        "multiplicity",
-        "mean_i_over_sigma",
-        "r_meas",
-        "cc_half",
-    ]
+def _binned(values: list, first: int, points: int = POINTS) -> tuple[list, list]:
+    """Image numbers and the mean of each bin, for a value given image by image."""
+    n = len(values)
+    width = max(1, -(-n // points))
+    xs, ys = [], []
+    for start in range(0, n, width):
+        part = [v for v in values[start : start + width] if v is not None]
+        if part:
+            xs.append(first + start + (min(width, n - start) - 1) / 2)
+            ys.append(round(sum(part) / len(part), 3))
+    return xs, ys
 
-    def cell_value(v):
-        return round(v, 3) if isinstance(v, float) else v
 
-    rows = [[cell_value(s.get(k)) for k in keys] for s in stats["shells"]]
-    return [
-        {"type": "keyvalue", "title": "Overall (outer shell)", "items": items},
-        {
-            "type": "table",
-            "title": "Statistics by resolution",
-            "columns": [{"label": label, "unit": unit} for label, unit in columns],
-            "rows": rows,
+def _by_image(title: str, ytitle: str, traces: list[dict], *, ymin: float | None = 0) -> dict:
+    yaxis: dict = {"title": {"text": ytitle}}
+    if ymin is not None:
+        top = max((y for t in traces for y in t["y"] if y is not None), default=1)
+        yaxis["range"] = [ymin, top * 1.05 if top > 0 else 1]
+    return {
+        "type": "plot",
+        "title": title,
+        "figure": {
+            "data": [{"type": "scatter", "mode": "lines", **t} for t in traces],
+            "layout": {"xaxis": {"title": {"text": "Image"}}, "yaxis": yaxis},
         },
-        {
-            "type": "plot",
-            "title": "CC½ by resolution",
-            "figure": {
-                "data": [
-                    {
-                        "type": "scatter",
-                        "mode": "lines+markers",
-                        "x": [s["d_res_high"] for s in stats["shells"]],
-                        "y": [s.get("cc_half") for s in stats["shells"]],
-                        "name": "CC½",
-                    }
-                ],
-                "layout": {
-                    "xaxis": {"title": {"text": "Resolution (Å)"}, "autorange": "reversed"},
-                    "yaxis": {"title": {"text": "CC½"}, "range": [0, 1]},
-                },
-            },
-        },
-    ]
+    }
+
+
+def _named(traces: list[dict], sweeps: int) -> list[dict]:
+    """Each trace named by its sweep, where there is more than one."""
+    return [t if sweeps > 1 else {k: v for k, v in t.items() if k != "name"} for t in traces]
+
+
+def blocks(steps: Steps, by_image: list[dict] | None = None) -> list[dict]:
+    """mxi's figures image by image, which the reduce/1 summary does not hold.
+
+    The statistics by resolution are the summary's, drawn by the site's view of
+    reduce/1 for any pipeline, so they are not repeated here. From spot finding,
+    the spots on each image; from scaling, the mean inverse scale and I/σ(I) of
+    the reflections scaled on each image (`by_image`, read from the scaled file);
+    from refinement, the cell over the scan.
+    """
+    out = []
+    find = step(steps, "find") or {}
+    per_image = find.get("spots_per_image") or []
+    firsts = find.get("first_image") or [1] * len(per_image)
+    traces = []
+    for n, (spots, first) in enumerate(zip(per_image, firsts, strict=False)):
+        x, y = _binned(list(spots), int(first))
+        traces.append({"name": f"Sweep {n + 1}", "x": x, "y": y})
+    if traces:
+        out.append(_by_image("Spots by image", "Spots", _named(traces, len(traces))))
+    sweeps = by_image or []
+    if sweeps:
+        scale = [
+            {"name": f"Sweep {n + 1}", "x": w["image"], "y": w["inverse_scale"]}
+            for n, w in enumerate(sweeps)
+        ]
+        isigma = [
+            {"name": f"Sweep {n + 1}", "x": w["image"], "y": w["i_over_sigma"]}
+            for n, w in enumerate(sweeps)
+        ]
+        out.append(_by_image("Scale by image", "Mean inverse scale", _named(scale, len(scale))))
+        out.append(
+            _by_image("I/σ(I) by image", "Mean I/σ(I), unmerged", _named(isigma, len(isigma)))
+        )
+    refine = step(steps, "refine") or {}
+    cells = refine.get("cell_over_scan") or []
+    if len(cells) == 1 and cells[0].get("image"):
+        c = cells[0]
+        traces = []
+        for k in ("a", "b", "c"):
+            values = [v for v in c.get(k) or [] if v is not None]
+            if values:
+                mean = sum(values) / len(values)
+                change = [None if v is None else round(100 * (v / mean - 1), 4) for v in c[k]]
+                traces.append({"name": f"{k} ({mean:.2f} Å)", "x": c["image"], "y": change})
+        if traces:
+            title, ytitle = "Cell over the scan", "Change from the mean (%)"
+            out.append(_by_image(title, ytitle, traces, ymin=None))
+    return out
