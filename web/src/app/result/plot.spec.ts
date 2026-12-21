@@ -1,0 +1,74 @@
+import { bytes, shortHash, withSu } from '../format';
+import { H, W, draw, tickLabel } from './plot';
+
+const LEFT = 54;
+const RIGHT = W - 12;
+
+describe('a plot block’s figure', () => {
+  it('draws a reversed axis from its data, as mxi’s CC½ plot asks', () => {
+    const d = draw({
+      data: [{ type: 'scatter', mode: 'lines+markers', name: 'CC½', x: [4, 2, 1.5], y: [0.99, 0.9, 0.4] }],
+      layout: { xaxis: { autorange: 'reversed', title: { text: 'Resolution (Å)' } }, yaxis: { range: [0, 1] } },
+    });
+    const [s] = d.series;
+    expect(s.markers.length).toBe(3);
+    // reversed: the lowest resolution (largest d) is on the left
+    expect(s.markers[0].x).toBeLessThan(s.markers[2].x);
+    expect(s.markers[0].x).toBeGreaterThanOrEqual(LEFT);
+    expect(s.markers[2].x).toBeLessThanOrEqual(RIGHT);
+    expect(s.line.length).toBe(1);
+    expect(d.y.ticks.map((t) => t.label)).toEqual(['0', '0.2', '0.4', '0.6', '0.8', '1']);
+    expect(d.label).toBe('CC½ by Resolution (Å)');
+  });
+
+  it('takes a log axis’s range in powers of ten, and its own tick labels', () => {
+    const d = draw({
+      data: [{ x: [0.1, 0.2, 0.3], y: [50, 5, 0.5] }],
+      layout: {
+        xaxis: { tickvals: [0.1, 0.3], ticktext: ['3.16', '1.83'] },
+        yaxis: { type: 'log', range: [-1, 2] },
+      },
+    });
+    expect(d.x.ticks.map((t) => t.label)).toEqual(['3.16', '1.83']);
+    expect(d.y.ticks.map((t) => t.label)).toContain('10');
+    const ys = d.series[0].markers.map((m) => m.y);
+    expect(ys[0]).toBeLessThan(ys[1]);
+    expect(ys[2]).toBeLessThan(H);
+  });
+
+  it('draws a threshold across the plot, breaks a line at a missing value, and names what it cannot draw', () => {
+    const d = draw({
+      data: [
+        { x: [1, 2, 3, 4], y: [1, null, 3, 4], mode: 'lines' },
+        { type: 'heatmap', z: [[1]] },
+      ],
+      layout: { shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 2, y1: 2, label: { text: 'limit' } }] },
+    });
+    expect(d.series.length).toBe(1);
+    expect(d.series[0].markers).toEqual([]);
+    expect(d.series[0].line.length).toBe(1); // the lone first point makes no line
+    expect(d.rules[0]).toMatchObject({ x1: LEFT, x2: RIGHT, label: 'limit' });
+    expect(d.undrawn[0]).toContain('“heatmap”');
+  });
+
+  it('labels ticks with no more digits than they need', () => {
+    expect([0, 0.25, 1.5, 100, 0.0004].map(tickLabel)).toEqual(['0', '0.25', '1.5', '100', '4e-4']);
+  });
+});
+
+describe('figures as the result page writes them', () => {
+  it('gives a value with its uncertainty in the last digits', () => {
+    expect(withSu(57.74152527, 0.00013)).toBe('57.7415(1)');
+    expect(withSu(149.96092, 0.000548)).toBe('149.9609(5)');
+    expect(withSu(78.0614, 0.0096)).toBe('78.06(1)');
+    expect(withSu(90, 0)).toBe('90');
+    expect(withSu(90.123, null)).toBe('90.12');
+  });
+
+  it('gives sizes and hashes short', () => {
+    expect(bytes(21885)).toBe('21 KB');
+    expect(bytes(3023200)).toBe('2.9 MB');
+    expect(bytes(500)).toBe('500 B');
+    expect(shortHash('3cccbc5177c866e7de5283ebced600fd3d20852f450c898a85f9d7a72ce169b8')).toBe('3cccbc…69b8');
+  });
+});

@@ -18,7 +18,7 @@ import shutil
 import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse
@@ -29,6 +29,7 @@ from starlette.concurrency import run_in_threadpool
 from rapd3 import __version__
 from rapd3.bus.redis_bus import WorkerUserNotPrepared
 from rapd3.contract import ledger as ledger_rules
+from rapd3.contract.files import FileRef
 from rapd3.contract.result import file_sha256
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
 from rapd3.hub.hub import BadSettings, Conflict, Hub, JobStateError, NotFound
@@ -171,6 +172,41 @@ class ProcessingJob(JobOut):
 class Processing(Out):
     dataset: DatasetOut
     jobs: list[ProcessingJob] = Field(description="oldest first")
+
+
+class LedgerPlace(Out):
+    seq: int = Field(description="the result's place in the ledger")
+    entry_hash: str
+    time: str
+
+
+class ResultContext(Out):
+    """What a result's page shows beside the document (web design, 5.5): the result's
+    key figures, the job that made it, its dataset, and its place in the ledger."""
+
+    result: ResultFigures
+    job: JobOut | None = Field(description="none only if the job's record is gone")
+    dataset: DatasetOut | None = Field(description="none for a result made without one")
+    ledger: LedgerPlace | None = Field(description="none until the hub has entered it")
+
+
+class ResultDocument(BaseModel):
+    """A result as it was made and is kept, never rewritten (rapd3-result-summary.md).
+    The summary's shape is named by `summary_version`; each block's by its `type`.
+    Its `record_hash` is taken over these very bytes, less `record_hash` and
+    `annotations`, so the hub sends the stored document as it is."""
+
+    result_id: str
+    job_id: str
+    question: str
+    summary_version: str = Field(description='e.g. "reduce/1"')
+    summary: dict[str, Any]
+    blocks: list[dict[str, Any]] = Field(description="display blocks, in the pipeline's order")
+    files: list[FileRef]
+    provenance: dict[str, Any]
+    supersedes: str | None
+    record_hash: str
+    annotations: list[dict[str, Any]] = []
 
 
 class EventOut(Out):
@@ -419,9 +455,27 @@ def make_app(
 
     # Results and their files
 
-    @api.get("/results/{result_id}")
+    # documented, not passed through a model: the hub sends the stored bytes' content
+    @api.get(
+        "/results/{result_id}", response_model=None, responses={200: {"model": ResultDocument}}
+    )
     def get_result(result_id: str) -> dict:
         return found(hub.result, result_id)
+
+    @api.get("/results/{result_id}/context", response_model=ResultContext)
+    def result_context(result_id: str) -> dict:
+        got = found(hub.result_context, result_id)
+        entry = got["ledger"]
+        return {
+            "result": result_figures(got["result"]),
+            "job": job_dict(got["job"]) if got["job"] else None,
+            "dataset": dataset_dict(got["dataset"]) if got["dataset"] else None,
+            "ledger": (
+                {"seq": entry.seq, "entry_hash": entry.entry_hash, "time": entry.time}
+                if entry
+                else None
+            ),
+        }
 
     @api.get("/results/{result_id}/files/{name}")
     def get_result_file(result_id: str, name: str) -> FileResponse:

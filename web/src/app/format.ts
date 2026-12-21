@@ -46,3 +46,48 @@ export function images(first: number | null | undefined, last: number | null | u
   if (first != null && last != null) return `${first.toLocaleString()}–${last.toLocaleString()}`;
   return String(first ?? last);
 }
+
+/** A count with its thousands marked, or nothing. */
+export function count(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString() : '';
+}
+
+/** A file's size in the units people read. */
+export function bytes(size: number | null | undefined): string {
+  if (size == null || !Number.isFinite(size)) return '';
+  if (size < 1024) return `${size} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = size / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+/** A hash's first and last few digits: enough to match it by eye. */
+export function shortHash(hash: string | null | undefined): string {
+  if (!hash) return '';
+  return hash.length > 14 ? `${hash.slice(0, 6)}…${hash.slice(-4)}` : hash;
+}
+
+/**
+ * A value with its standard uncertainty in the last digits, as crystallographers
+ * write it: 57.7415(1). Without an uncertainty, `plain` decimals.
+ */
+export function withSu(value: number | null | undefined, su: number | null | undefined, plain = 2): string {
+  if (value == null || !Number.isFinite(value)) return '';
+  if (su == null || !(su > 0) || !Number.isFinite(su)) {
+    return Number.isInteger(value) ? String(value) : value.toFixed(plain);
+  }
+  let places = Math.max(0, -Math.floor(Math.log10(su)));
+  let digits = Math.round(su * 10 ** places);
+  if (digits >= 10 && places > 0) {
+    // 0.0096 rounds to 10 in the third place: one place fewer
+    places -= 1;
+    digits = Math.round(su * 10 ** places);
+  }
+  places = Math.min(places, 6);
+  return `${value.toFixed(places)}(${digits})`;
+}

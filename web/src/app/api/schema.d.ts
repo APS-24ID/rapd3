@@ -151,6 +151,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/{result_id}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Result Context */
+        get: operations["result_context_api_v1_results__result_id__context_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{result_id}/files/{name}": {
         parameters: {
             query?: never;
@@ -477,6 +494,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** FileRef */
+        FileRef: {
+            /** Role */
+            role: string;
+            /**
+             * Label
+             * @description what an `other` file is
+             */
+            label?: string | null;
+            /** Name */
+            name: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /** Format */
+            format: string;
+            /** Where */
+            where: components["schemas"]["OnHub"] | components["schemas"]["OnStorage"];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -558,6 +595,18 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** LedgerPlace */
+        LedgerPlace: {
+            /**
+             * Seq
+             * @description the result's place in the ledger
+             */
+            seq: number;
+            /** Entry Hash */
+            entry_hash: string;
+            /** Time */
+            time: string;
+        };
         /** LocationOut */
         LocationOut: {
             /** Storage */
@@ -630,6 +679,31 @@ export interface components {
             inputs?: {
                 [key: string]: unknown;
             }[];
+        };
+        /** OnHub */
+        OnHub: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "hub";
+            /** Url */
+            url: string;
+        };
+        /**
+         * OnStorage
+         * @description A storage location the site names, and a path within it.
+         */
+        OnStorage: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "storage";
+            /** Storage */
+            storage: string;
+            /** Path */
+            path: string;
         };
         /** Processing */
         Processing: {
@@ -716,6 +790,68 @@ export interface components {
              * @description the jobs that took this job's result as an input
              */
             used_by: string[];
+        };
+        /**
+         * ResultContext
+         * @description What a result's page shows beside the document (web design, 5.5): the result's
+         *     key figures, the job that made it, its dataset, and its place in the ledger.
+         */
+        ResultContext: {
+            result: components["schemas"]["ResultFigures"];
+            /** @description none only if the job's record is gone */
+            job: components["schemas"]["JobOut"] | null;
+            /** @description none for a result made without one */
+            dataset: components["schemas"]["DatasetOut"] | null;
+            /** @description none until the hub has entered it */
+            ledger: components["schemas"]["LedgerPlace"] | null;
+        };
+        /**
+         * ResultDocument
+         * @description A result as it was made and is kept, never rewritten (rapd3-result-summary.md).
+         *     The summary's shape is named by `summary_version`; each block's by its `type`.
+         *     Its `record_hash` is taken over these very bytes, less `record_hash` and
+         *     `annotations`, so the hub sends the stored document as it is.
+         */
+        ResultDocument: {
+            /** Result Id */
+            result_id: string;
+            /** Job Id */
+            job_id: string;
+            /** Question */
+            question: string;
+            /**
+             * Summary Version
+             * @description e.g. "reduce/1"
+             */
+            summary_version: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /**
+             * Blocks
+             * @description display blocks, in the pipeline's order
+             */
+            blocks: {
+                [key: string]: unknown;
+            }[];
+            /** Files */
+            files: components["schemas"]["FileRef"][];
+            /** Provenance */
+            provenance: {
+                [key: string]: unknown;
+            };
+            /** Supersedes */
+            supersedes: string | null;
+            /** Record Hash */
+            record_hash: string;
+            /**
+             * Annotations
+             * @default []
+             */
+            annotations: {
+                [key: string]: unknown;
+            }[];
         };
         /**
          * ResultFigures
@@ -1087,9 +1223,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ResultDocument"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    result_context_api_v1_results__result_id__context_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultContext"];
                 };
             };
             /** @description Validation Error */

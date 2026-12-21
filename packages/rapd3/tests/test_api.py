@@ -714,3 +714,32 @@ def test_the_website_is_served_outside_the_api(place):
     assert httpx.get(f"{place.url}/api/v1/nothing").headers["content-type"] == "application/json"
     outside = httpx.get(f"{place.url}/..%2f..%2fetc%2fpasswd")
     assert "root:" not in outside.text
+
+
+def test_a_results_page_reads_its_document_and_what_surrounds_it(place, nxmx):
+    place.worker()
+    job = place.wait(place.queue(nxmx)["job_id"])
+    rid = job["result_id"]
+    document = httpx.get(f"{place.api}/results/{rid}")
+    # the stored document as it is: its record hash is taken over these bytes
+    assert document.json() == place.hub.result(rid)
+    assert "Rapd3-Event-Seq" in document.headers
+
+    got = httpx.get(f"{place.api}/results/{rid}/context")
+    assert got.status_code == 200 and "Rapd3-Event-Seq" in got.headers
+    context = got.json()
+    assert context["result"]["result_id"] == rid
+    assert context["result"]["space_group"] == "P 21 21 21"
+    assert context["job"]["job_id"] == job["job_id"] and context["job"]["worker"] == "w1"
+    assert context["dataset"]["dataset_id"] == job["dataset_id"]
+    entries = stored_ledger(place.hub.store)
+    assert context["ledger"] == {
+        "seq": 1,
+        "entry_hash": entries[0].entry_hash,
+        "time": entries[0].time,
+    }
+    assert httpx.get(f"{place.api}/results/{'0' * 24}/context").status_code == 404
+
+    paths = httpx.get(f"{place.api}/openapi.json").json()["paths"]
+    shown = paths["/api/v1/results/{result_id}"]["get"]["responses"]["200"]["content"]
+    assert shown["application/json"]["schema"] == {"$ref": "#/components/schemas/ResultDocument"}

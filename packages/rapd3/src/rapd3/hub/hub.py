@@ -1111,6 +1111,22 @@ class Hub:
             raise NotFound(f"no result {result_id}")
         return found.document
 
+    def result_context(self, result_id: str) -> dict:
+        """What a result's page shows beside the document: the result's record, the
+        job that made it, its dataset (none for a result made without one), and its
+        entry in the ledger."""
+
+        def body(tx: Tx) -> dict:
+            result = tx.get(Result, result_id)
+            if result is None:
+                raise NotFound(f"no result {result_id}")
+            job = tx.get(Job, result.job_id)
+            dataset = tx.get(Dataset, result.dataset_id) if result.dataset_id else None
+            entry = tx.find_one(LedgerEntry, {"record_hash": result.record_hash})
+            return {"result": result, "job": job, "dataset": dataset, "ledger": entry}
+
+        return self._read(body)
+
     def ledger(self) -> list[ledger_rules.Entry]:
         rows = self._read(lambda tx: tx.find(LedgerEntry, sort=[("seq", ASCENDING)]))
         return [

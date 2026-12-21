@@ -1,4 +1,12 @@
-import type { HubClient, HubEvent, Processing, Read, DatasetPage } from '../app/api/client';
+import type {
+  DatasetPage,
+  HubClient,
+  HubEvent,
+  Processing,
+  Read,
+  ResultContext,
+  ResultDocument,
+} from '../app/api/client';
 import type { EventStream, Live, StreamOptions } from '../app/live/stream';
 
 /** A hub that answers from what the test gives it. */
@@ -28,6 +36,32 @@ export class FakeHub implements HubClient {
   async datasetEvents(id: string) {
     this.asked.push(`events ${id}`);
     return this.past;
+  }
+
+  results = new Map<string, { document: ResultDocument; context: ResultContext }>();
+  texts = new Map<string, string>();
+
+  async result(id: string) {
+    this.asked.push(`result ${id}`);
+    if (this.failWith) throw this.failWith;
+    const got = this.results.get(id);
+    if (!got) throw new Error(`404: no result ${id}`);
+    return got.document;
+  }
+
+  async resultContext(id: string) {
+    this.asked.push(`context ${id}`);
+    if (this.failWith) throw this.failWith;
+    const got = this.results.get(id);
+    if (!got) throw new Error(`404: no result ${id}`);
+    return got.context;
+  }
+
+  async resultText(id: string, name: string) {
+    this.asked.push(`text ${id} ${name}`);
+    const text = this.texts.get(name);
+    if (text === undefined) throw new Error(`404: no file ${name}`);
+    return text;
   }
 }
 
