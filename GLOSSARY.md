@@ -132,16 +132,24 @@ _Avoid_: Subscriber, client, listener
 
 ### The record
 
-**Shared record**:
-rapd3's permanent record of sessions, datasets, results, projects, samples, users, groups and memberships, and of the ledger of results, which other systems may read but only rapd3 writes.
-_Avoid_: Shared database, public database, export, mirror
+**Record**:
+rapd3's permanent account of its work in progress, sessions, datasets, results, projects, samples, users, groups and memberships, and of the ledger of results. Only rapd3 writes it, and no other system reads it: its shapes are rapd3's own.
+_Avoid_: Shared record, working store, database (unqualified)
 
-**Working store**:
-The hub's private store of work in progress, which no other system reads.
-_Avoid_: Database (unqualified), cache
+**Outlet**:
+The process that follows rapd3's record and writes the records that systems outside rapd3 read, in shapes agreed with them. It is their only writer. When it is behind, those systems wait; processing does not.
+_Avoid_: Export, exporter, sync, mirror, publisher
+
+**Outlet record**:
+A record the outlet writes for systems outside rapd3: a dataset, a job with its progress and outcome, or a result summary, in a versioned shape those systems know. It can be written again from rapd3's record.
+_Avoid_: Shared record, export, copy
+
+**Notice**:
+The outlet's message, on a stream of its own, that an outlet record has been written. It is sent only once the record exists, and is the only stream an outside system served by an outlet reads.
+_Avoid_: Signal, event, notification
 
 **Record version**:
-The number on each shared record that names the shape it is written in. Systems read the versions they know.
+The number on each outlet record that names the shape it is written in. Systems read the versions they know.
 _Avoid_: Schema version, revision
 
 **Record id**:
