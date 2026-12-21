@@ -206,6 +206,8 @@ class Follower:
             record["no_signal"] = reading.no_signal
         if reading.problems:
             record["problems"] = reading.problems
+        if reading.notes:
+            record["notes"] = reading.notes
         return record
 
     def _saw(self, stream: str, entry_id: str) -> None:

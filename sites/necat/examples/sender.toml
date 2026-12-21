@@ -63,17 +63,21 @@ session_id = "session_id"           # in the MongoDB record, not yet in the stre
 sample_id = "sample_id"             # in the MongoDB record, not yet in the stream
 reason = "exception"
 
-# The beamline's statuses, as rapd3's states. Unlisted ones (preparing, armed) give
-# no signal. A failure before running is logged as withdrawn, not aborted.
+# The beamline's statuses, as rapd3's states. "none" marks a status that needs no
+# signal; one not listed also gives none, logged as not mapped. A failure before
+# running is logged as withdrawn, not aborted.
 [states]
 requested = "anticipated"
+preparing = "none"
+armed = "none"
 running = "started"
 success = "complete"
 failed = "aborted"      # unconfirmed name
 error = "aborted"       # unconfirmed name
 aborted = "aborted"     # unconfirmed name
 
-# The beamline's actions, as rapd3's kinds.
+# The beamline's actions, as rapd3's kinds. An action not listed gives no signal,
+# as the hub refuses one with no kind (rasters and multipoint runs, for now).
 [kinds]
 run = "run"
 

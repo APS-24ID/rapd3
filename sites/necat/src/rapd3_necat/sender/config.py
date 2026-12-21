@@ -234,6 +234,6 @@ def parse(site: dict) -> SenderConfig:
         master_file_template=master_file_template,
         record_system=record_system,
         fields={k: str(v) for k, v in fields_table.items()},
-        states=_mapping(site, "states", STATES),
+        states=_mapping(site, "states", (*STATES, "none")),
         kinds=_mapping(site, "kinds", KINDS),
     )

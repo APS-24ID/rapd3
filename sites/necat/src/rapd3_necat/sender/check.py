@@ -49,6 +49,7 @@ class Check:
     signals: Counter = field(default_factory=Counter)  # (kind, state) -> count
     no_signal: Counter = field(default_factory=Counter)  # reason -> count
     problems: Counter = field(default_factory=Counter)  # problem -> count
+    notes: Counter = field(default_factory=Counter)  # note -> count
 
     @property
     def missing(self) -> int:
@@ -66,6 +67,7 @@ class Check:
             ],
             "no_signal": dict(self.no_signal),
             "problems": dict(self.problems),
+            "notes": dict(self.notes),
         }
 
 
@@ -97,6 +99,8 @@ def check(client: redis.Redis, config: SenderConfig, since: datetime, until: dat
             result.no_signal[record["no_signal"]] += 1
         for problem in record.get("problems", []):
             result.problems[problem] += 1
+        for note in record.get("notes", []):
+            result.notes[note] += 1
 
     for stream in config.streams:
         report = StreamCheck(stream.name, logged=len(logged[stream.name]))
@@ -164,4 +168,8 @@ def table(result: Check, group: str) -> str:
         lines.append("Entries that gave no signal:")
         for reason, n in result.no_signal.most_common():
             lines.append(f"  {n:>5}  {reason}")
+    if result.notes:
+        lines.append("Notes:")
+        for note, n in result.notes.most_common():
+            lines.append(f"  {n:>5}  {note}")
     return "\n".join(lines)

@@ -22,6 +22,9 @@ SIGNAL_VERSION = 1
 
 # States after which the file is closed, so `modified` and `frames_written` matter.
 CLOSED = ("complete", "aborted")
+# A status mapped to this in the site file needs no signal, and says so in the log,
+# apart from a status nobody has mapped (such as preparing and armed).
+NO_SIGNAL = "none"
 
 
 @dataclass
@@ -31,6 +34,7 @@ class Reading:
     signal: dict[str, Any] | None = None
     no_signal: str | None = None  # why no signal would be sent
     problems: list[str] = field(default_factory=list)  # a signal that is incomplete
+    notes: list[str] = field(default_factory=list)  # worth knowing, but nothing wrong
     values: dict[str, Any] = field(default_factory=dict)  # this entry's own values
     record_id: str | None = None
     state: str | None = None  # the rapd3 state, if the entry's status is mapped
@@ -155,6 +159,9 @@ def interpret(
         reading.no_signal = "no state in entry"
         return reading
     state = stream.state or config.states.get(str(raw_state))
+    if state == NO_SIGNAL:
+        reading.no_signal = f"state {raw_state!r} needs no signal"
+        return reading
     if state == "aborted" and started is False:
         state = "withdrawn"  # it failed before any frame was collected
     reading.state = state
@@ -165,14 +172,14 @@ def interpret(
     raw_kind = stream.kind or get("kind")
     kind = stream.kind or (config.kinds.get(str(raw_kind)) if raw_kind is not None else None)
 
-    body: dict[str, Any] = {"state": state}
     if kind is None:
-        reading.problems.append(
+        # The hub refuses a signal with no kind, so none is sent; a kind is mapped
+        # once rapd3 has a pipeline for it (a raster, a multipoint run).
+        reading.no_signal = (
             "no kind in entry" if raw_kind is None else f"kind {raw_kind!r} not mapped"
         )
-    else:
-        body["kind"] = kind
-    body["storage"] = config.storage_name
+        return reading
+    body: dict[str, Any] = {"state": state, "kind": kind, "storage": config.storage_name}
 
     master = get("master_file")
     template_problem = None
@@ -191,10 +198,13 @@ def interpret(
     if modified is None and state in CLOSED and master is not None and config.stat_files:
         modified = _modified_from_disk(str(master))
         if modified is None:
-            reading.problems.append(f"master file {master} not found")
+            # The detector writes its files seconds after the controls say success,
+            # and workers wait for them; a name that is never there shows as a job
+            # failure. Only noted here, where a wrong file-name template shows too.
+            reading.notes.append(f"master file {master} not on disk yet")
     if modified is not None:
         body["modified"] = str(modified)
-    elif state in CLOSED:
+    elif state in CLOSED and not reading.notes:
         reading.problems.append("no modification time")
 
     body["sender_ref"] = str(record_id) if record_id is not None else f"{stream.name}/{entry_id}"
