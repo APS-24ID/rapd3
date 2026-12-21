@@ -16,6 +16,32 @@ INSTALL_MONGOD = (
 )
 
 
+# A test that hangs ends the run instead of holding it until CI gives up hours later:
+# past this many seconds, every thread's stack is written to stderr, naming the test
+# and the line it waits on, and the process exits. $RAPD3_TEST_LIMIT_S changes it;
+# 0 turns it off, as for a debugger.
+TEST_LIMIT_S = 300
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item):
+    import faulthandler
+    import os
+
+    from _pytest.faulthandler import fault_handler_stderr_fd_key
+
+    limit = float(os.environ.get("RAPD3_TEST_LIMIT_S", TEST_LIMIT_S))
+    if limit > 0:
+        # The terminal's stderr, which pytest keeps aside from what it captures.
+        stderr = item.config.stash.get(fault_handler_stderr_fd_key, 2)
+        faulthandler.dump_traceback_later(limit, exit=True, file=stderr)
+    try:
+        yield
+    finally:
+        if limit > 0:
+            faulthandler.cancel_dump_traceback_later()
+
+
 class MongoServer:
     def __init__(self, folder: Path):
         import shutil
