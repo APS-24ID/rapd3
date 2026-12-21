@@ -1,6 +1,6 @@
 # Outside systems read rapd3's published outputs
 
-*Decided by the maintainer on 2026-12-05. Settles item 3 of section 8.2 in `docs/research/rapd3-phase1-plan.md`; recorded there as decision 25 and milestone M6.*
+*Decided by the maintainer on 2026-12-05. Settles item 3 of section 8.2 in `docs/research/rapd3-phase1-plan.md`; recorded there as decision 25 and milestone M6. Amended 2026-12-21: remote follows the outlet's notices and reads its records, not rapd3's `events` stream, and necat-stats reads the same records (ADR 0016).*
 
 Systems outside rapd3 receive its results by reading what rapd3 publishes: the Redis `events` stream, through their own consumer group with a read-only user, for what is happening, and the shared record for what is done. rapd3 does not translate its results into RAPD 2's pub/sub channels, collections or document shapes, and it writes into no other system's database. A publisher in a site package that reshapes events stays in the design, but only for a system that cannot read a stream. Phase 1 has none.
 
