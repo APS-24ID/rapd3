@@ -39,7 +39,14 @@ from redis.sentinel import Sentinel
 
 from rapd3_necat.sender.config import SenderConfig, StreamConfig
 from rapd3_necat.sender.entrylog import EntryLog
-from rapd3_necat.sender.interpret import entry_values, interpret, record_id_of
+from rapd3_necat.sender.interpret import (
+    Waiting,
+    entry_values,
+    find_master,
+    interpret,
+    record_id_of,
+    with_master,
+)
 from rapd3_necat.sender.records import RecordMemory
 
 log = logging.getLogger(__name__)
@@ -95,6 +102,7 @@ class Follower:
         self.entries_logged = 0
         self.target = target
         self.signals_sent = 0
+        self.waiting: dict[str, Waiting] = {}  # by msg_id: signals held for their file
 
     # Groups
 
@@ -156,23 +164,56 @@ class Follower:
         ids = []
         for entry_id, fields in entries:
             record = self.record(config, entry_id, fields)
-            signal = record.get("signal")
-            if signal is not None and self.target is not None:
-                record["sent"] = self.target.add(
-                    "signals",
-                    signal["type"],
-                    signal["body"],
-                    sender=signal["from"],
-                    v=signal["v"],
-                    msg_id=signal["msg_id"],
-                )
-                self.signals_sent += 1
+            self._send(record)
             self.log.write(record)
             self._saw(stream, entry_id)
             ids.append(entry_id)
+            if "waiting" in record:
+                held = Waiting.from_dict(stream, entry_id, record["waiting"])
+                self.waiting[held.signal["msg_id"]] = held
         self.log.sync()
         self.client.xack(stream, self.config.group, *ids)
         self.entries_logged += len(ids)
+
+    def _send(self, record: dict[str, Any]) -> None:
+        signal = record.get("signal")
+        if signal is not None and self.target is not None:
+            record["sent"] = self.target.add(
+                "signals",
+                signal["type"],
+                signal["body"],
+                sender=signal["from"],
+                v=signal["v"],
+                msg_id=signal["msg_id"],
+            )
+            self.signals_sent += 1
+
+    def look_again(self, now: datetime | None = None) -> None:
+        """Send each held signal whose master file is now written; give up on those
+        whose time is past. Each outcome is logged under the entry that held it."""
+        now = now or datetime.now(UTC)
+        done = False
+        for msg_id, held in list(self.waiting.items()):
+            master = find_master(held.search, held.series_id)
+            record: dict[str, Any] = {"stream": held.stream, "id": held.entry_id, "held": True}
+            if master is not None:
+                signal = held.signal
+                problems = with_master(self.config, signal, master)
+                record["signal"] = signal
+                if problems:
+                    record["problems"] = problems
+                self._send(record)
+            elif now > held.until:
+                record["no_signal"] = (
+                    f"master file of series {held.series_id} not found in {held.search}"
+                )
+            else:
+                continue
+            self.log.write(record)
+            del self.waiting[msg_id]
+            done = True
+        if done:
+            self.log.sync()
 
     def record(
         self, stream: StreamConfig, entry_id: str, fields: dict[str, str] | None
@@ -208,6 +249,8 @@ class Follower:
             record["problems"] = reading.problems
         if reading.notes:
             record["notes"] = reading.notes
+        if reading.waiting is not None:
+            record["waiting"] = reading.waiting.as_dict()
         return record
 
     def _saw(self, stream: str, entry_id: str) -> None:
@@ -226,6 +269,19 @@ class Follower:
             fields = record.get("fields")
             if record.get("stream") not in self.streams or record.get("redelivered"):
                 continue
+            if record.get("held"):
+                # A held signal sent or given up: no longer waiting.
+                msg_id = (record.get("signal") or {}).get("msg_id")
+                for key, held in list(self.waiting.items()):
+                    if key == msg_id or (held.stream, held.entry_id) == (
+                        record["stream"],
+                        record["id"],
+                    ):
+                        del self.waiting[key]
+                continue
+            if "waiting" in record:
+                held = Waiting.from_dict(record["stream"], record["id"], record["waiting"])
+                self.waiting[held.signal["msg_id"]] = held
             self._saw(record["stream"], record["id"])
             if not fields:
                 continue
@@ -252,13 +308,16 @@ class Follower:
                 self.handle(stream, entries)
 
     def step(self) -> None:
-        """One blocking read of new entries."""
+        """One blocking read of new entries, then a look for held signals' files."""
         self.ensure_groups()
-        if not self.ready:
-            return
-        for stream, entries in self._read(">", block=self.config.block_ms):
-            if entries:
-                self.handle(stream, entries)
+        if self.ready:
+            # Held signals are looked for at least every few seconds.
+            block = min(self.config.block_ms, 2000) if self.waiting else self.config.block_ms
+            for stream, entries in self._read(">", block=block):
+                if entries:
+                    self.handle(stream, entries)
+        if self.waiting:
+            self.look_again()
 
     def run(self, stop: threading.Event) -> None:
         """Follow the streams until `stop` is set, riding out lost connections."""
@@ -271,6 +330,7 @@ class Follower:
                     self.drain_pending()
                     drained = True
                 if not self.ready:
+                    self.look_again()
                     stop.wait(self.config.block_ms / 1000)
                     continue
                 self.step()

@@ -62,6 +62,8 @@ modified = "modified"               # not sent yet
 session_id = "session_id"           # in the MongoDB record, not yet in the stream
 sample_id = "sample_id"             # in the MongoDB record, not yet in the stream
 reason = "exception"
+series_id = "series_unique_id"      # the detector's id for each series it writes
+point = "arm_index"                 # which point of a multipoint record, from 0
 
 # The beamline's statuses, as rapd3's states. "none" marks a status that needs no
 # signal; one not listed also gives none, logged as not mapped. A failure before
@@ -77,9 +79,21 @@ error = "aborted"       # unconfirmed name
 aborted = "aborted"     # unconfirmed name
 
 # The beamline's actions, as rapd3's kinds. An action not listed gives no signal,
-# as the hub refuses one with no kind (rasters and multipoint runs, for now).
+# as the hub refuses one with no kind (rasters, for now).
 [kinds]
 run = "run"
+multipoint = "run"
+
+# Actions whose record holds one detector series per point, each a full sweep of
+# its own (ADR 0017). Each series is a dataset, known by its series id under
+# `system`; a point ends when the next one is armed. Until the beamline names each
+# series' master file, the sender opens the files matching `search` (made from the
+# record's values) for the series id, for up to search_for_s once the point ends.
+[series]
+actions = ["multipoint"]
+system = "detector"
+search = "{directory}/{sample_name}_*.nxs"
+search_for_s = 120
 
 # rapd3's Redis, where signals are sent (decision 39). Leave this section out and
 # the sender only logs. The user is made by an administrator, on every server, from
