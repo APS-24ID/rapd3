@@ -13,6 +13,11 @@ export const routes: Routes = [
     loadComponent: () => import('./dataset/dataset-page').then((m) => m.DatasetPage),
   },
   {
+    path: 'results/:id',
+    title: 'rapd3 · result',
+    loadComponent: () => import('./result/result-page').then((m) => m.ResultPage),
+  },
+  {
     path: '**',
     title: 'rapd3',
     loadComponent: () => import('./not-yet').then((m) => m.NotYet),

@@ -1,5 +1,12 @@
 /** Made-up records in the hub's shapes, for the pages' tests. */
-import type { Dataset, HubEvent, Processing, ProcessingJob } from '../app/api/client';
+import type {
+  Dataset,
+  HubEvent,
+  Processing,
+  ProcessingJob,
+  ResultContext,
+  ResultDocument,
+} from '../app/api/client';
 
 export const DATASET_ID = '6b1f79d65d2ca3a965ae8167';
 export const REDUCE_ID = '6b1f79d65d2ca3a965ae8168';
@@ -92,3 +99,185 @@ export const PARTIAL_AFTER_INDEX = {
   },
   processing: { fraction_indexed: 0.96 },
 };
+
+export const RESULT_ID = '6b1f79d65d2ca3a965ae8170';
+const HASH = (c: string) => c.repeat(64);
+
+function shell(low: number, high: number, over: Record<string, number | null> = {}) {
+  return {
+    d_res_low: low,
+    d_res_high: high,
+    number_obs: 20000,
+    number_unique: 1000,
+    percent_possible: 99.9,
+    multiplicity: 20.4,
+    mean_i_over_sigma: 17.9,
+    r_merge: 0.077,
+    r_meas: 0.079,
+    r_pim: 0.018,
+    cc_half: 0.999,
+    anom_percent_possible: null,
+    anom_multiplicity: null,
+    cc_anom: null,
+    anom_slope: null,
+    ...over,
+  };
+}
+
+/** Shells from low to high resolution, I/σ and CC½ falling as the public insulin data's do. */
+const EDGES = [39.03, 2.71, 2.15, 1.88, 1.71, 1.59, 1.49, 1.42, 1.36, 1.31, 1.26];
+const SHELLS = EDGES.slice(0, -1).map((low, i) =>
+  shell(low, EDGES[i + 1], {
+    mean_i_over_sigma: [62.1, 44.8, 31.5, 20.6, 13.2, 8.1, 4.9, 2.8, 1.5, 0.8][i],
+    cc_half: [0.999, 0.999, 0.999, 0.998, 0.995, 0.986, 0.95, 0.82, 0.6, 0.31][i],
+  }),
+);
+
+/** A finished `reduce/1` result: made-up figures in the contract's shape. */
+export function reduceSummary(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    negative: null,
+    extras: { 'mxi.spots': 164173 },
+    statistics: {
+      overall: shell(39.03, 1.26, { number_unique: 21422 }),
+      inner: shell(39.03, 5.63, { mean_i_over_sigma: 71.4, r_meas: 0.036 }),
+      outer: shell(1.28, 1.26, { cc_half: 0.31, mean_i_over_sigma: 0.8, r_meas: 2.86 }),
+      shells: SHELLS,
+    },
+    resolution: {
+      d_high: 1.26,
+      rule: { kind: 'cc_half', threshold: 0.3, program: null },
+      estimates: [{ criterion: 'cc_half', threshold: 0.3, d: 1.26 }],
+      anisotropic: null,
+    },
+    cell_symmetry: {
+      cell: {
+        a: { value: 78.0614, su: 0.0012 },
+        b: { value: 78.0614, su: 0.0012 },
+        c: { value: 78.0614, su: 0.0012 },
+        alpha: { value: 90, su: 0 },
+        beta: { value: 90, su: 0 },
+        gamma: { value: 90, su: 0 },
+      },
+      space_group: { number: 197, symbol: 'I 2 3' },
+      reindex: null,
+      laue_group: 'm-3',
+      laue_confidence: 0.98,
+      // a stored document may leave out what the contract defaults: no screw axes here
+      alternatives: [{ space_group: { number: 199, symbol: 'I 21 3' }, score: null }],
+      pseudo_symmetry: null,
+    },
+    processing: {
+      images_used: { first: 1, last: 3600, count: 3600 },
+      fraction_indexed: 0.96,
+      mosaicity: { value: 0.06, unit: 'degrees', definition: 'mxi.sigma_m' },
+      geometry: {
+        distance: { refined: 150.21, header: 150 },
+        beam_centre: { refined: [156.38, 164.02], header: [156.2, 164.1] },
+        wavelength: { refined: 0.9792, header: 0.9792 },
+      },
+      wilson_b: 14.8,
+      timing: { find: 3, index: 2, integrate: 18, scale: 6, merge: 4 },
+    },
+    ...over,
+  };
+}
+
+export function resultDocument(over: Partial<ResultDocument> = {}): ResultDocument {
+  return {
+    result_id: RESULT_ID,
+    job_id: REDUCE_ID,
+    question: 'reduce',
+    summary_version: 'reduce/1',
+    summary: reduceSummary(),
+    blocks: [
+      { type: 'keyvalue', title: 'Overall (outer shell)', version: 1, items: [{ label: 'CC½', value: '0.999 (0.31)', unit: null }] },
+      {
+        type: 'table',
+        title: 'Statistics by resolution',
+        version: 1,
+        columns: [{ label: 'High', unit: 'Å' }, { label: 'CC½', unit: null }],
+        rows: [[2.71, 0.999], [1.26, 0.31]],
+      },
+      {
+        type: 'plot',
+        title: 'CC½ by resolution',
+        version: 1,
+        figure: {
+          data: [{ type: 'scatter', mode: 'lines+markers', name: 'CC½', x: [2.71, 1.26], y: [0.999, 0.31] }],
+          layout: { xaxis: { autorange: 'reversed', title: { text: 'Resolution (Å)' } }, yaxis: { range: [0, 1] } },
+        },
+      },
+      { type: 'text', title: 'Note', version: 1, text: 'Ice rings at 3.9 Å were left in.' },
+      { type: 'hologram', title: 'From a later release', version: 1 },
+    ],
+    files: [
+      { role: 'log', label: null, name: 'mxi.log', sha256: HASH('7'), size: 86016, format: 'text', where: { kind: 'storage', storage: 'results', path: 'x/mxi.log' } },
+      { role: 'merged', label: null, name: 'merged.mtz', sha256: HASH('3'), size: 1468006, format: 'mtz', where: { kind: 'storage', storage: 'results', path: 'x/merged.mtz' } },
+    ],
+    provenance: {
+      request: {
+        requester: { kind: 'rule', id: 'reduce-when-complete@1.0' },
+        at: '2026-12-20T10:51:50+00:00',
+        question: 'reduce',
+        pipeline: 'mxi-reduce',
+        settings_given: {},
+        settings: { resolution_rule: 'cc_half', cc_half_limit: 0.3 },
+      },
+      execution: {
+        pipeline: 'mxi-reduce',
+        pipeline_version: '0.4.0',
+        rapd3_version: '0.4.0',
+        worker: { id: 'studio-1', host: null },
+        started: '2026-12-20T10:51:56+00:00',
+        ended: '2026-12-20T10:52:29+00:00',
+        outcome: 'succeeded',
+        programs: [
+          { name: 'mxi', version: '1.3.5', command: ['mxi', 'import', 'ins_c4_master.h5'] },
+          { name: 'mxi', version: '1.3.5', command: ['mxi', 'merge', 'scaled.rflx'] },
+        ],
+        conversions: [],
+        natives: [],
+      },
+      lineage: [],
+      inputs: [
+        {
+          kind: 'dataset',
+          dataset_id: DATASET_ID,
+          master: '/data/group/ins_c4_master.h5',
+          first: 1,
+          last: 3600,
+          files: [{ name: 'ins_c4_master.h5', sha256: HASH('a'), size: 1 }],
+        },
+      ],
+      input_hash: HASH('0'),
+    },
+    supersedes: null,
+    record_hash: HASH('9'),
+    annotations: [],
+    ...over,
+  };
+}
+
+export function resultContext(over: Partial<ResultContext> = {}): ResultContext {
+  return {
+    result: {
+      result_id: RESULT_ID,
+      attempt: 1,
+      question: 'reduce',
+      outcome: 'succeeded',
+      created: '2026-12-20T10:52:30+00:00',
+      record_hash: HASH('9'),
+      space_group_number: 197,
+      space_group: 'I 2 3',
+      d_high: 1.26,
+      percent_possible: 99.9,
+      negative_reason: null,
+      negative_message: null,
+    },
+    job: job({ state: 'succeeded', worker: 'studio-1', result_id: RESULT_ID }),
+    dataset: dataset(),
+    ledger: { seq: 1204, entry_hash: HASH('e'), time: '2026-12-20T10:52:30+00:00' },
+    ...over,
+  };
+}

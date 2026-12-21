@@ -149,6 +149,8 @@ From `Reduce1` and its parts (`rapd3.contract.parts`):
 
 mxi-reduce's own blocks then add "Statistics by resolution" (table) and "CC½ by resolution" (plot). The view itself does not draw these, because another reduction pipeline might not send them, and the summary's `statistics.shells` is enough to draw a default table when there are no blocks.
 
+*As built (2026-12-21):* the view draws the shells itself, from `statistics.shells`: a table of every shell figure and plots of CC½, I/σ(I), completeness and the R values against resolution, so every reduction shows the same statistics whatever blocks it sends. The pipeline's blocks follow, drawn as they come. `plot` blocks and the view's plots are drawn as SVG by the site's own renderer of the part of Plotly's figure format they use (scatter traces, linear and log axes, ticks, line shapes); Plotly itself is not yet a dependency.
+
 ### 5.7 The `fit-ligand/1` view
 
 From `FitLigand1`:
@@ -432,6 +434,7 @@ The API has datasets, jobs, results, files, the pool, the ledger and the event l
 | People's names by id, for "asked by" | Result page (names are never in the result, ADR 0007) | M2 |
 | Every job and result on a dataset, with its settings and which one DIMPLE used, in one read | Session rows, opened | M1, made (`/datasets/{id}/processing`, `used_by`) |
 | A dataset's past events, to show the steps done before the page opened | Dataset page | M1, made (`GET /events?dataset_id=`) |
+| A result's job, dataset and place in the ledger, beside the document | Result page | M1, made (`GET /results/{id}/context`) |
 | The sample camera's picture at collection, with the beam position | Session rows, opened | Open (section 13) |
 
 ## 12. Order of work

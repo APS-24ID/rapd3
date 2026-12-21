@@ -1,4 +1,4 @@
-import { EVENTS_PAGE, HubError, SEQ_HEADER, hubClient } from './client';
+import { EVENTS_PAGE, HubError, SEQ_HEADER, hubClient, resultFile } from './client';
 
 const BASE = 'http://hub.test';
 
@@ -68,5 +68,26 @@ describe('the hub client', () => {
     expect(got.length).toBe(EVENTS_PAGE + 3);
     expect(asked.map((u) => u.searchParams.get('after'))).toEqual(['0', String(EVENTS_PAGE)]);
     expect(asked[0].searchParams.get('dataset_id')).toBe('d1');
+  });
+
+  it('reads a result, what surrounds it, and its log as text', async () => {
+    const { asked, fetch } = fakeFetch(
+      reply({ result_id: 'r1', summary: {} }),
+      reply({ result: { result_id: 'r1' }, job: null, dataset: null, ledger: null }),
+      new Response('==== mxi import\n', { headers: { 'content-type': 'application/octet-stream' } }),
+      new Response('gone', { status: 404, statusText: 'Not Found' }),
+    );
+    const hub = hubClient(BASE, fetch);
+    expect((await hub.result('r1')).result_id).toBe('r1');
+    expect((await hub.resultContext('r1')).ledger).toBeNull();
+    expect(await hub.resultText('r1', 'mxi.log')).toBe('==== mxi import\n');
+    await expect(hub.resultText('r1', 'old.log')).rejects.toThrow('404: Not Found');
+    expect(asked.map((u) => u.pathname)).toEqual([
+      '/api/v1/results/r1',
+      '/api/v1/results/r1/context',
+      '/api/v1/results/r1/files/mxi.log',
+      '/api/v1/results/r1/files/old.log',
+    ]);
+    expect(resultFile('r1', 'a b#.mtz')).toBe('/api/v1/results/r1/files/a%20b%23.mtz');
   });
 });
