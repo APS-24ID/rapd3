@@ -8,10 +8,13 @@ format is still being built.
 
 from __future__ import annotations
 
+import glob
 import json
+import os
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -39,6 +42,7 @@ class Reading:
     record_id: str | None = None
     state: str | None = None  # the rapd3 state, if the entry's status is mapped
     carried: list[str] = field(default_factory=list)  # values taken from earlier entries
+    waiting: Waiting | None = None  # a signal held until its master file is found
 
 
 def message_id(stream: str, entry_id: str) -> str:
@@ -119,6 +123,95 @@ def _modified_from_disk(path: str) -> str | None:
     return datetime.fromtimestamp(mtime, UTC).isoformat()
 
 
+@dataclass
+class Waiting:
+    """A point's closing signal, held until its master file is found on disk."""
+
+    stream: str
+    entry_id: str
+    signal: dict[str, Any]
+    series_id: str
+    search: str  # the glob to look in
+    until: datetime  # given up after this
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "series_id": self.series_id,
+            "search": self.search,
+            "until": self.until.isoformat(),
+            "signal": self.signal,
+        }
+
+    @classmethod
+    def from_dict(cls, stream: str, entry_id: str, data: dict[str, Any]) -> Waiting:
+        return cls(
+            stream=stream,
+            entry_id=entry_id,
+            signal=data["signal"],
+            series_id=data["series_id"],
+            search=data["search"],
+            until=datetime.fromisoformat(data["until"]),
+        )
+
+
+# Where an NXmx master written by the detector keeps its series id.
+SERIES_ID_PATH = "entry/instrument/detector/detectorSpecific/series_unique_id"
+_series_ids: OrderedDict[tuple[str, float], str | None] = OrderedDict()
+
+
+def series_id_in(path: str) -> str | None:
+    """The detector's series id in a master file, or None if it has none or is unreadable.
+    Remembered by path and modification time, so a directory is not read again."""
+    try:
+        mtime = Path(path).stat().st_mtime
+    except OSError:
+        return None
+    key = (path, mtime)
+    if key in _series_ids:
+        return _series_ids[key]
+    # The beamline's data are on NFS, where HDF5's file locks fail.
+    os.environ.setdefault("HDF5_USE_FILE_LOCKING", "FALSE")
+    import h5py
+
+    try:
+        with h5py.File(path, "r") as f:
+            value = f[SERIES_ID_PATH][()] if SERIES_ID_PATH in f else None
+    except (OSError, KeyError):
+        return None
+    if isinstance(value, bytes):
+        value = value.decode()
+    found = None if value is None else str(value)
+    _series_ids[key] = found
+    while len(_series_ids) > 1000:
+        _series_ids.popitem(last=False)
+    return found
+
+
+def find_master(search: str, series_id: str) -> str | None:
+    """The file matching `search` that holds this series, newest first."""
+    paths = sorted(glob.glob(search), key=_mtime, reverse=True)
+    return next((p for p in paths if series_id_in(p) == series_id), None)
+
+
+def _mtime(path: str) -> float:
+    try:
+        return Path(path).stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def with_master(config: SenderConfig, signal: dict[str, Any], master: str) -> list[str]:
+    """Put a found master file into a waiting signal; returns any problems."""
+    body = signal["body"]
+    relative, problem = _relative(master, config.storage_root)
+    body["files"] = [relative]
+    if "modified" not in body:
+        modified = _modified_from_disk(master)
+        if modified is not None:
+            body["modified"] = modified
+    return [problem] if problem else []
+
+
 def interpret(
     config: SenderConfig,
     stream: StreamConfig,
@@ -133,26 +226,42 @@ def interpret(
     `earlier` holds the values of the same record's earlier entries, which this
     entry's own values override. `started` says whether collecting had begun for
     the record (None if unknown): a failure before it is `withdrawn`, not `aborted`.
+
+    For an action whose record holds one series per point (`[series]`), each
+    series is its own dataset. A point ends when the next one is armed: the entry
+    naming a new series gives the previous series' `complete`.
     """
+    now = now or datetime.now(UTC)
+    earlier = earlier or {}
     try:
         own = entry_values(fields, config.payload)
     except ValueError as e:
         return Reading(no_signal=f"payload not readable: {e}")
-    values = {**(earlier or {}), **own}
+    values = {**earlier, **own}
     reading = Reading(values=own)
 
-    def get(key: str) -> Any:
+    def get(key: str, among: dict[str, Any] | None = None) -> Any:
         path = config.fields.get(key)
         if not path:
             return None
-        value = lookup(values, path)
-        if value is not None and lookup(own, path) is None:
+        value = lookup(values if among is None else among, path)
+        if among is None and value is not None and lookup(own, path) is None:
             reading.carried.append(key)
         return value
 
     record_id = get("record_id")
     reading.record_id = str(record_id) if record_id is not None else None
     reading.carried.clear()
+
+    raw_kind = stream.kind or get("kind")
+    series = raw_kind is not None and str(raw_kind) in config.series.actions
+    if series:
+        previous, current = get("series_id", earlier), get("series_id", own)
+        if previous is not None and current is not None and str(previous) != str(current):
+            # The next point is armed, so the previous one has ended.
+            return _signal(
+                config, stream, entry_id, now, reading, earlier, "complete", raw_kind, True
+            )
 
     raw_state = stream.state or get("state")
     if raw_state is None:
@@ -168,26 +277,71 @@ def interpret(
     if state is None:
         reading.no_signal = f"state {raw_state!r} not mapped"
         return reading
+    reading.carried.clear()
+    return _signal(config, stream, entry_id, now, reading, values, state, raw_kind, series)
 
-    raw_kind = stream.kind or get("kind")
+
+def _signal(
+    config: SenderConfig,
+    stream: StreamConfig,
+    entry_id: str,
+    now: datetime,
+    reading: Reading,
+    values: dict[str, Any],
+    state: str,
+    raw_kind: Any,
+    series: bool,
+) -> Reading:
+    """The signal for one collection, or one series of a record, from its values."""
+    own = reading.values
+
+    def get(key: str) -> Any:
+        path = config.fields.get(key)
+        if not path:
+            return None
+        value = lookup(values, path)
+        if value is not None and lookup(own, path) is None:
+            reading.carried.append(key)
+        return value
+
     kind = stream.kind or (config.kinds.get(str(raw_kind)) if raw_kind is not None else None)
-
     if kind is None:
         # The hub refuses a signal with no kind, so none is sent; a kind is mapped
-        # once rapd3 has a pipeline for it (a raster, a multipoint run).
+        # once rapd3 has a pipeline for it (a raster, for one).
         reading.no_signal = (
             "no kind in entry" if raw_kind is None else f"kind {raw_kind!r} not mapped"
         )
         return reading
     body: dict[str, Any] = {"state": state, "kind": kind, "storage": config.storage_name}
+    record_id = get("record_id")
+    series_id = get("series_id") if series else None
 
     master = get("master_file")
+    search = None
     template_problem = None
-    if master is None and config.master_file_template:
+    if series:
+        # One name per series, which a template cannot give: the beamline's own,
+        # else a search of the record's directory once the series is closed.
+        if master is None and state in CLOSED and series_id and config.series.search:
+            search, template_problem = master_from_template(config.series.search, values)
+            if search is not None:
+                master = find_master(search, str(series_id))
+    elif master is None and config.master_file_template:
         master, template_problem = master_from_template(config.master_file_template, values)
     if master is None:
-        if state != "withdrawn":
-            reading.problems.append(template_problem or "no master file")
+        if series and state == "started":
+            # Its file is named only once it is written; the hub learns of the
+            # series when it ends.
+            reading.no_signal = (
+                f"master file of series {series_id} not known until written"
+                if series_id is not None
+                else "no series id"
+            )
+            return reading
+        quiet = state == "withdrawn" or (series and (state == "anticipated" or search))
+        if not quiet:
+            missing = "no series id" if series and series_id is None else "no master file"
+            reading.problems.append(template_problem or missing)
     else:
         relative, problem = _relative(str(master), config.storage_root)
         body["files"] = [relative]
@@ -204,18 +358,26 @@ def interpret(
             reading.notes.append(f"master file {master} not on disk yet")
     if modified is not None:
         body["modified"] = str(modified)
-    elif state in CLOSED and not reading.notes:
+    elif state in CLOSED and not reading.notes and not search:
         reading.problems.append("no modification time")
 
     body["sender_ref"] = str(record_id) if record_id is not None else f"{stream.name}/{entry_id}"
     body["beamline"] = stream.beamline
-    if record_id is not None:
+    if series and series_id is not None:
+        body["source_ids"] = {config.series.system: str(series_id)}
+    elif record_id is not None and not (series and state == "anticipated"):
+        # A record's anticipation is fulfilled by its first series, whose id it
+        # cannot know, so it is matched by sender_ref alone.
         body["source_ids"] = {config.record_system: str(record_id)}
 
     for key in ("run_number", "puck", "sample_position", "session_id", "sample_id"):
         value = get(key)
         if value is not None:
             body[key] = value
+    if series:
+        point = get("point")
+        if point is not None:
+            body["point"] = _int(point)
     for key in ("crystal", "group_name", "expected_start", "reason"):
         value = get(key)
         if value is not None:
@@ -227,12 +389,24 @@ def interpret(
     if state in CLOSED and "frames_written" not in body:
         reading.problems.append("no frames written")
 
-    reading.signal = {
+    signal = {
         "type": SIGNAL_TYPE,
         "v": SIGNAL_VERSION,
         "msg_id": message_id(stream.name, entry_id),
-        "at": (now or datetime.now(UTC)).isoformat(),
+        "at": now.isoformat(),
         "from": f"sender:{stream.beamline}",
         "body": body,
     }
+    if search and master is None:
+        reading.waiting = Waiting(
+            stream=stream.name,
+            entry_id=entry_id,
+            signal=signal,
+            series_id=str(series_id),
+            search=search,
+            until=now + timedelta(seconds=config.series.search_for_s),
+        )
+        reading.no_signal = f"waiting for the master file of series {series_id}"
+        return reading
+    reading.signal = signal
     return reading

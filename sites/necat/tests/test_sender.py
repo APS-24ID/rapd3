@@ -57,6 +57,7 @@ def site(tmp_path) -> dict:
     data = example(tmp_path)
     data["fields"] = dict(JSON_FIELDS)
     data["states"] = dict(JSON_STATES)
+    data.pop("series")  # its entries have no series id
     return data
 
 
@@ -830,3 +831,245 @@ def test_run_reconnects_after_losing_the_master(server, tmp_path, monkeypatch):
     stop.set()
     thread.join(timeout=5)
     assert failures == [1] and f.entries_logged == 1
+
+
+# Multipoint records: one detector series per point, each its own dataset (ADR 0017).
+# The entries' shape is the controls' (series ids and names made up).
+
+
+def point(status, series=None, index=None, **extra) -> dict[str, str]:
+    fields = flat(status, action="multipoint", record_id="mp01", **extra)
+    if series is not None:
+        fields["series_unique_id"] = series
+    if index is not None:
+        fields["arm_index"] = str(index)
+    return fields
+
+
+MP_REQUESTED = point("requested", sample_name="xtal_9", directory="/data/proj", num_frames="900")
+
+
+def master(path: Path, series: str) -> Path:
+    """A minimal NXmx master holding the detector's series id."""
+    import h5py
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with h5py.File(path, "w") as f:
+        f["entry/instrument/detector/detectorSpecific/series_unique_id"] = series.encode()
+    return path
+
+
+def walk(config, entries, earlier=None):
+    """Interpret entries in order, carrying values as the follower's memory does."""
+    from rapd3_necat.sender.records import RecordMemory
+
+    memory = RecordMemory()
+    readings = []
+    for n, fields in enumerate(entries):
+        before, started = memory.earlier("mp01")
+        reading = interpret(
+            config, config.streams[0], f"{n}-0", fields, earlier=before, started=started
+        )
+        memory.remember("mp01", reading.values, reading.state)
+        readings.append(reading)
+    return readings
+
+
+def test_each_point_is_its_own_dataset_when_the_controls_name_its_file(tmp_path):
+    config = parse(example(tmp_path))
+    files = {"S1": "/data/proj/xtal_9_p1.nxs", "S2": "/data/proj/xtal_9_p2.nxs"}
+    readings = walk(
+        config,
+        [
+            MP_REQUESTED,
+            point("preparing"),
+            point("armed", "S1", 0, master_file=files["S1"]),
+            point("running", "S1"),
+            point("armed", "S2", 1, master_file=files["S2"]),
+            point("running", "S2"),
+            point("success", "S2"),
+        ],
+    )
+    bodies = [r.signal["body"] if r.signal else r.no_signal for r in readings]
+    assert bodies[1] == "state 'preparing' needs no signal"
+    assert bodies[2] == "state 'armed' needs no signal"
+    anticipated = bodies[0]
+    assert anticipated["state"] == "anticipated" and "files" not in anticipated
+    assert "source_ids" not in anticipated  # its first series fulfils it, by sender_ref
+    assert readings[0].problems == []
+    states = [(b["state"], b["source_ids"], b["files"], b["point"]) for b in bodies[3:]]
+    assert states == [
+        ("started", {"detector": "S1"}, ["proj/xtal_9_p1.nxs"], 0),
+        ("complete", {"detector": "S1"}, ["proj/xtal_9_p1.nxs"], 0),  # S2 armed: S1 ended
+        ("started", {"detector": "S2"}, ["proj/xtal_9_p2.nxs"], 1),
+        ("complete", {"detector": "S2"}, ["proj/xtal_9_p2.nxs"], 1),
+    ]
+    for body in bodies[3:]:
+        assert body["sender_ref"] == "mp01" and body["kind"] == "run"
+        assert body["expected_frames"] == 900  # each point is a full sweep
+
+
+def test_an_error_on_a_later_point_leaves_the_earlier_ones_complete(tmp_path):
+    config = parse(example(tmp_path))
+    readings = walk(
+        config,
+        [
+            MP_REQUESTED,
+            point("armed", "S1", 0, master_file="/data/proj/a.nxs"),
+            point("running", "S1"),
+            point("armed", "S2", 1, master_file="/data/proj/b.nxs"),
+            point("running", "S2"),
+            point("error", "S2"),
+        ],
+    )
+    ends = [(r.signal["body"]["state"], r.signal["body"]["source_ids"]) for r in readings[3::2]]
+    assert ends == [("complete", {"detector": "S1"}), ("aborted", {"detector": "S2"})]
+
+
+def test_without_a_file_name_a_point_is_found_by_its_series_id(tmp_path):
+    data = example(tmp_path)
+    data["storage"].update(root=str(tmp_path), stat_files=True)
+    config = parse(data)
+    directory = tmp_path / "proj"
+    master(directory / "xtal_9_q1.nxs", "S1")
+    master(directory / "other_q1.nxs", "S1")  # not matched by the search
+    requested = dict(MP_REQUESTED, directory=str(directory))
+    readings = walk(
+        config,
+        [
+            requested,
+            point("armed", "S1", 0),
+            point("running", "S1"),
+            point("armed", "S2", 1),
+            point("running", "S2"),
+            point("success", "S2"),
+        ],
+    )
+    assert readings[2].no_signal == "master file of series S1 not known until written"
+    first = readings[3].signal["body"]
+    assert (first["state"], first["files"]) == ("complete", ["proj/xtal_9_q1.nxs"])
+    assert "modified" in first
+    assert readings[3].problems == ["no frames written"]
+    last = readings[5]
+    assert last.signal is None and last.no_signal == "waiting for the master file of series S2"
+    assert last.waiting.series_id == "S2" and last.waiting.search == f"{directory}/xtal_9_*.nxs"
+    assert last.state == "complete"
+
+
+def mp_follower(server, tmp_path, target=None):
+    data = example(tmp_path)
+    data["reader"].update(block_ms=10, consumer="test")
+    data["storage"].update(root=str(tmp_path), stat_files=True)
+    data["series"]["search_for_s"] = 60
+    config = parse(data)
+    f = Follower(client(server), config, EntryLog(config.log_directory), target=target)
+    f.step()  # waiting for the stream
+    return f
+
+
+def mp_entries(directory):
+    return [
+        dict(MP_REQUESTED, directory=str(directory)),
+        point("armed", "S1", 0),
+        point("running", "S1"),
+        point("success", "S1"),
+    ]
+
+
+def test_a_held_signal_is_sent_once_its_file_is_written(server, tmp_path):
+    from rapd3.bus import LocalBus
+
+    bus = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+    r = client(server)
+    f = mp_follower(server, tmp_path, bus)
+    directory = tmp_path / "proj"
+    ids = [r.xadd(STREAM, e) for e in mp_entries(directory)]
+    f.step()
+    assert len(f.waiting) == 1
+    assert r.xpending(STREAM, "rapd3-sender")["pending"] == 0  # acknowledged while held
+    f.step()
+    assert len(f.waiting) == 1  # not written yet
+    master(directory / "xtal_9_q1.nxs", "S1")
+    f.step()
+    f.log.close()
+    assert f.waiting == {}
+    sent = bus.entries("signals")
+    assert [m.body["state"] for m in sent] == ["anticipated", "complete"]
+    assert sent[1].msg_id == message_id(STREAM, ids[3])
+    assert sent[1].body["files"] == ["proj/xtal_9_q1.nxs"]
+    records = logged(tmp_path)
+    assert "waiting" in records[3] and records[4]["held"] and records[4]["id"] == ids[3]
+    assert records[4]["sent"] == sent[1].entry_id
+
+
+def test_a_held_signal_is_given_up_when_its_time_is_past(server, tmp_path):
+    r = client(server)
+    f = mp_follower(server, tmp_path)
+    for e in mp_entries(tmp_path / "proj"):
+        r.xadd(STREAM, e)
+    f.step()
+    f.look_again(datetime.now(UTC) + timedelta(seconds=61))
+    f.log.close()
+    assert f.waiting == {}
+    last = logged(tmp_path)[-1]
+    assert last["held"] and "signal" not in last
+    assert last["no_signal"].startswith("master file of series S1 not found in ")
+
+
+def test_a_held_signal_is_held_again_after_a_restart(server, tmp_path):
+    r = client(server)
+    f = mp_follower(server, tmp_path)
+    for e in mp_entries(tmp_path / "proj"):
+        r.xadd(STREAM, e)
+    f.step()
+    f.log.close()
+    again = mp_follower(server, tmp_path)
+    again.recall(logged(tmp_path))
+    assert [h.series_id for h in again.waiting.values()] == ["S1"]
+    master(tmp_path / "proj" / "xtal_9_q1.nxs", "S1")
+    again.look_again()
+    again.log.close()
+    third = mp_follower(server, tmp_path)
+    third.recall(logged(tmp_path))
+    assert third.waiting == {}  # sent before this restart
+
+
+def test_series_actions_need_the_series_id_field(tmp_path):
+    data = example(tmp_path)
+    del data["fields"]["series_id"]
+    with pytest.raises(ConfigError, match="series_id"):
+        parse(data)
+
+
+def test_the_hub_makes_a_dataset_per_point_and_the_first_fulfils_the_anticipation(
+    server, tmp_path, mongo_database
+):
+    from rapd3.bus import LocalBus
+    from rapd3.hub import Hub, open_store
+    from rapd3.hub.dispatch import Dispatcher
+
+    bus = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+    r = client(server)
+    f = mp_follower(server, tmp_path, bus)
+    for e in [
+        MP_REQUESTED,
+        point("armed", "S1", 0, master_file=f"{tmp_path}/proj/a_1.nxs"),
+        point("running", "S1"),
+        point("armed", "S2", 1, master_file=f"{tmp_path}/proj/a_2.nxs"),
+        point("running", "S2"),
+        point("success", "S2"),
+    ]:
+        r.xadd(STREAM, e)
+    f.step()
+    f.log.close()
+    hub = Hub(open_store())
+    Dispatcher(hub, bus, storages={"results": tmp_path}).tick()
+    datasets = sorted(hub.datasets(), key=lambda d: d.meta["point"])
+    assert [(d.source, d.source_dataset_id, d.state) for d in datasets] == [
+        ("beamline-a:detector", "S1", "complete"),
+        ("beamline-a:detector", "S2", "complete"),
+    ]
+    assert [d.locations[0].key for d in datasets] == ["proj/a_1.nxs", "proj/a_2.nxs"]
+    assert {d.meta["sender_ref"] for d in datasets} == {"mp01"}
+    assert "anticipated_at" in datasets[0].meta and "anticipated_at" not in datasets[1].meta
+    assert hub.anticipations() == []

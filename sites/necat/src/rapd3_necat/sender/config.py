@@ -34,6 +34,8 @@ FIELD_KEYS = (
     "frames_written",
     "expected_start",
     "reason",
+    "series_id",
+    "point",
 )
 
 
@@ -47,6 +49,21 @@ class StreamConfig:
     beamline: str = ""  # whose stream it is; the site file's default if not given
     kind: str | None = None  # every entry is this kind
     state: str | None = None  # every entry is this state
+
+
+@dataclass(frozen=True)
+class SeriesConfig:
+    """Actions whose record holds several detector series, one per point (ADR 0017).
+
+    Each series is its own dataset, known by its series id under `system`. Until
+    the beamline names each series' master file, the sender finds it with `search`:
+    a glob made from the record's values, whose files are opened for the series id.
+    """
+
+    actions: frozenset[str] = frozenset()
+    system: str = "detector"
+    search: str | None = None
+    search_for_s: float = 120.0
 
 
 @dataclass(frozen=True)
@@ -96,6 +113,7 @@ class SenderConfig:
     fields: dict[str, str] = field(default_factory=dict)
     states: dict[str, str] = field(default_factory=dict)
     kinds: dict[str, str] = field(default_factory=dict)
+    series: SeriesConfig = field(default_factory=SeriesConfig)
     rapd3: Rapd3Target | None = None  # where signals go; without it the sender only logs
 
     def password(self) -> str | None:
@@ -133,6 +151,23 @@ def _mapping(table: dict, name: str, allowed: tuple[str, ...]) -> dict[str, str]
             raise ConfigError(f"[{name}] {key!r} maps to {value!r}, not one of {allowed}")
         out[str(key)] = value
     return out
+
+
+def _series(table: dict, fields_table: dict) -> SeriesConfig:
+    actions = table.get("actions", [])
+    if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
+        raise ConfigError("[series] actions must be a list of action names")
+    unknown = set(table) - {"actions", "system", "search", "search_for_s"}
+    if unknown:
+        raise ConfigError(f"[series] has unknown keys {sorted(unknown)}")
+    if actions and "series_id" not in fields_table:
+        raise ConfigError("[series] actions need [fields] series_id, to tell the series apart")
+    return SeriesConfig(
+        actions=frozenset(actions),
+        system=str(table.get("system", "detector")),
+        search=table.get("search"),
+        search_for_s=float(table.get("search_for_s", 120)),
+    )
 
 
 def load(path: Path) -> SenderConfig:
@@ -210,7 +245,9 @@ def parse(site: dict) -> SenderConfig:
             parse_address(target.url)
         except ValueError as e:
             raise ConfigError(f"[rapd3] url: {e}") from None
+    series = _series(site.get("series", {}), fields_table)
     return SenderConfig(
+        series=series,
         rapd3=target,
         beamline=default_beamline,
         redis_url=url,

@@ -166,6 +166,18 @@ _Avoid_: Screening image, test shot
 One continuous sweep of images collected from one crystal.
 _Avoid_: Sweep, scan, collection
 
+**Multipoint record**:
+One request to the collection software that collects a run at each of several points on a crystal. Each point is a full run of its own, recorded as its own dataset (ADR 0017).
+_Avoid_: Multipoint run (for a single point), wedges
+
+**Point**:
+One place on a crystal where a multipoint record collects a run, numbered from 0 in the order collected.
+_Avoid_: Position (that is the sample's place in a puck), site
+
+**Series**:
+What the detector writes for one arming: one master file and its data files, with a series id of its own. A run is one series; a multipoint record is one series per point.
+_Avoid_: Acquisition, exposure set
+
 **Dataset**:
 A snapshot or a run once it is complete, as rapd3 records it for processing. It has its own id, which stays the same wherever its files are kept and however many copies exist.
 _Avoid_: Data collection, image set

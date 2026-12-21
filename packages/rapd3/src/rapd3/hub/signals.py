@@ -29,6 +29,7 @@ KEPT = (
     "crystal",
     "group_name",
     "reason",
+    "point",  # which point of a multipoint record a series is, from 0 (ADR 0017)
 )
 ANTICIPATED_FOR_S = 30 * 60  # an anticipated dataset with no `started` expires (3.1)
 
