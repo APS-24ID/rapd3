@@ -58,12 +58,17 @@ def test_a_reader_waits_for_an_entry_from_another_process(new_bus):
 
 
 def test_keys_expire(new_bus):
+    # Long enough that a slow runner still reads the key before it goes (0.2 s was
+    # not, through Sentinel), and then waited for rather than slept past.
     bus = new_bus()
-    bus.set_key("hb:w1", "idle", 0.2)
+    bus.set_key("hb:w1", "idle", 1.0)
     bus.set_key("lock", "me")
     assert bus.get_key("hb:w1") == "idle"
-    time.sleep(0.3)
-    assert bus.get_key("hb:w1") is None and bus.get_key("lock") == "me"
+    deadline = time.monotonic() + 10
+    while bus.get_key("hb:w1") is not None:
+        assert time.monotonic() < deadline, "the key outlived its time by 9 s"
+        time.sleep(0.05)
+    assert bus.get_key("lock") == "me"
     bus.delete_key("lock")
     assert bus.get_key("lock") is None
 
