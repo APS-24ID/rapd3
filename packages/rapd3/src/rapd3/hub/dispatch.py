@@ -36,7 +36,7 @@ from pathlib import Path
 
 from rapd3.bus import Bus, Message
 from rapd3.hub.files import PROJECTS, resolve
-from rapd3.hub.hub import ANSWERS, Hub, HubError, StaleReport
+from rapd3.hub.hub import ANSWERS, INTERRUPTED, Hub, HubError, StaleReport
 from rapd3.hub.models import Job
 from rapd3.hub.signals import SIGNAL_TYPE
 from rapd3.runner.pipeline import reads_images
@@ -257,6 +257,9 @@ class Dispatcher:
     def _finished(self, worker: str, body: dict) -> None:
         job_id, attempt, outcome = body["job_id"], body["attempt"], body["outcome"]
         step, reason = body.get("step"), body.get("reason")
+        if outcome == INTERRUPTED:
+            self._interrupted(worker, job_id, attempt, reason or "the worker stopped")
+            return
         if outcome == "cancelled" and job_id in self.timed_out:
             outcome, reason = "failed", TIME_LIMIT
         document = body.get("document")
@@ -275,6 +278,22 @@ class Dispatcher:
         self.cancel_sent.pop(job_id, None)
         self.offered.pop(job_id, None)
         self._control(worker, "job.recorded", {"job_id": job.id, "attempt": job.attempt})
+
+    def _interrupted(self, worker: str, job_id: str, attempt: int, why: str) -> None:
+        """A worker stopped while running a job: queue it again as a new attempt.
+
+        The job did nothing wrong, so this does not count against its retries. The
+        attempt is recorded as lost and queued again, as one whose worker stopped
+        answering is; a repeated report of it, once it is queued, is only answered.
+        """
+        job = self.hub.job(job_id)
+        if job.state == "running" and job.attempt == attempt and job.worker == worker:
+            self.hub.mark_lost(job_id, attempt, retry=True, why=f"{worker}: {why}")
+            log.info("job %s attempt %s interrupted on %s; queued again", job_id, attempt, worker)
+        self.timed_out.discard(job_id)
+        self.cancel_sent.pop(job_id, None)
+        self.offered.pop(job_id, None)
+        self._control(worker, "job.recorded", {"job_id": job_id, "attempt": attempt})
 
     def _files(self, document: dict) -> dict[str, Path]:
         """Where the hub holds each file a result names: in a storage location it reads."""
