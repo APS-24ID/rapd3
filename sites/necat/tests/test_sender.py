@@ -474,8 +474,8 @@ def test_a_collection_put_together_from_its_entries(server, tmp_path):
     states = [x["signal"]["body"]["state"] if "signal" in x else x["no_signal"] for x in records]
     assert states == [
         "anticipated",
-        "state 'preparing' not mapped",
-        "state 'armed' not mapped",
+        "state 'preparing' needs no signal",
+        "state 'armed' needs no signal",
         "started",
         "complete",
     ]
@@ -509,13 +509,36 @@ def test_success_with_nothing_earlier_names_what_is_missing(tmp_path):
     assert reading.problems[0] == "no directory for the master file name"
 
 
-def test_master_file_not_on_disk_is_reported(tmp_path):
+def test_master_file_not_on_disk_yet_is_a_note_not_a_problem(tmp_path):
+    # The detector writes its files after the controls say success, and workers wait.
     data = example(tmp_path)
     data["storage"].update(root=str(tmp_path), stat_files=True)
     config = parse(data)
     earlier = {"directory": str(tmp_path), "sample_name": "absent"}
     reading = interpret(config, config.streams[0], "4-0", flat("success"), earlier=earlier)
-    assert f"master file {tmp_path}/absent_master.h5 not found" in reading.problems
+    assert reading.signal["body"]["state"] == "complete"
+    assert reading.notes == [f"master file {tmp_path}/absent_master.h5 not on disk yet"]
+    assert not any("master file" in p or "modification" in p for p in reading.problems)
+
+
+def test_an_unmapped_kind_gives_no_signal(tmp_path):
+    # The hub refuses a signal with no kind ("refused: no kind"), so none is sent.
+    config = parse(example(tmp_path))
+    earlier = {"directory": "/data/d", "sample_name": "s"}
+    for status in ("requested", "running", "success", "error"):
+        fields = flat(status, action="raster")
+        reading = interpret(config, config.streams[0], "5-0", fields, earlier=earlier)
+        assert reading.signal is None
+        assert reading.no_signal == "kind 'raster' not mapped"
+
+
+def test_a_status_marked_none_needs_no_signal(tmp_path):
+    config = parse(example(tmp_path))
+    earlier = {"directory": "/data/d", "sample_name": "s"}
+    armed = interpret(config, config.streams[0], "6-0", flat("armed"), earlier=earlier)
+    unknown = interpret(config, config.streams[0], "6-1", flat("paused"), earlier=earlier)
+    assert armed.signal is None and armed.no_signal == "state 'armed' needs no signal"
+    assert unknown.signal is None and unknown.no_signal == "state 'paused' not mapped"
 
 
 def test_restart_mid_collection_remembers_from_the_log(server, tmp_path):
