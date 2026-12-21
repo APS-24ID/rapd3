@@ -44,6 +44,12 @@ class Statistics(Model):
     inner: Shell
     outer: Shell
     shells: list[Shell] = Field(default_factory=list, description="low to high resolution")
+    isa: float | None = Field(
+        None,
+        gt=0,
+        description="ISa: the I/σ(I) the error model allows strong reflections, as "
+        "intensity grows (Diederichs 2010); for σ'² = a²[σ² + (bI)²], 1/(a·b)",
+    )
 
     @model_validator(mode="after")
     def _order(self):

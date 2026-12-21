@@ -454,7 +454,7 @@ export class ReduceView {
       if (st.overall.multiplicity != null) out.push({ value: fixed(st.overall.multiplicity, 1), label: 'multiplicity' });
       if (st.overall.mean_i_over_sigma != null) out.push({ value: fixed(st.overall.mean_i_over_sigma, 1), label: 'I/σ(I), overall' });
       if (st.outer.cc_half != null) out.push({ value: fixed(st.outer.cc_half, 2), label: 'CC½, outer shell' });
-      if (st.overall.r_meas != null) out.push({ value: fixed(st.overall.r_meas, 3), label: 'Rmeas, overall' });
+      if (st.isa != null) out.push({ value: fixed(st.isa, 1), label: 'ISa' });
     }
     return out;
   });

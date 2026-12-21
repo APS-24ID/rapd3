@@ -46,6 +46,8 @@ describe('the result page', () => {
     expect(tiles[0]).toContain('1.26 Å');
     expect(tiles[0]).toContain('limit: CC½ falls to 0.3');
     expect(tiles.some((t) => t?.includes('0.31') && t.includes('CC½, outer shell'))).toBe(true);
+    expect(tiles.some((t) => t?.includes('29.4') && t.includes('ISa'))).toBe(true);
+    expect(tiles.some((t) => t?.includes('Rmeas'))).toBe(false);
   });
 
   it('shows the overall, inner and outer shells, and each shell by resolution, from the summary', async () => {

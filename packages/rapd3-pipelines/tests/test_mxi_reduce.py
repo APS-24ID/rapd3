@@ -62,6 +62,13 @@ def test_summary_is_read_from_mxis_own_encoding(steps):
 # mxi's summary as reduce/1, from a recorded run
 
 
+def test_isa_comes_from_the_error_model_and_is_left_out_without_one():
+    from rapd3_pipelines.mxi_reduce.summary import isa
+
+    assert isa(1.25, 0.2) == pytest.approx(4.0)  # I/sigma' tends to 1 / (a b)
+    assert isa(None, 0.2) is None and isa(1.0, 0.0) is None
+
+
 def test_recorded_run_maps_to_a_valid_reduce_summary(steps):
     summary = summarise(steps)
     validate_summary("reduce/1", summary)
@@ -70,6 +77,9 @@ def test_recorded_run_maps_to_a_valid_reduce_summary(steps):
     assert stats["outer"]["cc_half"] == pytest.approx(0.318, abs=1e-3)
     assert stats["overall"]["percent_possible"] == pytest.approx(99.97, abs=0.01)
     assert len(stats["shells"]) == 20
+    a = summary["extras"]["mxi.error_model_a"]
+    b = summary["extras"]["mxi.error_model_b"]
+    assert stats["isa"] == pytest.approx(1 / (a * b))
     highs = [x["d_res_high"] for x in stats["shells"]]
     assert highs == sorted(highs, reverse=True)
     cs = summary["cell_symmetry"]
