@@ -184,14 +184,27 @@ def test_the_hub_and_a_worker_follow_the_master_when_it_is_killed(own_cluster):
     hub.read("hub", "hub", ["worker-events:w1"])  # delivered, not yet acknowledged
     assert hub.redis.wait(2, 2000) == 2  # on both replicas
     before, old = hub.run_id(), own_cluster.master_port()
-    moving = threading.Thread(target=own_cluster.failover, kwargs={"down_s": 1.0})
+    failed: list[BaseException] = []
+
+    def fail_over():
+        try:
+            own_cluster.failover(down_s=1.0)
+        except BaseException as error:
+            failed.append(error)
+
+    moving = threading.Thread(target=fail_over, daemon=True)
     moving.start()
+    deadline = time.monotonic() + 30
     while own_cluster.server_at(old).process is not None:
+        assert not failed, f"the failover failed before the master was down: {failed[0]!r}"
+        assert time.monotonic() < deadline, "the master was not killed in 30 s"
         time.sleep(0.01)
     # Sent while there is no master: each waits for the new one.
     w1.set_key("hb:w1", "a:1", 15)
     second = w1.add("worker-events:w1", "job.finished", {"job_id": "b"}, sender="worker:w1")
-    moving.join()
+    moving.join(60)
+    assert not moving.is_alive(), "the failover did not finish in 60 s"
+    assert not failed, f"the failover failed: {failed[0]!r}"
     assert hub.servers()[0] != ("127.0.0.1", old) and hub.run_id() != before
     assert [m.entry_id for m in hub.pending("hub", "worker-events:w1")] == [first]
     assert [m.entry_id for m in hub.read("hub", "hub", ["worker-events:w1"])] == [second]

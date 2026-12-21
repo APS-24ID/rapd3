@@ -88,6 +88,15 @@ def test_a_job_ends_in_a_sealed_result_that_verifies(stub, nxmx, tmp_path):
     assert not v.failed
 
 
+def test_a_dataset_that_never_appears_fails_its_job_at_inputs(stub, nxmx, tmp_path):
+    nxmx.unlink()
+    done = run_job(stub, _job(nxmx), tmp_path / "w", wait_for_files_s=0)
+    assert done.outcome == "failed"
+    assert done.document["step"] == "inputs"
+    assert "cannot read the dataset" in done.document["reason"]
+    assert "waited 0 s" in done.document["reason"]
+
+
 def test_progress_is_written_with_any_problem(stub, nxmx, tmp_path):
     run_job(stub, _job(nxmx), tmp_path / "w")
     lines = [json.loads(x) for x in (tmp_path / "w" / "progress.jsonl").read_text().splitlines()]

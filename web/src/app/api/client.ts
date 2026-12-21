@@ -19,6 +19,10 @@ export type ResultFigures = Schemas['ResultFigures'];
 export type HubEvent = Schemas['EventOut'];
 export type Me = Schemas['Me'];
 export type Person = Schemas['Person'];
+export type Job = Schemas['JobOut'];
+export type ResultDocument = Schemas['ResultDocument'];
+export type ResultContext = Schemas['ResultContext'];
+export type FileRef = Schemas['FileRef'];
 
 export const SEQ_HEADER = 'Rapd3-Event-Seq';
 /** The most events one read of `/events` gives. */
@@ -58,6 +62,12 @@ export interface HubClient {
   me(): Promise<Me>;
   /** Ends this browser's session on the hub. */
   signOut(): Promise<void>;
+  /** A result as it was made; it never changes, so the page follows no stream. */
+  result(resultId: string): Promise<ResultDocument>;
+  /** What the result's page shows beside it: its job, dataset and ledger entry. */
+  resultContext(resultId: string): Promise<ResultContext>;
+  /** A result's file as text, such as its log. */
+  resultText(resultId: string, name: string): Promise<string>;
 }
 
 /**
@@ -142,7 +152,32 @@ export function hubClient(
         throw new HubError(got.response.status, detail(got.error) ?? got.response.statusText);
       }
     },
+
+    async result(resultId) {
+      return ok(
+        await api.GET('/api/v1/results/{result_id}', { params: { path: { result_id: resultId } } }),
+      );
+    },
+
+    async resultContext(resultId) {
+      return ok(
+        await api.GET('/api/v1/results/{result_id}/context', {
+          params: { path: { result_id: resultId } },
+        }),
+      );
+    },
+
+    async resultText(resultId, name) {
+      const response = await watched(resultFile(resultId, name, baseUrl));
+      if (!response.ok) throw new HubError(response.status, response.statusText);
+      return response.text();
+    },
   };
+}
+
+/** Where a result's file is downloaded from. */
+export function resultFile(resultId: string, name: string, baseUrl = ''): string {
+  return `${baseUrl}/api/v1/results/${encodeURIComponent(resultId)}/files/${encodeURIComponent(name)}`;
 }
 
 /** FastAPI's `{"detail": ...}`, as a sentence. */

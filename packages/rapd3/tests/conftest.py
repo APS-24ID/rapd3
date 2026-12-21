@@ -3,6 +3,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import ClassVar
 
@@ -114,6 +115,11 @@ def nxmx(tmp_path) -> Path:
         data.create_virtual_dataset("data", layout)
         data["data_000001"] = h5py.ExternalLink("x_000001.h5", "/data")
         f["entry/instrument/detector/pixel_mask"] = h5py.ExternalLink("x_meta.h5", "/mask")
+    # Written a minute ago, as a finished run's files are, so a worker takes them at
+    # once instead of waiting for them to settle.
+    then = time.time() - 60
+    for path in folder.iterdir():
+        os.utime(path, (then, then))
     return master
 
 
@@ -326,7 +332,11 @@ class RedisServer:
     def stop(self, *, kill: bool = False):
         if self.process:
             (self.process.kill if kill else self.process.terminate)()
-            self.process.wait()
+            try:
+                self.process.wait(30)
+            except subprocess.TimeoutExpired:  # stuck: killed rather than waited on
+                self.process.kill()
+                self.process.wait(30)
             self.process = None
 
     def restart(self, *, down_s: float = 0.0):
@@ -560,7 +570,7 @@ class SentinelCluster:
     def stop(self) -> None:
         for _, process in self.sentinels:
             process.kill()
-            process.wait()
+            process.wait(30)
         for server in self.servers:
             server.stop()
 
