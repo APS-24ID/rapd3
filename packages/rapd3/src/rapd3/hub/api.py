@@ -9,22 +9,29 @@ followed live with Server-Sent Events (`GET /events/stream`), resuming from
 fetching a job's input files and uploading its result's files, with the
 worker's own token, good only for the job it holds (ADR 0014).
 
-Sign-in is not here yet, so the hub listens on localhost only (decision 36):
-anyone who can reach it is someone on this machine.
+Sign-in (`sign_in.py`) is switched on by `rapd3 start --sign-in FILE`. Without
+it the hub listens on localhost only (decision 36): anyone who can reach it is
+someone on this machine. With it, every address under `/api/v1/` except those in
+`OPEN_PATHS` needs a session, made by signing in through the OpenID Connect
+provider, or this machine's own key (`hub.key` in the data folder), which the
+command line sends; a worker's addresses keep their own tokens.
 """
 
 import asyncio
+import hmac
+import html
 import shutil
 import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.routing import compile_path
 
 from rapd3 import __version__
 from rapd3.bus.redis_bus import WorkerUserNotPrepared
@@ -33,6 +40,7 @@ from rapd3.contract.result import file_sha256
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
 from rapd3.hub.hub import BadSettings, Conflict, Hub, JobStateError, NotFound
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
+from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
 
 PING_S = 15.0
 API = "/api/v1"
@@ -45,6 +53,19 @@ NO_SITE = """<!doctype html><meta charset="utf-8"><title>rapd3</title>
 <p>This installation of rapd3 has no website: it was built without it.
 The hub's API is at <a href="/api/v1/docs">/api/v1/docs</a>.</p>
 """
+
+
+UNSAFE = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _page(title: str, text: str, status: int) -> HTMLResponse:
+    """A short page for the way back from the provider, which a browser shows."""
+    return HTMLResponse(
+        f'<!doctype html><meta charset="utf-8"><title>rapd3: {html.escape(title)}</title>'
+        f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>"
+        '<p><a href="/api/v1/sign-in">Sign in again</a> or <a href="/">go to rapd3</a>.</p>',
+        status_code=status,
+    )
 
 
 class NewDataset(BaseModel):
@@ -278,6 +299,17 @@ def worker_dict(w: Worker) -> dict:
     }
 
 
+class Person(Out):
+    sub: str
+    name: str
+    email: str | None = None
+
+
+class Me(Out):
+    sign_in: bool = Field(description="whether this hub has sign-in switched on")
+    person: Person | None = Field(description="who is signed in; none if no one is")
+
+
 def make_app(
     hub: Hub,
     *,
@@ -288,6 +320,8 @@ def make_app(
     forget_worker=None,
     only: frozenset[str] | None = None,
     site: Path | None = SITE,
+    sign_in: SignIn | None = None,
+    local_key: str | None = None,
 ) -> FastAPI:
     """The app. `worker_bus(name)` says what a worker is told of the message layer
     when it joins: on Redis, its own user and password; `prepare_worker(name)` gives,
@@ -295,7 +329,8 @@ def make_app(
     commands that make its user); `forget_worker(name)`, as it is removed, what
     undoes that. `only`: serve these paths alone (under `/api/v1`), and no
     description of the API, nor the website. `site`: the website's built files,
-    served at every address outside `/api/`."""
+    served at every address outside `/api/`. `sign_in`: if given, the API needs a
+    session or `local_key` (module docstring)."""
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
     app = FastAPI(
@@ -319,6 +354,45 @@ def make_app(
         response.headers[SEQ_HEADER] = str(seq)
         return response
 
+    def _who(request: Request) -> tuple[dict | None, bool]:
+        """Who is asking, and whether by the session cookie (which a browser sends by
+        itself, so it is the one to guard against other sites)."""
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if (
+            local_key
+            and scheme.lower() == "bearer"
+            and hmac.compare_digest(token.encode(), local_key.encode())
+        ):
+            return {"sub": "local", "name": "this machine", "email": None}, False
+        return sign_in.person(request.cookies.get(sign_in.settings.cookie)), True
+
+    def _same_site(request: Request) -> bool:
+        origin = request.headers.get("origin")
+        if origin is not None:
+            own = f"{request.url.scheme}://{request.url.netloc}"
+            return origin in (own, sign_in.settings.origin)
+        return request.headers.get("sec-fetch-site") in (None, "same-origin", "none")
+
+    @app.middleware("http")
+    async def signed_in(request: Request, call_next):
+        """With sign-in on, the API answers only a session or this machine's key."""
+        path = request.url.path
+        if sign_in is None or not (path == API or path.startswith(API + "/")):
+            return await call_next(request)
+        if any(pattern.match(path) for pattern in _OPEN):
+            return await call_next(request)
+        person, by_cookie = await run_in_threadpool(_who, request)
+        if person is None:
+            return JSONResponse(
+                {"detail": "sign in first"},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Bearer realm="rapd3"'},
+            )
+        if by_cookie and request.method in UNSAFE and not _same_site(request):
+            return JSONResponse({"detail": "a request from another site"}, status_code=403)
+        request.state.person = person
+        return await call_next(request)
+
     def found(call, *args, **kw):
         try:
             return call(*args, **kw)
@@ -334,6 +408,78 @@ def make_app(
     @api.get("/health")
     def health() -> dict:
         return {"ok": True, "version": __version__}
+
+    # Signing in (sign_in.py)
+
+    @api.get("/me", response_model=Me)
+    def me(request: Request) -> dict:
+        """Whether sign-in is on, and who is signed in: open to anyone, so a page can
+        tell whether to offer signing in."""
+        if sign_in is None:
+            return {"sign_in": False, "person": None}
+        person, _ = _who(request)
+        return {"sign_in": True, "person": person}
+
+    @api.get("/sign-in", status_code=302, response_class=RedirectResponse)
+    def begin_sign_in(next: str | None = None):
+        """Off to the provider, to come back to `next`, a path on this site."""
+        if sign_in is None:
+            raise HTTPException(404, "sign-in is not switched on")
+        try:
+            return RedirectResponse(sign_in.begin(next), status_code=302)
+        except ProviderUnreachable as error:
+            return _page("The sign-in service cannot be reached", str(error), 503)
+
+    @api.get("/sign-in/callback", include_in_schema=False)
+    def finish_sign_in(
+        code: str | None = None,
+        state: str | None = None,
+        error: str | None = None,
+        error_description: str | None = None,
+    ):
+        if sign_in is None:
+            raise HTTPException(404, "sign-in is not switched on")
+        if error is not None:
+            return _page(
+                "Not signed in", f"The sign-in service said: {error_description or error}", 400
+            )
+        if not code or not state:
+            return _page("Not signed in", "The sign-in service sent no code.", 400)
+        try:
+            key, _person, next_path = sign_in.finish(code, state)
+        except NotAllowed as refused:
+            return _page("Not let in", str(refused), 403)
+        except SignInRefused as refused:
+            return _page("Not signed in", str(refused), 400)
+        except ProviderUnreachable as unreachable:
+            return _page("The sign-in service cannot be reached", str(unreachable), 503)
+        response = RedirectResponse(next_path, status_code=303)
+        response.set_cookie(
+            sign_in.settings.cookie,
+            key,
+            max_age=int(sign_in.settings.session_hours * 3600),
+            path="/",
+            secure=sign_in.settings.secure,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
+
+    @api.post("/sign-out", status_code=204)
+    def sign_out(request: Request):
+        """The session ends here; the provider's own session is left as it is."""
+        if sign_in is None:
+            raise HTTPException(404, "sign-in is not switched on")
+        sign_in.end(request.cookies.get(sign_in.settings.cookie))
+        response = Response(status_code=204)
+        response.delete_cookie(
+            sign_in.settings.cookie,
+            path="/",
+            secure=sign_in.settings.secure,
+            httponly=True,
+            samesite="lax",
+        )
+        return response
 
     # Datasets and jobs
 
@@ -718,12 +864,21 @@ WORKER_PATHS = frozenset(
 )
 
 
+# What answers without a session when sign-in is on: what a worker reaches, with
+# its own token, and signing in itself. Sign-out ends whatever session it is given.
+OPEN_PATHS = WORKER_PATHS | frozenset(
+    f"{API}{path}" for path in ("/me", "/sign-in", "/sign-in/callback", "/sign-out")
+)
+_OPEN = [compile_path(path)[0] for path in sorted(OPEN_PATHS)]
+
+
 def make_worker_app(hub: Hub, **options) -> FastAPI:
     """The hub's app with only what a worker on another machine needs: joining with
     a one-time token, and fetching and uploading the files of the job it holds, with
     its own token. No record, list, result or event is served, nor the API's
     description. Served over HTTPS on its own address; everything else stays on
     localhost until sign-in (decision 36)."""
+    options = {k: v for k, v in options.items() if k not in ("sign_in", "local_key")}
     return make_app(hub, only=WORKER_PATHS, **options)
 
 

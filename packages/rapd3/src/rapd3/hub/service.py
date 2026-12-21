@@ -33,6 +33,8 @@ def _command(args: argparse.Namespace, data: Path) -> list[str]:
         command.append("--no-worker")
     if args.port:
         command += ["--port", str(args.port)]
+    if args.sign_in:
+        command += ["--sign-in", str(args.sign_in.expanduser().resolve())]
     for hold in args.hold:
         command += ["--hold", hold]
     return command
@@ -139,6 +141,7 @@ def add_parser(commands, default_data: Path) -> None:
             p.add_argument("-j", "--threads", type=int, default=0)
             p.add_argument("--no-worker", action="store_true")
             p.add_argument("--port", type=int)
+            p.add_argument("--sign-in", type=Path, metavar="FILE", help="as for rapd3 start")
             p.add_argument("--hold", action="append", default=[], metavar="PIPELINE=SECONDS")
         if name != "show":
             p.add_argument("--now", action="store_true", help="start or stop it now too")

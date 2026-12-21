@@ -17,6 +17,8 @@ export type Processing = Schemas['Processing'];
 export type ProcessingJob = Schemas['ProcessingJob'];
 export type ResultFigures = Schemas['ResultFigures'];
 export type HubEvent = Schemas['EventOut'];
+export type Me = Schemas['Me'];
+export type Person = Schemas['Person'];
 
 export const SEQ_HEADER = 'Rapd3-Event-Seq';
 /** The most events one read of `/events` gives. */
@@ -52,13 +54,38 @@ export interface HubClient {
   processing(datasetId: string): Promise<Read<Processing>>;
   /** Every event of a dataset after `after`, oldest first, read page by page. */
   datasetEvents(datasetId: string, after?: number): Promise<HubEvent[]>;
+  /** Whether the hub has sign-in on, and who is signed in. */
+  me(): Promise<Me>;
+  /** Ends this browser's session on the hub. */
+  signOut(): Promise<void>;
 }
 
+/**
+ * Where to send the browser to sign in, to come back to `next`. Signing in is a
+ * whole-page visit to the hub, which sends it on to the provider and keeps the
+ * session in a cookie scripts cannot read (`sign_in.py`).
+ */
+export function signInUrl(next: string): string {
+  return `/api/v1/sign-in?next=${encodeURIComponent(next)}`;
+}
+
+/**
+ * `unauthorized` is called whenever the hub answers 401: the session has ended,
+ * or was never there.
+ */
 export function hubClient(
   baseUrl: string = globalThis.location?.origin ?? '',
   fetch: typeof globalThis.fetch = (...args) => globalThis.fetch(...args),
+  unauthorized: () => void = () => {},
 ): HubClient {
-  const api = createClient<paths>({ baseUrl, fetch });
+  const watched: typeof globalThis.fetch = async (...args) => {
+    const response = await fetch(...args);
+    if (response.status === 401) {
+      unauthorized();
+    }
+    return response;
+  };
+  const api = createClient<paths>({ baseUrl, fetch: watched });
 
   function seqOf(response: Response): number {
     const value = response.headers.get(SEQ_HEADER);
@@ -102,6 +129,17 @@ export function hubClient(
           return all;
         }
         from = page[page.length - 1].seq;
+      }
+    },
+
+    async me() {
+      return ok(await api.GET('/api/v1/me'));
+    },
+
+    async signOut() {
+      const got = await api.POST('/api/v1/sign-out');
+      if (!got.response.ok) {
+        throw new HubError(got.response.status, detail(got.error) ?? got.response.statusText);
       }
     },
   };

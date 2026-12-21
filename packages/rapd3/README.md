@@ -247,8 +247,8 @@ Everything is kept in one folder (`--data`, default `~/.local/share/rapd3`, or
 `$RAPD3_DATA`): the name of the hub's database, the message layer, the results
 location and the files workers send the hub, and project files. Only one hub runs
 on a folder, and on a database. It listens on
-`http://127.0.0.1:8730` (`--port`), on this machine only until sign-in exists,
-and writes its address to `hub.json` in the folder, where `rapd3 process` and
+`http://127.0.0.1:8730` (`--port`), on this machine only unless sign-in is on
+(below), and writes its address to `hub.json` in the folder, where `rapd3 process` and
 `rapd3 worker start` find it (or give `--hub`). Without `--redis`, workers share
 the hub's local message layer, so they run on its machine. `rapd3 worker start
 --upload` behaves as a worker on another machine: it sends its result files to
@@ -327,6 +327,21 @@ built files the wheel carries in `rapd3/web/static/`: the hub sends a file that 
 there, and `index.html` for any page address, such as `/datasets/{id}`. A rapd3
 built without the website says so at `/`.
 
+**Sign-in** is off unless `rapd3 start --sign-in FILE` names a settings file
+(TOML: `issuer`, `client_id`, `allow`, `public_url`; `rapd3.hub.sign_in`). The
+hub is then a client of that OpenID Connect provider: authorization code with
+PKCE, confidential if `~/.config/rapd3/oidc-CLIENT_ID.secret` (mode 600) or
+`$RAPD3_OIDC_CLIENT_SECRET` gives a secret. It checks the ID token's signature
+against the provider's keys and its claims, lets in only the subjects in
+`allow`, keeps none of the provider's tokens, and gives the browser a session in
+an `HttpOnly`, `SameSite=Lax` cookie. Every address under `/api/v1/` then needs
+that session, except `/health`, `/me`, signing in and out, and a worker's own
+addresses; a write that comes with the cookie must come from the site itself.
+The command line on the hub's machine sends the key the hub writes at each start
+to `hub.key` in the folder (mode 600). Only with sign-in may the hub also serve
+everything over HTTPS on another address, `--listen HOST:PORT` with `--tls-cert`
+and `--tls-key`, where `public_url` is that address.
+
 ## The message layer: `rapd3.bus`
 
 Streams with consumer groups and keys that expire, as Redis has them, with
@@ -385,8 +400,8 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   NAME` ends its tokens and prints the commands that delete its Redis user. The
   hub serves such workers on a second address, HTTPS only, with nothing but
   joining and the files of the job a worker holds (decision 36): no record, list,
-  result or event is served there, and everything else stays on localhost until
-  sign-in. If Redis is reached at another address from the workers than from the
+  result or event is served there, and everything else stays on localhost unless
+  sign-in is on (`--listen`, above). If Redis is reached at another address from the workers than from the
   hub, give it with `--redis-for-workers`; `--ca` checks both the hub's and
   Redis's certificates. Certificates must pass a strict check (Python 3.13 makes
   it the default): the authority's certificate needs `keyUsage` with

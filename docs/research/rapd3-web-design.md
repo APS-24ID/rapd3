@@ -219,6 +219,8 @@ Events carry the summary, never display blocks or files (S 6), so a finished res
 - **Actions:** in phase 1, a member may download files and upload project files for their group. Cancelling, pool changes and the jobs page are staff-only. Requesting a new job from the page (R 5.6, "request forms generated from each tool's schema") is held until after M6 (section 12).
 - **A link from remote:** a person not yet signed in is sent through sign-in and back to the same address. A person who signs in but whose groups do not include the dataset sees "you do not have access to this dataset", not a blank page.
 
+*Made 2026-12-20, ahead of M2, behind `rapd3 start --sign-in FILE`* (`rapd3.hub.sign_in`), as the maintainer asked: the flow above, with the signature of the ID token checked against the provider's keys (PyJWT). The hub keeps none of the provider's tokens: rapd3 takes only identity, so it makes its own session, kept by the hash of the cookie's key and looked up on every request. Until M2's user records, who may sign in is the settings file's list of subjects. Writes that come with the cookie are checked by `Origin` (or `Sec-Fetch-Site`), on top of `SameSite=Lax`, instead of the CSRF token recommended above: it needs nothing from the page, and a token can be added later if a review asks for one. The command line on the hub's machine sends a key the hub writes to its data folder at each start; the device flow is still M2. With sign-in on, `--listen` serves the whole site over HTTPS on another address (P decision 36, amended 2026-12-20). The page asks `GET /api/v1/me`, shows "Sign in" when no one is, and asks again on any 401 or when its stream drops. Still M2: user records in place of the list, `staff` and groups in `/me`, access by group, and the command line's device flow.
+
 **Reached from off site.** NE-CAT publishes rapd3's site as it publishes remote: a front (a reverse proxy at NE-CAT's edge) carrying TLS, passing people's requests to the hub's people address. Decision 36 says the hub may leave localhost once sign-in is configured, and this is that case. The workers' address stays separate and is not published (P decision 36, amended 2026-12-14). The host name and the front are NE-CAT's to choose and are kept out of this repository (ADR 0012).
 
 ## 8. rapd3's site beside remote
@@ -423,8 +425,8 @@ The API has datasets, jobs, results, files, the pool, the ledger and the event l
 | The event sequence number with every read a page starts from | "First the state, then the stream" (section 6) | M1, made (`Rapd3-Event-Seq` header) |
 | Stream filters by session, beamline and event kind, beside `job_id` and `dataset_id` | One stream per page | Kind made; beamline and session in M2, with the events that carry them |
 | Session id and beamline on dataset and job events | Filtering and placing rows (P 3.4 already plans session and group ids from M2) | M2 |
-| `GET /me`: the person, staff flag and groups | Start page, what to list | M2 |
-| Sign-in routes and the session cookie, beside bearer tokens | Section 7 | M2 |
+| `GET /me`: the person, staff flag and groups | Start page, what to list | The person made (2026-12-20); staff flag and groups in M2 |
+| Sign-in routes and the session cookie, beside bearer tokens | Section 7 | Made 2026-12-20, behind `--sign-in` |
 | The group check on every read and on every streamed event | Section 7 | M2 |
 | Sessions, projects and their datasets and results | Session, project and start pages | M2 |
 | A worker's heartbeat age, pipelines, ranks, holds and current step | Pool page | M3 to M4 |

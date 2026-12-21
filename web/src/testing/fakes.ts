@@ -1,4 +1,4 @@
-import type { HubClient, HubEvent, Processing, Read, DatasetPage } from '../app/api/client';
+import type { DatasetPage, HubClient, HubEvent, Me, Processing, Read } from '../app/api/client';
 import type { EventStream, Live, StreamOptions } from '../app/live/stream';
 
 /** A hub that answers from what the test gives it. */
@@ -28,6 +28,20 @@ export class FakeHub implements HubClient {
   async datasetEvents(id: string) {
     this.asked.push(`events ${id}`);
     return this.past;
+  }
+
+  /** What `/me` says: by default, a hub without sign-in. */
+  meIs: Me | Error = { sign_in: false, person: null };
+
+  async me() {
+    this.asked.push('me');
+    if (this.meIs instanceof Error) throw this.meIs;
+    return this.meIs;
+  }
+
+  async signOut() {
+    this.asked.push('sign out');
+    this.meIs = { sign_in: true, person: null };
   }
 }
 
