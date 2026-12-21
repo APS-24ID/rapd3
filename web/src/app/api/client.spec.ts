@@ -1,4 +1,4 @@
-import { EVENTS_PAGE, HubError, SEQ_HEADER, hubClient, resultFile } from './client';
+import { EVENTS_PAGE, HubError, SEQ_HEADER, hubClient, resultFile, signInUrl } from './client';
 
 const BASE = 'http://hub.test';
 
@@ -10,13 +10,15 @@ function reply(body: unknown, { status = 200, seq = '7' as string | null } = {})
 
 function fakeFetch(...replies: Response[]) {
   const asked: URL[] = [];
+  const methods: string[] = [];
   const fetch = async (input: RequestInfo | URL) => {
     asked.push(new URL(input instanceof Request ? input.url : String(input)));
+    methods.push(input instanceof Request ? input.method : 'GET');
     const next = replies.shift();
     if (!next) throw new Error('no more replies');
     return next;
   };
-  return { asked, fetch: fetch as typeof globalThis.fetch };
+  return { asked, methods, fetch: fetch as typeof globalThis.fetch };
 }
 
 describe('the hub client', () => {
@@ -68,6 +70,34 @@ describe('the hub client', () => {
     expect(got.length).toBe(EVENTS_PAGE + 3);
     expect(asked.map((u) => u.searchParams.get('after'))).toEqual(['0', String(EVENTS_PAGE)]);
     expect(asked[0].searchParams.get('dataset_id')).toBe('d1');
+  });
+
+  it('asks the hub whether sign-in is on and who is signed in', async () => {
+    const me = { sign_in: true, person: { sub: 'p1', name: 'Ada Example', email: null } };
+    const { asked, fetch } = fakeFetch(reply(me, { seq: null }));
+    expect(await hubClient(BASE, fetch).me()).toEqual(me);
+    expect(asked[0].pathname).toBe('/api/v1/me');
+  });
+
+  it('signs out with a POST', async () => {
+    const { asked, methods, fetch } = fakeFetch(new Response(null, { status: 204 }));
+    await hubClient(BASE, fetch).signOut();
+    expect(asked[0].pathname).toBe('/api/v1/sign-out');
+    expect(methods[0]).toBe('POST');
+  });
+
+  it('says when the hub wants a sign-in, whichever read it was', async () => {
+    let told = 0;
+    const { fetch } = fakeFetch(reply({ detail: 'sign in first' }, { status: 401, seq: null }));
+    const error = await hubClient(BASE, fetch, () => told++)
+      .datasets()
+      .catch((e: unknown) => e);
+    expect((error as HubError).status).toBe(401);
+    expect(told).toBe(1);
+  });
+
+  it('sends the browser to sign in and back to the same page', () => {
+    expect(signInUrl('/datasets/d1?x=1')).toBe('/api/v1/sign-in?next=%2Fdatasets%2Fd1%3Fx%3D1');
   });
 
   it('reads a result, what surrounds it, and its log as text', async () => {

@@ -7,10 +7,13 @@ runs the hub and one worker named `local`; `rapd3 process` records a dataset,
 queues a job for it and prints each step as it arrives; `rapd3 worker start`
 adds another worker on the same machine.
 
-The hub listens on 127.0.0.1 only, until sign-in exists (decision 36), and
-writes its address to `hub.json` in the folder, where `rapd3 process` and
-`rapd3 worker start` find it. Workers still share the hub's local message layer,
-so they run on the same machine until the Redis back end (M3).
+The hub listens on 127.0.0.1, and writes its address to `hub.json` in the
+folder, where `rapd3 process` and `rapd3 worker start` find it. Only with
+sign-in (`--sign-in FILE`, sign_in.py) may it also listen on another address
+(`--listen`), over HTTPS (decision 36, as amended 2026-12-20); then the command
+line on this machine sends the key the hub writes to `hub.key` in the folder.
+Workers still share the hub's local message layer, so they run on the same
+machine until the Redis back end (M3).
 """
 
 import argparse
@@ -66,6 +69,7 @@ class Place:
         self.files = self.data / "files"
         self.projects = self.data / PROJECTS
         self.address = self.data / "hub.json"
+        self.key = self.data / "hub.key"  # this machine's key, when sign-in is on
 
     def project_id(self) -> str:
         """This machine's own project, until projects are records (M2): made once, kept."""
@@ -195,7 +199,27 @@ def add_parsers(commands, worker_commands) -> None:
         "job's files), and only that, over HTTPS on this address, e.g. 0.0.0.0:8731; "
         "everything else stays on localhost until sign-in",
     )
-    start.add_argument("--tls-cert", type=Path, metavar="FILE", help="its certificate (PEM)")
+    start.add_argument(
+        "--sign-in",
+        type=Path,
+        metavar="FILE",
+        help="switch on signing in through an OpenID Connect provider, as FILE (TOML) "
+        "says: issuer, client_id, allow (the subjects who may sign in), public_url. "
+        "The client secret is in ~/.config/rapd3/oidc-CLIENT_ID.secret (mode 600) or "
+        "$RAPD3_OIDC_CLIENT_SECRET",
+    )
+    start.add_argument(
+        "--listen",
+        metavar="HOST:PORT",
+        help="with --sign-in, also serve everything over HTTPS on this address, e.g. "
+        "0.0.0.0:8443, for browsers on other machines; public_url must be its address",
+    )
+    start.add_argument(
+        "--tls-cert",
+        type=Path,
+        metavar="FILE",
+        help="the certificate (PEM) of --listen and --workers-listen",
+    )
     start.add_argument("--tls-key", type=Path, metavar="FILE", help="its private key (PEM)")
     start.add_argument(
         "--site",
@@ -494,13 +518,29 @@ def _take_store_lock(store, me: str) -> bool:
     return False
 
 
+def _sign_in_settings(args) -> tuple[object | None, str | None]:
+    """The sign-in settings, or why `rapd3 start` cannot go on."""
+    if args.listen and not args.sign_in:
+        return None, "--listen needs --sign-in: without it the hub stays on this machine"
+    if (args.workers_listen or args.listen) and not (args.tls_cert and args.tls_key):
+        return None, "other addresses are served over HTTPS only: give --tls-cert and --tls-key"
+    if not args.sign_in:
+        return None, None
+    from rapd3.hub.sign_in import BadSignInSettings, load_settings
+
+    try:
+        settings = load_settings(args.sign_in, port=args.port)
+    except (BadSignInSettings, PermissionError) as error:
+        return None, f"--sign-in: {error}"
+    if args.listen and not settings.secure:
+        return None, "--sign-in: with --listen, public_url must be the https:// address people use"
+    return settings, None
+
+
 def main_start(args: argparse.Namespace) -> int:
-    if args.workers_listen and not (args.tls_cert and args.tls_key):
-        print(
-            "rapd3 start: the workers' address is served over HTTPS only: give "
-            "--tls-cert and --tls-key",
-            file=sys.stderr,
-        )
+    settings, refused = _sign_in_settings(args)
+    if refused:
+        print(f"rapd3 start: {refused}", file=sys.stderr)
         return 2
     place = Place(args.data)
     _logging(None if args.no_log_file else place.data / "logs" / "hub.log")
@@ -540,6 +580,19 @@ def main_start(args: argparse.Namespace) -> int:
         "planner rules: %s", ", ".join(r.name for r, _ in planner.rules) or "none"
     )
     storages = {"results": place.results, PROJECTS: place.projects}
+    sign_in = local_key = None
+    if settings is not None:
+        from rapd3.hub.sign_in import SignIn, new_local_key
+
+        sign_in = SignIn(settings, hub.store.db)
+        sign_in.prepare()
+        local_key = new_local_key(place.key)
+        logging.getLogger(__name__).info(
+            "sign-in through %s, %d allowed, back at %s",
+            settings.issuer,
+            len(settings.allow),
+            settings.redirect_uri,
+        )
     app_options = {
         "storages": storages,
         "files_root": place.files,
@@ -556,11 +609,9 @@ def main_start(args: argparse.Namespace) -> int:
         holds=holds,
         hold_priority=args.hold_priority,
     )
+    app = make_app(hub, sign_in=sign_in, local_key=local_key, **app_options)
     try:
-        http, server = _serve_http(
-            make_app(hub, **app_options),
-            args.port,
-        )
+        http, server = _serve_http(app, args.port)
     except OSError as error:
         bus.delete_key(LOCK)
         hub.store.release_lock()
@@ -584,6 +635,17 @@ def main_start(args: argparse.Namespace) -> int:
         logging.getLogger(__name__).info(
             "workers on other machines reach the hub at https://%s", args.workers_listen
         )
+    if args.listen:
+        host, _, port = args.listen.rpartition(":")
+        try:
+            _serve_http(app, int(port), host or "0.0.0.0", (args.tls_cert, args.tls_key))
+        except (OSError, ValueError) as error:
+            server.should_exit = True
+            bus.delete_key(LOCK)
+            hub.store.release_lock()
+            print(f"rapd3 start: --listen: {error}", file=sys.stderr)
+            return 2
+        logging.getLogger(__name__).info("people reach the hub at %s", settings.public_url)
     url = f"http://127.0.0.1:{args.port}"
     place.address.write_text(json.dumps({"url": url, "pid": os.getpid()}) + "\n")
     stop = _stop_on_signals()
@@ -619,6 +681,7 @@ def main_start(args: argparse.Namespace) -> int:
     server.should_exit = True
     http.join(10)
     place.address.unlink(missing_ok=True)
+    place.key.unlink(missing_ok=True)
     bus.delete_key(LOCK)
     hub.store.release_lock()
     hub.store.close()
@@ -634,7 +697,11 @@ def _client(args, place: Place, name: str) -> HubClient | None:
             file=sys.stderr,
         )
         return None
-    return HubClient(url)
+    from rapd3.hub.sign_in import read_local_key
+
+    # this machine's key, for a hub with sign-in; only for the hub on this folder
+    key = None if args.hub else read_local_key(place.key)
+    return HubClient(url, token=key)
 
 
 def _worker_bus(bus, args, hub):
