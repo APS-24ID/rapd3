@@ -1,0 +1,20 @@
+name: ci-macos
+
+# The tests on macOS, kept out of `ci`: GitHub's hosted macOS runners are scarce,
+# and a job no runner takes is cancelled after a wait. A red run here is worth a
+# look, but it is not a failure of `ci`, and a change may be merged without it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+    with:
+      os: macos-latest
+      python: "3.13"

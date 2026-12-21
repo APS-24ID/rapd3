@@ -1,0 +1,60 @@
+name: tests
+
+# The Python tests on one machine, called by `ci` (Ubuntu) and `ci-macos`.
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      python:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ inputs.os }}
+    # A run takes about 5 minutes; a hang ends here, not at GitHub's 6 hours.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ inputs.python }}
+      # Redis and its Sentinel for the message layer's tests; without them they are
+      # skipped. Ubuntu's is Redis 7.0, which has no CLIENT SETINFO, and Homebrew's is
+      # newer, so the workers' users are tested both without that rule and with it.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y redis-server redis-sentinel && redis-server --version
+      - if: runner.os == 'macOS'
+        run: brew install redis && redis-server --version
+      # MongoDB, which the hub keeps its record in (ADR 0015): MongoDB's own build,
+      # checked against the sha256 written here. The tests start it themselves as
+      # a one-node replica set.
+      - name: Install MongoDB
+        env:
+          MONGODB: "9.0.8"
+          LINUX_SHA256: 834da9b0eb7cd5dcd95f69a56f3a249505307e12026f7b0951d5e502dde4b26a
+          MACOS_SHA256: 8e057ec463a52cfdea4b1b8f5d5108a622d9116dfff76332854b3627db772833
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            file="mongodb-linux-x86_64-ubuntu2404-$MONGODB.tgz" url="https://fastdl.mongodb.org/linux"
+            sum="$LINUX_SHA256"
+          else
+            file="mongodb-macos-arm64-$MONGODB.tgz" url="https://fastdl.mongodb.org/osx"
+            sum="$MACOS_SHA256"
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/$file" "$url/$file"
+          echo "$sum  $RUNNER_TEMP/$file" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/mongodb"
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/mongodb" --strip-components 1
+          echo "$RUNNER_TEMP/mongodb/bin" >> "$GITHUB_PATH"
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pytest
+      - run: uv build --all-packages
+
