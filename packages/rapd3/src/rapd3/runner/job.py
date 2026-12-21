@@ -33,7 +33,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from rapd3 import __version__
-from rapd3.benchmark.dataset import read_dataset
+from rapd3.benchmark.dataset import WAIT_S, wait_for_dataset
 from rapd3.benchmark.hashing import hash_files
 from rapd3.contract.result import check_result, file_sha256, first_error, seal
 from rapd3.contract.summaries import validate_summary
@@ -96,13 +96,15 @@ def run_job(
     storage_root: Path | None = None,
     on_hub: bool = False,
     worker_id: str | None = None,
+    wait_for_files_s: float = WAIT_S,
 ) -> JobOutcome:
     """Run `job` in `workdir`, a new folder.
 
     Files are referenced in the storage location `storage`, by their path from
     `storage_root`, the folder that location names (by default `workdir`). With
     `on_hub`, files are referenced as held by the hub instead, for a worker that
-    uploads them (`rapd3.hub.files`).
+    uploads them (`rapd3.hub.files`). A dataset's files are waited for up to
+    `wait_for_files_s`, as a beamline may report a run before they are written.
     """
     workdir = workdir.resolve()
     workdir.mkdir(parents=True, exist_ok=False)
@@ -144,7 +146,7 @@ def run_job(
         if not d:
             return fail("inputs", f"{pipeline.name} reads images, and the job names no dataset")
         try:
-            dataset = read_dataset(Path(d["master"]))
+            dataset = wait_for_dataset(Path(d["master"]), wait_s=wait_for_files_s)
         except (OSError, FileNotFoundError) as error:
             return fail("inputs", f"cannot read the dataset: {error}")
         request = DatasetRequest(
