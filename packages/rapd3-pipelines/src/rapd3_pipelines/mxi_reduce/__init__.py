@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.runner.pipeline import Context, Failed, Negative, OutFile, Output
 from rapd3_pipelines.mxi_reduce import summary as s
-from rapd3_pipelines.wrappers.mxi import Mxi, MxiError, read_summary
+from rapd3_pipelines.wrappers.mxi import Mxi, MxiError, read_by_image, read_summary
 
 # A step that stops with its own message is the crystal's answer, given as this.
 NEGATIVE_AT = {
@@ -148,7 +148,7 @@ class MxiReduce:
         result["processing"]["timing"] = timing(ctx)
         return Output(
             summary=result,
-            blocks=s.blocks(result),
+            blocks=s.blocks(read_summary(scaled), read_by_image(scaled)),
             files=[
                 OutFile("merged", merged, "mtz"),
                 OutFile("unmerged", unmerged, "mtz"),

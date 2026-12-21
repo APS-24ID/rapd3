@@ -125,11 +125,81 @@ def test_partial_summaries_after_each_step(steps):
     assert after_symmetry["statistics"] is None
 
 
-def test_blocks_are_valid(steps):
-    blocks = s.blocks(summarise(steps))
-    assert [b["type"] for b in blocks] == ["keyvalue", "table", "plot"]
+def test_blocks_are_plots_by_image_not_the_summarys_statistics(steps):
+    # The statistics by resolution are the summary's, drawn by the site's reduce/1 view.
+    blocks = s.blocks(steps)
     validate_blocks(blocks)
-    assert blocks[0]["items"][0] == {"label": "Space group", "value": "I 2 3", "unit": None}
+    assert [b["title"] for b in blocks] == ["Spots by image", "Cell over the scan"]
+    assert all(b["type"] == "plot" for b in blocks)
+    spots = blocks[0]["figure"]["data"]
+    assert len(spots) == 1 and "name" not in spots[0]  # one sweep: no legend
+    assert 0 < len(spots[0]["x"]) <= s.POINTS
+    cell = blocks[1]["figure"]["data"]
+    assert [t["name"].split()[0] for t in cell] == ["a", "b", "c"]
+    assert all(abs(y) < 1 for t in cell for y in t["y"] if y is not None)  # per cent
+
+
+def test_blocks_add_scale_and_i_over_sigma_by_image(steps):
+    by_image = [{"image": [3.0, 8.0], "inverse_scale": [1.0, 0.9], "i_over_sigma": [2.0, 1.5]}]
+    titles = [b["title"] for b in s.blocks(steps, by_image)]
+    assert titles == ["Spots by image", "Scale by image", "I/σ(I) by image", "Cell over the scan"]
+
+
+def test_values_image_by_image_are_binned_to_at_most_the_points():
+    xs, ys = s._binned([1, 3, 5, 7, None, 9, 2], first=1, points=3)
+    assert xs == [2.0, 5.0, 7.0] and ys == [3.0, 8.0, 2.0]  # a None is left out of its bin
+    assert s._binned([4, 6], first=10, points=360) == ([10.0, 11.0], [4.0, 6.0])
+    xs, ys = s._binned(list(range(10)), first=1, points=5)
+    assert xs == [1.5, 3.5, 5.5, 7.5, 9.5] and ys == [0.5, 2.5, 4.5, 6.5, 8.5]
+
+
+def _scaled_rflx(path, z, inverse_scale, intensity, flags, image_range=(1, 10)):
+    """A scaled .rflx as mxi lays one out, with only what read_by_image reads."""
+    import h5py
+
+    with h5py.File(path, "w") as f:
+        experiments = f.create_group("experiments/experiment")
+        experiments.attrs["__len__"] = 1
+        experiments.create_group("0").attrs["scan"] = 0
+        f.create_group("experiments/scan/0").attrs["image_range"] = np.array(image_range)
+        r = f.create_group("reflections/0")
+        n = len(z)
+        r["id"] = np.zeros(n, dtype=np.int32)
+        r["flags"] = np.array(flags, dtype=np.uint64)
+        r["xyzobs.px.value"] = np.column_stack([np.zeros(n), np.zeros(n), z])
+        r["inverse_scale_factor"] = np.array(inverse_scale, dtype=float)
+        r["intensity.scale.value"] = np.array(intensity, dtype=float)
+        r["intensity.scale.variance"] = np.full(n, 4.0)
+
+
+def test_scaling_by_image_is_read_from_the_scaled_reflections(tmp_path):
+    from rapd3_pipelines.wrappers.mxi import OUTLIER_IN_SCALING, SCALED, read_by_image
+
+    path = tmp_path / "scaled.rflx"
+    _scaled_rflx(
+        path,
+        z=[0.2, 0.7, 1.5, 9.9, 9.1],
+        inverse_scale=[1.0, 3.0, 2.0, 0.5, 99.0],
+        intensity=[2.0, 6.0, 8.0, 4.0, 1.0],
+        flags=[SCALED, SCALED, SCALED, SCALED, SCALED | OUTLIER_IN_SCALING],
+    )
+    (sweep,) = read_by_image(path)
+    assert sweep["image"] == [1.0, 2.0, 10.0]  # images 1, 2 and 10; the outlier left out
+    assert sweep["inverse_scale"] == [2.0, 2.0, 0.5]
+    assert sweep["i_over_sigma"] == [2.0, 4.0, 2.0]  # sigma 2
+    assert sweep["reflections"] == [2, 1, 1]
+    (binned,) = read_by_image(path, points=2)
+    assert binned["image"] == [3.0, 8.0] and binned["reflections"] == [3, 1]
+
+
+def test_a_file_with_no_reflections_gives_nothing_by_image(tmp_path):
+    import h5py
+
+    from rapd3_pipelines.wrappers.mxi import read_by_image
+
+    with h5py.File(tmp_path / "x.rflx", "w") as f:
+        f.create_group("summary")
+    assert read_by_image(tmp_path / "x.rflx") == []
 
 
 # The pipeline, with the stand-in mxi

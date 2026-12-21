@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { RESULT_ID, reduceSummary, resultContext, resultDocument } from '../../testing/fixtures';
 import { FakeHub } from '../../testing/fakes';
 import { HUB } from '../hub';
-import { ResultPage } from './result-page';
+import { ResultPage, plotRuns } from './result-page';
 
 async function open(hub: FakeHub, id = RESULT_ID) {
   TestBed.configureTestingModule({
@@ -105,6 +105,14 @@ describe('the result page', () => {
     expect(blockPlot.textContent).toContain('display block: plot');
     expect(part('Note').querySelector('pre')?.textContent).toBe('Ice rings at 3.9 Å were left in.');
     expect(part('From a later release').textContent).toContain('Cannot display this block');
+  });
+
+  it('puts plots that follow one another in a grid, and leaves other blocks alone', () => {
+    const plot = (title: string) => ({ type: 'plot' as const, title, figure: { data: [] } });
+    const text = { type: 'text' as const, title: 'Note', text: '' };
+    const runs = plotRuns([plot('a'), plot('b'), text, plot('c'), plot('d'), plot('e')]);
+    expect(runs.map((r) => r.map((b) => b.title))).toEqual([['a', 'b'], ['Note'], ['c', 'd', 'e']]);
+    expect(plotRuns([text, plot('x')]).map((r) => r.length)).toEqual([1, 1]);
   });
 
   it('lists the files by role, and shows the log on request', async () => {

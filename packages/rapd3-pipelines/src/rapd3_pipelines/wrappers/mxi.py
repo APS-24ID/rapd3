@@ -215,3 +215,67 @@ def _plain(value: Any) -> Any:
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+# DIALS's reflection flags, which mxi keeps.
+SCALED = 1 << 26
+OUTLIER_IN_SCALING = 1 << 23
+
+
+def read_by_image(rflx: Path, *, points: int = 360) -> list[dict[str, Any]]:
+    """Scaling's figures image by image, a sweep at a time, from a scaled .rflx.
+
+    For each sweep: the image numbers, and over the reflections scaled there and
+    not rejected as outliers, the mean inverse scale and the mean I/σ(I). A long
+    sweep is binned to at most `points` points, as mxi's own report does by the
+    degree; `image` is then each bin's middle.
+    """
+    with h5py.File(rflx, "r") as f:
+        if "reflections/0" not in f or "experiments/experiment" not in f:
+            return []
+        r = f["reflections/0"]
+        needed = ("id", "flags", "xyzobs.px.value", "inverse_scale_factor")
+        if any(k not in r for k in needed) or "intensity.scale.value" not in r:
+            return []
+        ids = r["id"][()]
+        flags = r["flags"][()]
+        z = r["xyzobs.px.value"][:, 2]
+        inv = r["inverse_scale_factor"][()]
+        i = r["intensity.scale.value"][()]
+        var = r["intensity.scale.variance"][()]
+        scans = {}
+        experiments = f["experiments/experiment"]
+        for e in range(int(experiments.attrs["__len__"])):
+            scan = experiments[str(e)].attrs.get("scan")
+            if scan is None or isinstance(scan, h5py.Empty):
+                continue
+            first, last = f[f"experiments/scan/{int(scan)}"].attrs["image_range"]
+            scans[e] = (int(scan), int(first), int(last))
+    keep = ((flags & SCALED) > 0) & ((flags & OUTLIER_IN_SCALING) == 0) & (var > 0) & (inv > 0)
+    keep &= np.isfinite(i) & np.isfinite(z)
+    out = []
+    for scan in sorted({s for s, _, _ in scans.values()}):
+        experiment_ids = [e for e, (s, _, _) in scans.items() if s == scan]
+        first, last = next((a, b) for s, a, b in scans.values() if s == scan)
+        sel = keep & np.isin(ids, experiment_ids)
+        if not sel.any():
+            continue
+        n = last - first + 1
+        width = max(1, math.ceil(n / points))
+        index = np.clip(np.floor(z[sel]).astype(int) // width, 0, (n - 1) // width)
+        bins = (n - 1) // width + 1
+        count = np.bincount(index, minlength=bins)
+        scale = np.bincount(index, weights=inv[sel], minlength=bins)
+        isigma = np.bincount(index, weights=i[sel] / np.sqrt(var[sel]), minlength=bins)
+        has = count > 0
+        middle = first + np.arange(bins) * width + (min(width, n) - 1) / 2
+        out.append(
+            {
+                "sweep": scan,
+                "image": [round(float(x), 1) for x in middle[has]],
+                "inverse_scale": [round(float(x), 4) for x in (scale[has] / count[has])],
+                "i_over_sigma": [round(float(x), 3) for x in (isigma[has] / count[has])],
+                "reflections": [int(x) for x in count[has]],
+            }
+        )
+    return out
