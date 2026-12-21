@@ -3,7 +3,7 @@ import json
 import pytest
 
 from rapd3.benchmark.chain import parse_mxi_build, parse_mxi_timing, run_chain
-from rapd3.benchmark.dataset import read_dataset
+from rapd3.benchmark.dataset import read_dataset, wait_for_dataset
 from rapd3.benchmark.hashing import hash_files
 from rapd3.cli import main
 
@@ -19,6 +19,62 @@ def test_dataset_with_a_missing_file_is_refused(nxmx):
     (nxmx.parent / "x_meta.h5").unlink()
     with pytest.raises(FileNotFoundError, match="x_meta.h5"):
         read_dataset(nxmx)
+
+
+class Clock:
+    """Time for `wait_for_dataset` that moves only when it sleeps."""
+
+    def __init__(self):
+        self.t = 0.0
+        self.slept: list[float] = []
+
+    def __call__(self) -> float:
+        return self.t
+
+    def sleep(self, s: float) -> None:
+        self.slept.append(s)
+        self.t += s
+
+
+def _waits(clock, **kw):
+    return {"clock": clock, "sleep": clock.sleep, "poll_s": 2, "settle_s": 5, **kw}
+
+
+def test_a_finished_dataset_is_taken_at_once(nxmx):
+    clock = Clock()
+    dataset = wait_for_dataset(nxmx, **_waits(clock))
+    assert dataset.images == 5 and clock.slept == []
+
+
+def test_a_master_file_written_late_is_waited_for(nxmx):
+    # The beamline says a run is complete a little before its master file is there.
+    hidden = nxmx.with_name("written-later")
+    nxmx.rename(hidden)
+    clock = Clock()
+
+    def sleep(s):
+        clock.sleep(s)
+        if clock.t >= 6:
+            hidden.rename(nxmx)
+
+    dataset = wait_for_dataset(nxmx, **_waits(clock, sleep=sleep))
+    assert dataset.images == 5 and clock.slept == [2, 2, 2]
+
+
+def test_a_dataset_never_written_fails_saying_how_long_it_waited(nxmx):
+    (nxmx.parent / "x_000001.h5").unlink()
+    clock = Clock()
+    with pytest.raises(FileNotFoundError, match=r"x_000001.h5.*waited 10 s"):
+        wait_for_dataset(nxmx, **_waits(clock, wait_s=10))
+    assert clock.t == 10
+
+
+def test_files_still_changing_are_taken_once_they_hold_still(nxmx):
+    # Their times are a minute old, but `now` says they were written a second ago.
+    written = max(p.stat().st_mtime for p in nxmx.parent.iterdir())
+    clock = Clock()
+    dataset = wait_for_dataset(nxmx, **_waits(clock, now=lambda: written + 1))
+    assert dataset.images == 5 and clock.slept == [5]
 
 
 def test_hashing_covers_every_byte(nxmx):

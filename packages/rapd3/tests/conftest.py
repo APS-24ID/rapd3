@@ -3,6 +3,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import ClassVar
 
@@ -114,6 +115,11 @@ def nxmx(tmp_path) -> Path:
         data.create_virtual_dataset("data", layout)
         data["data_000001"] = h5py.ExternalLink("x_000001.h5", "/data")
         f["entry/instrument/detector/pixel_mask"] = h5py.ExternalLink("x_meta.h5", "/mask")
+    # Written a minute ago, as a finished run's files are, so a worker takes them at
+    # once instead of waiting for them to settle.
+    then = time.time() - 60
+    for path in folder.iterdir():
+        os.utime(path, (then, then))
     return master
 
 
