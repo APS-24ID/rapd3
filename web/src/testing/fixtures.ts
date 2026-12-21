@@ -143,6 +143,7 @@ export function reduceSummary(over: Record<string, unknown> = {}): Record<string
       inner: shell(39.03, 5.63, { mean_i_over_sigma: 71.4, r_meas: 0.036 }),
       outer: shell(1.28, 1.26, { cc_half: 0.31, mean_i_over_sigma: 0.8, r_meas: 2.86 }),
       shells: SHELLS,
+      isa: 29.4,
     },
     resolution: {
       d_high: 1.26,

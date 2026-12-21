@@ -58,7 +58,17 @@ def statistics(steps: Steps) -> dict | None:
         _shell(r)
         for r in _rows(scale.get("merging_by_resolution") or {"columns": ["d_min"], "d_min": []})
     ]
+    stats["isa"] = isa(scale.get("error_model_a"), scale.get("error_model_b"))
     return stats
+
+
+def isa(a: float | None, b: float | None) -> float | None:
+    """ISa from mxi's error model, sigma'^2 = a^2 [sigma^2 + (b I)^2] (mxi's
+    docs/scaling.md): I / sigma' tends to 1 / (a b) as I grows. `a` is the error
+    model's a for the part with signal, as mxi reports it."""
+    if not a or not b or a <= 0 or b <= 0:
+        return None
+    return 1.0 / (a * b)
 
 
 def resolution(

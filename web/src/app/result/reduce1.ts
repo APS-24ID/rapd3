@@ -35,6 +35,8 @@ export interface Statistics {
   outer: Shell;
   /** low to high resolution */
   shells?: Shell[];
+  /** ISa: the I/σ(I) the error model allows strong reflections; absent in older results */
+  isa?: number | null;
 }
 
 export interface Rule {
