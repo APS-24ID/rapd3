@@ -110,8 +110,16 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
           }
         }
 
-        @for (b of blocks(); track $index) {
-          <r-block [block]="b" />
+        @for (run of blockRuns(); track $index) {
+          @if (run.length > 1) {
+            <div class="plot-grid">
+              @for (b of run; track $index) {
+                <r-block [block]="b" />
+              }
+            </div>
+          } @else {
+            <r-block [block]="run[0]" />
+          }
         }
 
         <section class="card" aria-label="Files">
@@ -239,6 +247,8 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
     </main>
   `,
   styles: `
+    .plot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 14px; align-items: start; }
+    .plot-grid > r-block { display: block; min-width: 0; }
     .act { display: inline-flex; gap: 10px; align-items: center; }
     .btn.p { background: var(--run); border-color: var(--run); color: #fff; }
     .btn.p:hover { text-decoration: none; }
@@ -272,6 +282,8 @@ export class ResultPage {
   protected readonly prov = computed(() => (this.doc()?.provenance ?? {}) as Provenance);
   protected readonly reduce = computed(() => (this.doc()?.summary ?? {}) as Reduce1);
   protected readonly blocks = computed(() => (this.doc()?.blocks ?? []) as unknown as Block[]);
+  /** The blocks in order, plots that follow one another together: they share a grid. */
+  protected readonly blockRuns = computed(() => plotRuns(this.blocks()));
   protected readonly outcome = computed(
     () => this.context()?.result.outcome ?? (this.doc()?.summary['negative'] ? 'negative' : 'succeeded'),
   );
@@ -419,4 +431,15 @@ export function settingsText(settings: Record<string, unknown> | undefined): str
   return Object.entries(settings ?? {})
     .map(([k, v]) => `${k} ${v === null ? 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
     .join(' · ');
+}
+
+/** Blocks in their order, in runs: each run of plots together, every other block alone. */
+export function plotRuns(blocks: Block[]): Block[][] {
+  const runs: Block[][] = [];
+  for (const b of blocks) {
+    const last = runs.at(-1);
+    if (b.type === 'plot' && last && last[0].type === 'plot') last.push(b);
+    else runs.push([b]);
+  }
+  return runs;
 }
