@@ -118,9 +118,17 @@ INDEXES: dict[type[Record], list[tuple[list[tuple[str, int]], dict]]] = {
         ([("job_id", ASCENDING)], {}),
         ([("dataset_id", ASCENDING)], {}),
     ],
+    # A dataset's or a job's events in log order (`GET /events?dataset_id=`), without
+    # walking the whole log
     Event: [
-        ([("dataset_id", ASCENDING)], {"partialFilterExpression": {"dataset_id": {"$exists": 1}}}),
-        ([("job_id", ASCENDING)], {"partialFilterExpression": {"job_id": {"$exists": 1}}}),
+        (
+            [("dataset_id", ASCENDING), ("_id", ASCENDING)],
+            {"partialFilterExpression": {"dataset_id": {"$exists": 1}}},
+        ),
+        (
+            [("job_id", ASCENDING), ("_id", ASCENDING)],
+            {"partialFilterExpression": {"job_id": {"$exists": 1}}},
+        ),
     ],
     LedgerEntry: [([("record_hash", ASCENDING)], {"unique": True})],
     ProjectFile: [

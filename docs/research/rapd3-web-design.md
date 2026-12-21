@@ -431,6 +431,7 @@ The API has datasets, jobs, results, files, the pool, the ledger and the event l
 | The queue in the order jobs will be given out | Jobs page | M4 |
 | People's names by id, for "asked by" | Result page (names are never in the result, ADR 0007) | M2 |
 | Every job and result on a dataset, with its settings and which one DIMPLE used, in one read | Session rows, opened | M1, made (`/datasets/{id}/processing`, `used_by`) |
+| A dataset's past events, to show the steps done before the page opened | Dataset page | M1, made (`GET /events?dataset_id=`) |
 | The sample camera's picture at collection, with the beam position | Session rows, opened | Open (section 13) |
 
 ## 12. Order of work

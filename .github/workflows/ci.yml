@@ -60,3 +60,40 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pytest
       - run: uv build --all-packages
+
+  # The website (web design, section 9): its typed client must match the hub's API
+  # description, its tests pass, and its build fit the size budget. Its build then
+  # goes into the rapd3 wheel, which is refused without it.
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+      - run: npm ci
+      - name: The typed client matches the hub's API
+        run: |
+          npm run client
+          git diff --exit-code -- src/app/api/schema.d.ts
+      - run: npm test
+      - run: npm run build
+      - name: Build the rapd3 wheel with the website in it
+        working-directory: .
+        env:
+          RAPD3_REQUIRE_WEB: "1"
+        run: |
+          uv build --package rapd3 --out-dir dist
+          unzip -l dist/rapd3-*.whl | grep -q 'rapd3/web/static/index.html'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rapd3-wheel
+          path: dist/rapd3-*.whl

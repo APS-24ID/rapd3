@@ -38,3 +38,12 @@ rapd3 = "rapd3.cli:main"
 [project.entry-points."rapd3.rules"]
 dimple-after-reduce = "rapd3.planner.dimple:DimpleAfterReduce"
 reduce-when-complete = "rapd3.planner.reduce:ReduceWhenComplete"
+
+# The website, built from web/ (web design, section 9). It is not in git, so it is
+# named here to go in the wheel; with RAPD3_REQUIRE_WEB=1, as in CI's release
+# build, a wheel without it is refused (hatch_build.py).
+[tool.hatch.build]
+artifacts = ["src/rapd3/web/static/**"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"

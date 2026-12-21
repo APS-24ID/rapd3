@@ -1,0 +1,122 @@
+/**
+ * The hub's API, typed from `/api/v1/openapi.json` (web design, section 9).
+ *
+ * `schema.d.ts` is generated (`npm run client`); CI fails if it differs from the
+ * hub's description. Every read a page starts from returns the event log's head
+ * as it was just before the read (`Rapd3-Event-Seq`), so the page can follow the
+ * stream from there and miss nothing (section 6).
+ */
+import createClient from 'openapi-fetch';
+
+import type { components, paths } from './schema';
+
+type Schemas = components['schemas'];
+export type Dataset = Schemas['DatasetOut'];
+export type DatasetPage = Schemas['DatasetPage'];
+export type Processing = Schemas['Processing'];
+export type ProcessingJob = Schemas['ProcessingJob'];
+export type ResultFigures = Schemas['ResultFigures'];
+export type HubEvent = Schemas['EventOut'];
+
+export const SEQ_HEADER = 'Rapd3-Event-Seq';
+/** The most events one read of `/events` gives. */
+export const EVENTS_PAGE = 500;
+
+/** A read with the event seq it was made at. */
+export interface Read<T> {
+  data: T;
+  seq: number;
+}
+
+export class HubError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(`${status}: ${message}`);
+    this.name = 'HubError';
+  }
+}
+
+export interface DatasetQuery {
+  state?: string;
+  beamline?: string;
+  session_id?: string;
+  since?: string;
+  before?: string;
+  limit?: number;
+}
+
+export interface HubClient {
+  datasets(query?: DatasetQuery): Promise<Read<DatasetPage>>;
+  processing(datasetId: string): Promise<Read<Processing>>;
+  /** Every event of a dataset after `after`, oldest first, read page by page. */
+  datasetEvents(datasetId: string, after?: number): Promise<HubEvent[]>;
+}
+
+export function hubClient(
+  baseUrl: string = globalThis.location?.origin ?? '',
+  fetch: typeof globalThis.fetch = (...args) => globalThis.fetch(...args),
+): HubClient {
+  const api = createClient<paths>({ baseUrl, fetch });
+
+  function seqOf(response: Response): number {
+    const value = response.headers.get(SEQ_HEADER);
+    const seq = value === null ? NaN : Number(value);
+    if (!Number.isInteger(seq) || seq < 0) {
+      throw new HubError(response.status, `the hub sent no ${SEQ_HEADER} with this read`);
+    }
+    return seq;
+  }
+
+  function ok<T>(got: { data?: T; error?: unknown; response: Response }): T {
+    if (got.data !== undefined && got.response.ok) {
+      return got.data;
+    }
+    throw new HubError(got.response.status, detail(got.error) ?? got.response.statusText);
+  }
+
+  return {
+    async datasets(query = {}) {
+      const got = await api.GET('/api/v1/datasets', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async processing(datasetId) {
+      const got = await api.GET('/api/v1/datasets/{dataset_id}/processing', {
+        params: { path: { dataset_id: datasetId } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async datasetEvents(datasetId, after = 0) {
+      const all: HubEvent[] = [];
+      let from: number = after;
+      for (;;) {
+        const got = await api.GET('/api/v1/events', {
+          params: { query: { dataset_id: datasetId, after: from, limit: EVENTS_PAGE } },
+        });
+        const page: HubEvent[] = ok(got);
+        all.push(...page);
+        if (page.length < EVENTS_PAGE) {
+          return all;
+        }
+        from = page[page.length - 1].seq;
+      }
+    },
+  };
+}
+
+/** FastAPI's `{"detail": ...}`, as a sentence. */
+function detail(error: unknown): string | undefined {
+  if (error && typeof error === 'object' && 'detail' in error) {
+    const d = (error as { detail: unknown }).detail;
+    if (typeof d === 'string') {
+      return d;
+    }
+    if (Array.isArray(d)) {
+      return d.map((e) => (e && typeof e === 'object' && 'msg' in e ? String(e.msg) : '')).join('; ');
+    }
+  }
+  return undefined;
+}

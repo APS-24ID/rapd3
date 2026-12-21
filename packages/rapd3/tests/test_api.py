@@ -62,6 +62,7 @@ class Place:
         self.bus = LocalBus(tmp_path / "bus.db")
         self.results, self.files = tmp_path / "results", tmp_path / "files"
         self.projects = tmp_path / "projects"
+        self.site = tmp_path / "site"
         storages = {"results": self.results, "projects": self.projects}
         self.dispatcher = Dispatcher(
             self.hub, self.bus, storages=storages, files_root=self.files, expiry_s=2
@@ -78,7 +79,7 @@ class Place:
         port = _free_port()
         self.server = uvicorn.Server(
             uvicorn.Config(
-                make_app(self.hub, storages=storages, files_root=self.files),
+                make_app(self.hub, storages=storages, files_root=self.files, site=self.site),
                 host="127.0.0.1",
                 port=port,
                 log_level="warning",
@@ -161,7 +162,8 @@ def test_health_and_the_openapi_description(place):
     } <= set(paths)
     # nothing outside /api/v1/: those addresses are the website's
     assert all(p.startswith("/api/v1/") for p in paths)
-    assert httpx.get(f"{place.url}/health").status_code == 404
+    assert httpx.get(f"{place.url}/health").headers["content-type"].startswith("text/html")
+    assert httpx.get(f"{place.url}/api/health").status_code == 404
 
 
 def test_jobs_are_queued_read_and_refused_with_reasons(place, nxmx):
@@ -523,7 +525,21 @@ def test_a_standard_reduction_in_a_project_with_a_model_is_followed_by_dimple(
     assert first["settings"] == {} and first["state"] == "succeeded"
     assert first["result"]["result_id"] == first["result_id"]
     assert first["result"]["question"] == "reduce" and first["result"]["outcome"] == "succeeded"
+    assert first["result"]["space_group"] and first["waiting"] is None
     assert second["result"]["result_id"] == done["result_id"]
+    # and its events, oldest first, to show the steps that came before the page opened
+    events = httpx.get(f"{place.api}/events", params={"dataset_id": reduce["dataset_id"]}).json()
+    assert events and all(e["dataset_id"] == reduce["dataset_id"] for e in events)
+    assert [e["seq"] for e in events] == sorted(e["seq"] for e in events)
+    kinds = [e["kind"] for e in events if e["job_id"] == reduce["job_id"]]
+    assert kinds[0] == "job.queued" and "job.step" in kinds and "job.finished" in kinds
+    only_fit = httpx.get(f"{place.api}/events", params={"job_id": fit["job_id"]}).json()
+    assert {e["job_id"] for e in only_fit} == {fit["job_id"]}
+    after = httpx.get(
+        f"{place.api}/events",
+        params={"dataset_id": reduce["dataset_id"], "after": events[2]["seq"]},
+    ).json()
+    assert after == events[3:]
 
 
 def test_dimple_is_not_proposed_without_a_model_or_for_another_reduction(place, nxmx, tmp_path):
@@ -678,3 +694,23 @@ def test_the_event_stream_keeps_only_the_kinds_asked_for(place, nxmx):
     assert first_kinds({"kind": "job.queued"}, 2) == ["job.queued", "job.queued"]
     family = first_kinds({"kind": "job."}, 2)
     assert all(k.startswith("job.") for k in family)
+
+
+def test_the_website_is_served_outside_the_api(place):
+    # without its files, a plain message
+    missing = httpx.get(f"{place.url}/")
+    assert missing.status_code == 503 and "no website" in missing.text
+    place.site.mkdir()
+    (place.site / "index.html").write_text("<!doctype html><title>rapd3</title>")
+    (place.site / "main-ABC123.js").write_text("console.log(1)")
+    for address in ("/", "/datasets/6b1f79d65d2ca3a965ae8167", "/results/x"):
+        page = httpx.get(f"{place.url}{address}")
+        assert page.status_code == 200 and "<title>rapd3</title>" in page.text, address
+        assert page.headers["cache-control"] == "no-cache"
+    assert httpx.get(f"{place.url}/main-ABC123.js").text == "console.log(1)"
+    # a missing file is not a page; nor is the API's ground, nor outside the folder
+    assert httpx.get(f"{place.url}/main-gone.js").status_code == 404
+    assert httpx.get(f"{place.url}/api/v1/nothing").status_code == 404
+    assert httpx.get(f"{place.url}/api/v1/nothing").headers["content-type"] == "application/json"
+    outside = httpx.get(f"{place.url}/..%2f..%2fetc%2fpasswd")
+    assert "root:" not in outside.text

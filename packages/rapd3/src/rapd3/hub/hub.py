@@ -1123,10 +1123,21 @@ class Hub:
             for r in rows
         ]
 
-    def events_after(self, seq: int = 0, limit: int = 500) -> list[dict]:
-        rows = self._read(
-            lambda tx: tx.find(Event, {"seq": {"$gt": seq}}, sort=[("seq", ASCENDING)], limit=limit)
-        )
+    def events_after(
+        self,
+        seq: int = 0,
+        limit: int = 500,
+        *,
+        dataset_id: str | None = None,
+        job_id: str | None = None,
+    ) -> list[dict]:
+        """Events after `seq`, oldest first; only a dataset's or a job's, if asked."""
+        query: dict = {"seq": {"$gt": seq}}
+        if dataset_id:
+            query["dataset_id"] = dataset_id
+        if job_id:
+            query["job_id"] = job_id
+        rows = self._read(lambda tx: tx.find(Event, query, sort=[("seq", ASCENDING)], limit=limit))
         return [event_dict(e) for e in rows]
 
     # Inside

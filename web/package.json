@@ -1,0 +1,40 @@
+{
+  "name": "rapd3-web",
+  "private": true,
+  "description": "rapd3's website: built in CI and served by the hub from the rapd3 wheel.",
+  "license": "MIT",
+  "scripts": {
+    "start": "ng serve --proxy-config proxy.conf.json",
+    "build": "ng build",
+    "test": "ng test --watch=false",
+    "openapi": "cd .. && uv run --frozen python -m rapd3.hub.api > web/src/app/api/openapi.json",
+    "client": "npm run openapi && openapi-typescript src/app/api/openapi.json -o src/app/api/schema.d.ts && rm src/app/api/openapi.json"
+  },
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "dependencies": {
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "@angular/router": "22.3.4",
+    "openapi-fetch": "0.17.0",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
+  },
+  "devDependencies": {
+    "@angular/build": "22.3.2",
+    "@angular/cli": "22.3.2",
+    "@angular/compiler-cli": "22.3.4",
+    "jsdom": "31.3.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
