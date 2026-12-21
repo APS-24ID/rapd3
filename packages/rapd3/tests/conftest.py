@@ -326,7 +326,11 @@ class RedisServer:
     def stop(self, *, kill: bool = False):
         if self.process:
             (self.process.kill if kill else self.process.terminate)()
-            self.process.wait()
+            try:
+                self.process.wait(30)
+            except subprocess.TimeoutExpired:  # stuck: killed rather than waited on
+                self.process.kill()
+                self.process.wait(30)
             self.process = None
 
     def restart(self, *, down_s: float = 0.0):
@@ -560,7 +564,7 @@ class SentinelCluster:
     def stop(self) -> None:
         for _, process in self.sentinels:
             process.kill()
-            process.wait()
+            process.wait(30)
         for server in self.servers:
             server.stop()
 
