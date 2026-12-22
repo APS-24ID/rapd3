@@ -486,7 +486,10 @@ def test_a_collection_put_together_from_its_entries(server, tmp_path):
     assert body["expected_frames"] == 900
     assert body["kind"] == "run"
     assert body["source_ids"] == {"controls": "0123abcd"}
-    assert done["carried"] == ["expected_frames"]
+    # The detector's series id, first given on `armed`, goes with every later signal.
+    ids = [x["signal"]["body"].get("series_id") for x in records if "signal" in x]
+    assert ids == [None, "SERIES1", "SERIES1"]
+    assert done["carried"] == ["series_id", "expected_frames"]
     assert done["problems"] == ["no modification time", "no frames written"]
     assert len(f.memory) == 0  # forgotten once complete
 
@@ -668,7 +671,8 @@ def test_signals_are_sent_to_rapd3_and_the_hub_records_the_collection(
     ids = [r.xadd(STREAM, REQUESTED)]
     f.step()
     for status in ("preparing", "running", "success"):
-        ids.append(r.xadd(STREAM, flat(status)))
+        series = {} if status == "preparing" else {"series_unique_id": "SERIES1"}
+        ids.append(r.xadd(STREAM, flat(status, **series)))
     f.step()
     f.log.close()
     sent = bus.entries("signals")
@@ -683,6 +687,7 @@ def test_signals_are_sent_to_rapd3_and_the_hub_records_the_collection(
     Dispatcher(hub, bus, storages={"results": tmp_path}).tick()
     (dataset,) = hub.datasets()
     assert dataset.state == "complete" and dataset.source == "beamline-a:controls"
+    assert dataset.meta["series_id"] == "SERIES1"
     assert dataset.locations[0].key == "project_x/xtal_7_master.h5"
     assert "anticipated_at" in dataset.meta
     (job,) = hub.jobs()
@@ -958,6 +963,9 @@ def test_each_point_is_its_own_dataset_when_the_controls_name_its_file(tmp_path)
     assert anticipated["state"] == "anticipated" and "files" not in anticipated
     assert "source_ids" not in anticipated  # its first series fulfils it, by sender_ref
     assert readings[0].problems == []
+    # A point that ends when the next is armed keeps its own series id, not the next's.
+    assert all(b["series_id"] == b["source_ids"]["detector"] for b in bodies[3:])
+    assert "series_id" not in anticipated
     states = [(b["state"], b["source_ids"], b["files"], b["point"]) for b in bodies[3:]]
     assert states == [
         ("started", {"detector": "S1"}, ["proj/xtal_9_p1.nxs"], 0),

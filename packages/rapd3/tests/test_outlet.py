@@ -165,7 +165,8 @@ def signal(state, **extra):
         "files": ["group/20261222/lysozyme_1_master.h5"],
         "sender_ref": "r1",
         "beamline": "X",
-        "source_ids": {"collector": "series-17"},
+        "source_ids": {"collector": "record-17"},
+        "series_id": "01SERIES",
         "session_id": "s-42",
         "group_name": "smithlab",
         "run_number": 1,
@@ -221,7 +222,7 @@ def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
     check("dataset", ds)
     assert ds["_id"] == dataset_id and ds["state"] == "complete"
     assert (ds["session_id"], ds["group"], ds["beamline"]) == ("s-42", "smithlab", "X")
-    assert (ds["source"], ds["source_dataset_id"]) == ("X:collector", "series-17")
+    assert (ds["source"], ds["source_dataset_id"]) == ("X:collector", "record-17")
     assert (ds["storage"], ds["key"]) == ("beamline-data", "group/20261222/lysozyme_1_master.h5")
     assert (ds["puck"], ds["sample_position"], ds["frames_written"]) == ("P7", 3, 5)
 
@@ -251,6 +252,9 @@ def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
     last = {(n["kind"], n["id"]): n["seq"] for n in sent}
     assert last == held
     assert {n["group"] for n in sent} == {"smithlab"}
+    # The detector's series id, by which remote knows the data, is on every one.
+    assert {n["series_id"] for n in sent} == {"01SERIES"}
+    assert {r["series_id"] for k in KINDS for r in records(outlet, k)} == {"01SERIES"}
     assert {n["dataset_id"] for n in sent} == {str(dataset_id)}
 
 
@@ -279,7 +283,7 @@ def test_a_negative_job_carries_its_message_and_figures_reached(hub, running, nx
     # No signal: the dataset's beamline identifiers are null, and still valid.
     (ds,) = records(outlet, "dataset")
     check("dataset", ds)
-    assert ds["session_id"] is None and ds["group"] is None
+    assert ds["session_id"] is None and ds["group"] is None and ds["series_id"] is None
 
 
 # Job progress, updated in place

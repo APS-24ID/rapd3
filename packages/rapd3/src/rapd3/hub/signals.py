@@ -18,6 +18,7 @@ DATASET_STATE = {
 KEPT = (
     "beamline",
     "sender_ref",
+    "series_id",  # the detector's unique id for the series, whatever `source_ids` holds
     "modified",
     "expected_frames",
     "frames_written",

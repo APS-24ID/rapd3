@@ -62,7 +62,7 @@ modified = "modified"               # not sent yet
 session_id = "session_id"           # in the MongoDB record, not yet in the stream
 sample_id = "sample_id"             # in the MongoDB record, not yet in the stream
 reason = "exception"
-series_id = "series_unique_id"      # the detector's id for each series it writes
+series_id = "series_unique_id"      # the detector's id for each series; sent with every kind
 point = "arm_index"                 # which point of a multipoint record, from 0
 # Each wedge's rotation, sent as `wedges` (ADR 0018): the detector's master file
 # writes a snapshot pair's two images as if one followed the other, so the angles
