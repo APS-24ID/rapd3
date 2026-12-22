@@ -157,6 +157,37 @@ FIT_SUMMARY = {
 }
 
 
+def cell(a, b, c, alpha=90.0, beta=90.0, gamma=90.0) -> dict:
+    keys = ("a", "b", "c", "alpha", "beta", "gamma")
+    return {k: value(v) for k, v in zip(keys, (a, b, c, alpha, beta, gamma), strict=True)}
+
+
+CHARACTERISE_SUMMARY = {
+    "images": [
+        {"image": 1, "omega": 290.0, "width": 1.0, "spots": 1030, "indexed": 1028},
+        {"image": 2, "omega": 380.0, "width": 1.0, "spots": 923, "indexed": None},
+    ],
+    "lattice": {
+        "cell": cell(57.7, 57.66, 149.8, 89.88, 89.96, 90.03),
+        "lattice": {"lattice": "tP", "cell": cell(57.68, 57.68, 149.8), "distortion": 0.12},
+        "alternatives": [
+            {"lattice": "oP", "cell": cell(57.66, 57.7, 149.8), "distortion": 0.12},
+            {"lattice": "oC", "cell": cell(81.5, 81.6, 149.8), "distortion": 0.12},
+            {"lattice": "mP", "cell": cell(57.66, 149.8, 57.7, 90, 90.03, 90), "distortion": 0.1},
+            {
+                "lattice": "aP",
+                "cell": cell(57.66, 57.7, 149.8, 89.88, 89.96, 90.03),
+                "distortion": 0.0,
+            },
+        ],
+        "indexed_fraction": 0.998,
+        "from_images": [1],
+    },
+    "resolution_estimate": {"d": 2.0, "method": "spot extent (mxi index)"},
+    "angles_from": "signal",
+}
+
+
 def file_ref(path: Path, role: str, fmt: str, storage: str = "results", **extra) -> dict:
     sha, size = file_sha256(path)
     return {

@@ -627,6 +627,29 @@ def test_process_with_a_model_keeps_it_and_shows_the_job_the_rule_adds(
 # What the website reads (web design, section 11)
 
 
+def test_a_sample_s_snapshots_and_runs_are_found_by_its_id(place, tmp_path):
+    wedges = [
+        {"start": 290.0, "width": 1.0, "images": 1},
+        {"start": 380.0, "width": 1.0, "images": 1},
+    ]
+    made = {}
+    for name, kind, sample in [
+        ("sn1", "snapshot", "s-1"),
+        ("rn1", "run", "s-1"),
+        ("sn2", "snapshot", "s-2"),
+    ]:
+        meta = {"sample_id": sample} | ({"wedges": wedges} if kind == "snapshot" else {})
+        dataset, _ = place.hub.add_dataset(
+            storage="local", key=str(tmp_path / f"{name}.nxs"), kind=kind, meta=meta
+        )
+        made[name] = dataset.id
+    snapshots = place.client.datasets(sample_id="s-1", kind="snapshot")["datasets"]
+    assert [d["dataset_id"] for d in snapshots] == [made["sn1"]]
+    assert snapshots[0]["sample_id"] == "s-1" and snapshots[0]["wedges"] == wedges
+    runs = place.client.datasets(sample_id="s-1", kind="run")["datasets"]
+    assert [d["dataset_id"] for d in runs] == [made["rn1"]] and runs[0]["wedges"] is None
+
+
 def test_datasets_are_listed_newest_first_filtered_and_in_pages(place, tmp_path):
     made = []
     for i, (beamline, session) in enumerate(
@@ -655,6 +678,7 @@ def test_datasets_are_listed_newest_first_filtered_and_in_pages(place, tmp_path)
         before = page["next"]
     assert seen == newest_first
     assert place.client.datasets(state="collecting")["datasets"] == []
+    assert page["datasets"][0]["sample_id"] is None and page["datasets"][0]["wedges"] is None
     with pytest.raises(HubError, match="^404: no dataset"):
         place.client.datasets(before="0" * 24)
 

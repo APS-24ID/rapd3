@@ -14,7 +14,14 @@ from typing import ClassVar, Literal
 from pydantic import Field, ValidationInfo, model_validator
 
 from rapd3.contract.base import Extras, Model, Sha256
-from rapd3.contract.parts import CellSymmetry, Negative, Processing, Resolution, Statistics
+from rapd3.contract.parts import (
+    Cell,
+    CellSymmetry,
+    Negative,
+    Processing,
+    Resolution,
+    Statistics,
+)
 
 PARTIAL = {"partial": True}
 
@@ -183,7 +190,74 @@ class FitLigand1(Summary):
         return self
 
 
-SUMMARIES: dict[str, type[Summary]] = {c.name(): c for c in (Reduce1, FitLigand1)}
+class SnapshotImage(Model):
+    """One image of a snapshot: where it was taken and what it showed."""
+
+    image: int = Field(ge=1, description="its number in the master file, from 1")
+    omega: float = Field(description="the rotation at its start, degrees")
+    width: float = Field(gt=0, description="its rotation, degrees")
+    spots: int = Field(ge=0, description="strong spots found")
+    indexed: int | None = Field(None, ge=0, description="of them, indexed by its wedge's lattice")
+
+
+Bravais = Literal[
+    "aP", "mP", "mC", "oP", "oC", "oI", "oF", "tP", "tI", "hP", "hR", "cP", "cI", "cF"
+]
+
+
+class LatticeChoice(Model):
+    """A Bravais lattice the cell fits, in that lattice's conventional setting."""
+
+    lattice: Bravais = Field(description="e.g. tP, oC, hR")
+    cell: Cell
+    distortion: float = Field(ge=0, description="degrees: how far the P1 cell is bent to fit it")
+
+
+class Lattice(Model):
+    """The crystal's lattice, from indexing: no space group, which needs intensities."""
+
+    cell: Cell = Field(description="the refined cell, in P1 (reduced)")
+    lattice: LatticeChoice = Field(description="the highest symmetry the cell fits")
+    alternatives: list[LatticeChoice] = Field(
+        default_factory=list, description="every other lattice it fits, highest symmetry first"
+    )
+    indexed_fraction: float = Field(ge=0, le=1, description="of the spots of the wedge it is from")
+    from_images: list[int] = Field(
+        min_length=1, description="the images indexed together to give it"
+    )
+
+
+class ResolutionEstimate(Model):
+    d: float = Field(gt=0, description="Å")
+    method: str = Field(min_length=1, description="how it was found, e.g. spot extent")
+
+
+class Characterise1(Summary):
+    """`characterise/1`: what a snapshot shows of a crystal, before a run is collected.
+
+    Phase 2 starts with spots and the lattice. A strategy joins later as an optional
+    field (ADR 0018). A negative summary keeps what the job got, such as the spots.
+    """
+
+    question: ClassVar[str] = "characterise"
+    version: ClassVar[int] = 1
+    negative_reasons: ClassVar[frozenset[str]] = frozenset(
+        {"no_diffraction", "too_few_spots", "could_not_index"}
+    )
+    required_on_success: ClassVar[tuple[str, ...]] = ("lattice",)
+
+    images: list[SnapshotImage] = Field(default_factory=list, description="in the file's order")
+    lattice: Lattice | None = None
+    resolution_estimate: ResolutionEstimate | None = None
+    mosaicity: float | None = Field(None, ge=0, description="degrees")
+    angles_from: Literal["signal", "master"] | None = Field(
+        None,
+        description="signal: the collection's wedges as the sender gave them; master: the "
+        "master file's angles, a two-image master read as a pair 90° apart",
+    )
+
+
+SUMMARIES: dict[str, type[Summary]] = {c.name(): c for c in (Reduce1, FitLigand1, Characterise1)}
 
 
 def summary_model(name: str) -> type[Summary]:

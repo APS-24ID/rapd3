@@ -123,6 +123,12 @@ class LocationOut(Out):
     added: str | None = None
 
 
+class WedgeOut(Out):
+    start: float = Field(description="degrees")
+    width: float = Field(description="degrees an image")
+    images: int
+
+
 class DatasetOut(Out):
     dataset_id: str
     created: str
@@ -133,6 +139,10 @@ class DatasetOut(Out):
     first: int | None = None
     last: int | None = None
     locations: list[LocationOut]
+    sample_id: str | None = Field(None, description="the sample, as the sender named it")
+    wedges: list[WedgeOut] | None = Field(
+        None, description="each wedge's rotation as collected, in the file's order (ADR 0018)"
+    )
 
 
 class DatasetPage(Out):
@@ -155,6 +165,7 @@ class ResultFigures(Out):
     percent_possible: float | None = None
     negative_reason: str | None = None
     negative_message: str | None = None
+    lattice: str | None = Field(None, description="a characterisation's Bravais lattice, e.g. tP")
 
 
 class JobOut(Out):
@@ -255,6 +266,8 @@ def dataset_dict(d: Dataset) -> dict:
             {"storage": loc.storage, "key": loc.key, "original": loc.original, "added": loc.added}
             for loc in d.locations
         ],
+        "sample_id": (d.meta or {}).get("sample_id"),
+        "wedges": (d.meta or {}).get("wedges"),
     }
 
 
@@ -308,6 +321,7 @@ def result_figures(r) -> dict | None:
         "percent_possible": r.percent_possible,
         "negative_reason": r.negative_reason,
         "negative_message": (summary.get("negative") or {}).get("message"),
+        "lattice": ((summary.get("lattice") or {}).get("lattice") or {}).get("lattice"),
     }
 
 
@@ -529,17 +543,22 @@ def make_app(
         state: str | None = None,
         beamline: str | None = None,
         session_id: str | None = None,
+        sample_id: str | None = None,
+        kind: str | None = None,
         since: str | None = None,
         before: str | None = None,
         limit: int = Query(50, ge=1, le=500),
     ) -> dict:
         """Datasets, newest first. `next`, when there may be more, is the `before`
-        that gives the next page."""
+        that gives the next page. `sample_id` and `kind` find a sample's snapshots or
+        runs, as a run's page links to the snapshots of its sample (ADR 0018)."""
         page = found(
             hub.find_datasets,
             state=state,
             beamline=beamline,
             session_id=session_id,
+            sample_id=sample_id,
+            kind=kind,
             since=since,
             before=before,
             limit=limit,

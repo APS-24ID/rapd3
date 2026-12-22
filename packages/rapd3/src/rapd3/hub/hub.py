@@ -247,6 +247,8 @@ class Hub:
         state: str | None = None,
         beamline: str | None = None,
         session_id: str | None = None,
+        sample_id: str | None = None,
+        kind: str | None = None,
         since: str | None = None,
         before: str | None = None,
         limit: int = 50,
@@ -261,6 +263,10 @@ class Hub:
             clauses.append({"meta.beamline": beamline})
         if session_id:
             clauses.append({"meta.session_id": session_id})
+        if sample_id:
+            clauses.append({"meta.sample_id": sample_id})
+        if kind:
+            clauses.append({"kind": kind})
         if since:
             clauses.append({"created": {"$gte": since}})
 
