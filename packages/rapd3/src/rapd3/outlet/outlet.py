@@ -33,6 +33,7 @@ from pymongo.errors import DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
+from rapd3.hub.infrastructure import plainly, redis_in_use, service_beat
 from rapd3.outlet.records import (
     KINDS,
     VERSION,
@@ -95,6 +96,7 @@ class Outlet:
         stream_max: int = STREAM_MAX,
         beat_s: float = BEAT_S,
         clock=now,
+        hub_bus=None,
     ):
         concerns = {
             "write_concern": WriteConcern("majority", j=True),
@@ -105,6 +107,7 @@ class Outlet:
         self.target = client.get_database(target, **concerns)
         self.summaries = client.get_database(summaries or target, **concerns)
         self.bus = bus
+        self.hub_bus = hub_bus  # the hub's message layer, if the summaries go to another
         self.stream_max = stream_max
         self.beat_s = beat_s
         self.clock = clock
@@ -338,7 +341,9 @@ class Outlet:
                 self.target[STATE].update_one({"_id": "state"}, {"$set": {"resume_token": token}})
                 self._token_kept = token
         state = self.state() or {}
-        beat = {
+        address = getattr(self.bus, "address", None)
+        uses = [redis_in_use(address.hosts)] if address is not None else []
+        beat = service_beat(self._details(state), uses=uses) | {
             "at": self.clock(),
             "behind_s": round(self.behind_s, 3),
             "seq": state.get("summary_seq", 0),  # the last summary written, and sent
@@ -346,4 +351,22 @@ class Outlet:
             "since": state.get("since"),
         }
         self.bus.set_key(BEAT, json.dumps(beat))
+        if self.hub_bus is not None:
+            try:  # only so that the hub can show it: the outlet goes on without
+                self.hub_bus.set_key(BEAT, json.dumps(beat))
+            except Exception as error:
+                log.warning("outlet: the hub's message layer: %s", type(error).__name__)
         return beat
+
+    def _details(self, state: dict) -> dict[str, str]:
+        """What it does, for the hub's page on what runs where."""
+        address = getattr(self.bus, "address", None)
+        summaries = self.records("dataset_summary")
+        return {
+            "follows": self.source.name,
+            "summaries in": summaries.full_name,
+            "sends to": f"{getattr(self.bus, 'prefix', '')}{STREAM}"
+            + (f" on {plainly(address)}" if address is not None else ""),
+            "sent": f"{state.get('sent', 0):,} summaries",
+            "since": str(state.get("since") or ""),
+        }

@@ -48,6 +48,7 @@ from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.dispatch import Dispatcher
 from rapd3.hub.files import PROJECTS
 from rapd3.hub.hub import Hub
+from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.store import LockLost, StoreError, open_store, remember
 from rapd3.ids import new_id
 from rapd3.outlet.outlet import BEAT as OUTLET_BEAT
@@ -615,6 +616,14 @@ def main_start(args: argparse.Namespace) -> int:
         sign_in=sign_in,
         local_key=local_key,
         outlet_beat=lambda: bus.get_key(OUTLET_BEAT),
+        infrastructure=Infrastructure(
+            hub,
+            bus,
+            site=args.site,
+            folder=place.data,
+            rules=[r.name for r, _ in planner.rules],
+            workers_at=args.workers_listen,
+        ),
         **app_options,
     )
     try:

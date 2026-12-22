@@ -2,6 +2,7 @@ import type {
   DatasetPage,
   HubClient,
   HubEvent,
+  Infrastructure,
   Me,
   Processing,
   Read,
@@ -46,6 +47,16 @@ export class FakeHub implements HubClient {
   async datasetEvents(id: string) {
     this.asked.push(`events ${id}`);
     return this.past;
+  }
+
+  /** What runs where, if the test asks. */
+  places?: Infrastructure;
+
+  async infrastructure() {
+    this.asked.push('infrastructure');
+    if (this.failWith) throw this.failWith;
+    if (!this.places) throw new Error('no infrastructure');
+    return this.places;
   }
 
   /** What `/me` says: by default, a hub without sign-in. */

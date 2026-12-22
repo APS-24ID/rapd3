@@ -14,6 +14,19 @@ const LOOK: Record<string, string> = {
   complete: 'ok',
   aborted: 'warn',
   withdrawn: 'q',
+  // what runs where
+  up: 'ok',
+  idle: 'ok',
+  busy: 'run',
+  offline: 'bad',
+  warning: 'warn',
+  silent: 'bad',
+  down: 'bad',
+  unknown: 'q',
+  primary: 'ok',
+  secondary: 'ok',
+  'in use': 'ok',
+  'not reached': 'warn',
 };
 
 @Component({

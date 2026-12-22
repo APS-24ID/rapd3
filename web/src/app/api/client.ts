@@ -23,6 +23,7 @@ export type Job = Schemas['JobOut'];
 export type ResultDocument = Schemas['ResultDocument'];
 export type ResultContext = Schemas['ResultContext'];
 export type FileRef = Schemas['FileRef'];
+export type Infrastructure = Schemas['InfrastructureOut'];
 
 export const SEQ_HEADER = 'Rapd3-Event-Seq';
 /** The most events one read of `/events` gives. */
@@ -61,6 +62,8 @@ export interface HubClient {
   processing(datasetId: string): Promise<Read<Processing>>;
   /** Every event of a dataset after `after`, oldest first, read page by page. */
   datasetEvents(datasetId: string, after?: number): Promise<HubEvent[]>;
+  /** What of rapd3 runs where. */
+  infrastructure(): Promise<Infrastructure>;
   /** Whether the hub has sign-in on, and who is signed in. */
   me(): Promise<Me>;
   /** Ends this browser's session on the hub. */
@@ -120,6 +123,10 @@ export function hubClient(
     async datasets(query = {}) {
       const got = await api.GET('/api/v1/datasets', { params: { query } });
       return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async infrastructure() {
+      return ok(await api.GET('/api/v1/infrastructure'));
     },
 
     async processing(datasetId) {

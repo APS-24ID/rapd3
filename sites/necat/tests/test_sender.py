@@ -1331,3 +1331,35 @@ def test_bad_files_settings_are_refused(tmp_path, change, message):
 
 def test_the_examples_files_settings_load():
     assert load(EXAMPLE).files.outcome("files_ready") == "ready"
+
+
+# The heartbeat, for the hub's page on what runs where
+
+
+def test_the_sender_says_where_it_runs_and_what_it_follows(told):
+    told.say(*RUN, RUN_END)
+    told.f.beat()
+    beat = json.loads(told.bus.get_key("sender:hb"))
+    assert beat["host"] and beat["pid"] and beat["problem"] is None
+    assert beat["details"]["follows"] == STREAM
+    assert beat["details"]["since it started"] == "4 entries, 2 signals"
+    assert beat["details"]["collections held for their files"] == "1"
+    told.f.beat("cannot reach the beamline's Redis")  # too soon to say again
+    assert json.loads(told.bus.get_key("sender:hb")) == beat
+
+
+def test_a_sender_that_may_not_set_its_heartbeat_goes_on(told):
+    class Refuses:
+        prefix = "rapd3:t:"
+        asked = 0
+
+        def set_key(self, *a, **kw):
+            self.asked += 1
+            raise redis.exceptions.NoPermissionError("no")
+
+    told.f.target = Refuses()
+    for _ in range(3):
+        told.f._beaten = None
+        told.f.beat()
+    assert told.f.target.asked == 1
+    told.f.target = told.bus

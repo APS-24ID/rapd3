@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -121,6 +122,7 @@ class Worker:
         return {
             "takes": self.pipelines(),
             "cannot": cannot,
+            "host": socket.gethostname().split(".")[0],
             "has": {"cores": os.cpu_count(), "gpu": self.gpu, "programs": programs},
             "storage": self.storage,
             "rank": self.rank,

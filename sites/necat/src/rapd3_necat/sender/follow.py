@@ -27,8 +27,10 @@ remembers about its collection.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -37,6 +39,7 @@ from typing import Any
 import redis
 from redis.sentinel import Sentinel
 
+from rapd3.hub.infrastructure import BEAT_S, SENDER_BEAT, redis_in_use, service_beat
 from rapd3_necat.sender.config import SenderConfig, StreamConfig
 from rapd3_necat.sender.entrylog import EntryLog
 from rapd3_necat.sender.interpret import (
@@ -129,6 +132,9 @@ class Follower:
         # Files announced for a series whose signal is not held: a point's, before the
         # next one is armed.
         self.announced: OrderedDict[str, FilesEntry] = OrderedDict()
+        self.last_entry: str | None = None  # when the newest entry was read
+        self._beaten: float | None = None
+        self._beat_refused = False
 
     # Groups
 
@@ -200,6 +206,8 @@ class Follower:
         self.log.sync()
         self.client.xack(stream, self.config.group, *ids)
         self.entries_logged += len(ids)
+        if ids:
+            self.last_entry = datetime.now(UTC).isoformat(timespec="seconds")
 
     def _send(self, record: dict[str, Any]) -> None:
         signal = record.get("signal")
@@ -387,6 +395,40 @@ class Follower:
         if self.waiting:
             self.look_again()
 
+    def beat(self, problem: str | None = None) -> None:
+        """Say in rapd3's message layer, at most every few seconds, that the sender is
+        running, where, and what it follows, for the hub to show. It is only shown, so
+        a failure changes nothing; a user with no right to set it is asked once."""
+        if self.target is None or self._beat_refused:
+            return
+        t = time.monotonic()
+        if self._beaten is not None and t - self._beaten < BEAT_S:
+            return
+        self._beaten = t
+        config = self.config
+        at = ", ".join(f"{h}:{p}" for h, p in config.sentinels)
+        waiting_for = sorted(set(self.streams) - self.ready)
+        details = {
+            "follows": ", ".join(sorted(self.ready)) or "nothing yet",
+            "on": f"{config.service}, through Sentinel at {at}" if at else "the beamline's Redis",
+            "sends to": f"{self.target.prefix}signals",
+            "last entry": self.last_entry or "none since it started",
+            "since it started": f"{self.entries_logged:,} entries, {self.signals_sent:,} signals",
+        }
+        if waiting_for:
+            details["not there yet"] = ", ".join(waiting_for)
+        if self.waiting:
+            details["collections held for their files"] = str(len(self.waiting))
+        try:
+            uses = [redis_in_use(config.sentinels)] if config.sentinels else []
+            beat = service_beat(details, problem=problem, uses=uses)
+            self.target.set_key(SENDER_BEAT, json.dumps(beat))
+        except redis.exceptions.NoPermissionError:
+            self._beat_refused = True
+            log.info("this user may not set the sender's heartbeat; the hub will not show it")
+        except Exception as e:
+            log.warning("could not set the heartbeat: %s", type(e).__name__)
+
     def run(self, stop: threading.Event) -> None:
         """Follow the streams until `stop` is set, riding out lost connections."""
         backoff = 1.0
@@ -397,6 +439,7 @@ class Follower:
                 if not drained:
                     self.drain_pending()
                     drained = True
+                self.beat()
                 if not self.ready:
                     self.look_again()
                     stop.wait(self.config.block_ms / 1000)
@@ -405,6 +448,7 @@ class Follower:
                 backoff = 1.0
             except (redis.ConnectionError, redis.TimeoutError) as e:
                 log.warning("lost the beamline's Redis (%s); retrying in %.0f s", e, backoff)
+                self.beat("cannot reach the beamline's Redis")
                 stop.wait(backoff)
                 backoff = min(backoff * 2, MAX_BACKOFF_S)
                 drained = False

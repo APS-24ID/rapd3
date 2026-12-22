@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 
+from rapd3.bus import open_bus
 from rapd3.hub.command import Place, _data, _logging, _redis_tls_options, _stop_on_signals
 from rapd3.hub.store import DEFAULT_DATABASE, DEFAULT_URL, client_for, settings, without_password
 from rapd3.outlet.outlet import STREAM_MAX, Outlet
@@ -52,6 +53,12 @@ def add_parser(commands) -> None:
         "outlet's own user; default: the local message layer in --data",
     )
     _redis_tls_options(outlet)
+    outlet.add_argument(
+        "--hub-redis",
+        metavar="URL",
+        help="the hub's own message layer, if --redis is another: the heartbeat is set "
+        "there too, so that the hub can show the outlet",
+    )
     outlet.add_argument("--site", default="local", help="the installation's name")
     outlet.add_argument(
         "--stream-max",
@@ -89,6 +96,9 @@ def main_outlet(args: argparse.Namespace, stop: threading.Event | None = None) -
             return 2
     try:
         bus = place.bus(args)
+        hub_bus = None
+        if args.hub_redis:
+            hub_bus = open_bus(local=place.data / "bus.db", redis=args.hub_redis, site=args.site)
         client = client_for(url)
     except Exception as error:
         print(f"rapd3 outlet: {error}", file=sys.stderr)
@@ -107,6 +117,7 @@ def main_outlet(args: argparse.Namespace, stop: threading.Event | None = None) -
         bus,
         summaries=args.summaries_database,
         stream_max=args.stream_max,
+        hub_bus=hub_bus,
     )
     try:
         while not stop.is_set():
