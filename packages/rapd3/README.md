@@ -450,12 +450,17 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
 
 ## The outlet: `rapd3 outlet`
 
-A service of its own beside the hub (ADR 0016). It follows rapd3's database by
-change stream and writes three kinds of record for systems outside rapd3 into a
-database of its own on the same replica set (default `rapd3_outlet`): `datasets`,
-`jobs` (updated in place while a job runs) and `result_summaries`. After each
-write it adds an `outlet.notice` to the stream `<prefix>outlet`, capped at about
-`--stream-max` (100,000) notices.
+A service of its own beside the hub (ADRs 0016 and 0019). It follows rapd3's
+database by change stream and writes four kinds of record for systems outside
+rapd3 into a database of its own on the same replica set (default
+`rapd3_outlet`):
+
+- `strips`: one line on each dataset, ready to show: its newest successful
+  reduction or characterisation, or how far processing has got. Each time a strip
+  changes, it is also sent whole, as an `outlet.strip` message on the stream
+  `<prefix>outlet`, which keeps about `--stream-max` (100,000) of them.
+- `datasets`, `jobs` (updated in place while a job runs) and `result_summaries`,
+  for nightly readers. They are not sent on the stream.
 
 **The shapes are a proposal, pending remote's developers.** They are published
 as JSON Schema in `src/rapd3/outlet/schemas/`, one per kind and version, each
@@ -470,17 +475,15 @@ rapd3 outlet --data ~/.local/share/rapd3 --redis redis://rapd3-outlet@HOST:6379/
   transaction, with a sequence number that rises in commit order. A record
   whose content has not changed is not written again, so a change seen twice
   does no harm.
-- Notices are sent after the commit, at least once: on starting, the outlet
-  announces every record past the last notice it sent. A reader ignores a
-  sequence it has seen, and on a gap reads the records past the last one it
-  handled. Their `msg_id` is `outlet-<seq>`.
+- Strips are sent after the commit, at least once: on starting, the outlet sends
+  every strip past the last one it sent. They have a sequence of their own. A
+  reader ignores one no higher than that of the strip it holds, and on a gap
+  reads the strips past the last one it handled. Their `msg_id` is `outlet-<seq>`.
 - It writes from when it was first started, with no backfill.
-- Every record and notice carries `series_unique_id`, the detector's unique id for the
-  series, by which a reader matches rapd3's records to the data it knows. A
-  notice also carries the record's `pipeline` and `state`, and in `show` a few
-  rounded figures to display at once.
+- Every record carries `series_unique_id`, the detector's unique id for the
+  series, by which a reader matches rapd3's records to the data it knows.
 - Its heartbeat, `<prefix>outlet:hb`, says how far behind rapd3's newest change
-  it is and the last sequence written and sent. `/api/v1/health` shows it under
+  it is and the last strip written and sent. `/api/v1/health` shows it under
   `outlet`, with a warning when it has been silent for a minute or is more than
   five minutes behind. The key never expires, so the hub tells a stopped outlet
   from one never switched on.

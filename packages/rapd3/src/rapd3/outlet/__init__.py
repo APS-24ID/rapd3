@@ -1,10 +1,10 @@
-"""`rapd3 outlet`: rapd3's record written for systems outside rapd3 (ADR 0016).
+"""`rapd3 outlet`: rapd3's record written for systems outside rapd3 (ADRs 0016 and 0019).
 
 The record shapes (`records.py`, `schemas/`) are a proposal, pending remote's
 developers.
 """
 
-from rapd3.outlet.outlet import BEAT, NOTICE, STREAM, Outlet
+from rapd3.outlet.outlet import BEAT, STREAM, STRIP, Outlet
 from rapd3.outlet.records import KINDS, VERSION
 
-__all__ = ["BEAT", "KINDS", "NOTICE", "STREAM", "VERSION", "Outlet"]
+__all__ = ["BEAT", "KINDS", "STREAM", "STRIP", "VERSION", "Outlet"]

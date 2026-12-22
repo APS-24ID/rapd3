@@ -21,7 +21,11 @@ KINDS = {
     "dataset": {"collection": "datasets", "page": "/datasets/{_id}"},
     "job": {"collection": "jobs", "page": "/datasets/{dataset_id}"},
     "result_summary": {"collection": "result_summaries", "page": "/results/{_id}"},
+    "strip": {"collection": "strips", "page": "/datasets/{_id}"},
 }
+
+# The question a dataset's strip answers, by the dataset's kind (ADR 0019).
+STRIP_QUESTION = {"run": "reduce", "snapshot": "characterise"}
 
 # What the dataset record copies from the sender's signal, kept in rapd3's `meta`.
 FROM_SIGNAL = (
@@ -38,7 +42,7 @@ FROM_SIGNAL = (
 
 
 def _whose(dataset: dict | None) -> dict:
-    """What every record says of its dataset, and each notice repeats: the detector's
+    """What every record says of its dataset: the detector's
     series id, by which outside systems identify the data, its session and its group."""
     meta = (dataset or {}).get("meta") or {}
     return {
@@ -68,12 +72,16 @@ def dataset_record(dataset: dict) -> dict:
     }
 
 
-def job_record(job: dict, dataset: dict | None, result: dict | None, changed: str | None) -> dict:
-    """`changed`: when the job's last finished step was reported, as the outlet saw it."""
-    message = job.get("reason")
+def _message(job: dict, result: dict | None) -> str | None:
+    """Why a job was negative, failed, lost or cancelled."""
     if job.get("state") == "negative" and result is not None:
         negative = (result.get("document") or {}).get("summary", {}).get("negative") or {}
-        message = negative.get("message") or result.get("negative_reason")
+        return negative.get("message") or result.get("negative_reason")
+    return job.get("reason")
+
+
+def job_record(job: dict, dataset: dict | None, result: dict | None, changed: str | None) -> dict:
+    """`changed`: when the job's last finished step was reported, as the outlet saw it."""
     step = job.get("step")
     return {
         "_id": job["_id"],
@@ -89,7 +97,7 @@ def job_record(job: dict, dataset: dict | None, result: dict | None, changed: st
         "started_at": job.get("started_at"),
         "ended_at": job.get("ended_at"),
         "progress": None if step is None else {"step": step, "changed": changed},
-        "outcome": {"message": message, "result_id": job.get("result_id")},
+        "outcome": {"message": _message(job, result), "result_id": job.get("result_id")},
     }
 
 
@@ -219,22 +227,83 @@ FIGURES = {
 }
 
 
-# What a notice shows of its record at once, before the record is read: a few figures,
-# rounded for display. The record holds them all, unrounded.
+# The strip: one line on each dataset, ready to show (ADR 0019).
 
 
-def show(kind: str, record: dict) -> dict | None:
-    if kind == "job":
-        if record["state"] in ("negative", "failed", "lost", "cancelled"):
-            return {"message": record["outcome"]["message"]}
-        progress = record["progress"]
-        return {"after": progress["step"]} if record["state"] == "running" and progress else None
-    if kind == "result_summary":
-        said = {"summary": record["summary"]}
-        if record["negative"]:
-            return said | {"message": record["negative"]["message"]}
-        return said | SHOWN.get(record["summary"], lambda _f: {})(record["figures"])
-    return None
+def strip_record(dataset: dict, jobs: list[dict], results: list[dict]) -> dict:
+    """What a reader shows of a dataset, from all its jobs and results.
+
+    The newest success stays until a newer one replaces it: a later job that is
+    running, or that fails, does not. With no success yet it is the newest job, and
+    with no job, the dataset. A run's strip is its reduction, with the R-values of a
+    ligand fit made from that reduction.
+    """
+    question = STRIP_QUESTION.get(dataset.get("kind") or "run")
+    asked = sorted(
+        (j for j in jobs if j["question"] == question), key=lambda j: (j["queued_at"], j["_id"])
+    )
+    answers = sorted(
+        (r for r in results if r["question"] == question), key=lambda r: (r["created"], r["_id"])
+    )
+    by_id = {j["_id"]: j for j in jobs}
+    state, pipeline, result_id, shown, fit = dataset.get("state"), None, None, None, None
+    good = [r for r in answers if r["outcome"] == "succeeded"]
+    if good:
+        best = good[-1]
+        state, result_id, shown = "succeeded", best["_id"], _show_result(best)
+        pipeline = (by_id.get(best["job_id"]) or {}).get("pipeline")
+        fit = _fit(best, by_id, results)
+    elif asked:
+        job = asked[-1]
+        state, pipeline, result_id = job["state"], job["pipeline"], job.get("result_id")
+        shown = _show_job(job, next((r for r in answers if r["_id"] == result_id), None))
+    return {
+        "_id": dataset["_id"],
+        "v": VERSION,
+        **_whose(dataset),
+        "state": state,
+        "pipeline": pipeline,
+        "result_id": result_id,
+        "show": shown,
+        "fit": fit,
+        "results": len(answers),
+        "processing": any(j["state"] in ("queued", "running") for j in asked),
+    }
+
+
+def _show_job(job: dict, result: dict | None) -> dict | None:
+    """A job with no success: its last finished step, or why it gave no result."""
+    if job["state"] in ("negative", "failed", "lost", "cancelled"):
+        return {"message": _message(job, result)}
+    step = job.get("step")
+    return {"after": step} if job["state"] == "running" and step else None
+
+
+def _show_result(result: dict) -> dict:
+    """A result's main figures, rounded for display. Its result summary holds them all."""
+    document = result.get("document") or {}
+    name = document.get("summary_version") or f"{result['question']}/1"
+    figures = FIGURES.get(name, lambda _s: {})(document.get("summary") or {})
+    return {"summary": name} | SHOWN.get(name, lambda _f: {})(figures)
+
+
+def _fit(shown: dict, jobs: dict, results: list[dict]) -> dict | None:
+    """The newest ligand fit whose job took its reflections from the shown result's."""
+
+    def from_shown(result: dict) -> bool:
+        inputs = (jobs.get(result["job_id"]) or {}).get("inputs") or []
+        return any(str(i.get("job_id")) == str(shown["job_id"]) for i in inputs)
+
+    fits = [
+        r
+        for r in results
+        if r["question"] == "fit-ligand" and r["outcome"] == "succeeded" and from_shown(r)
+    ]
+    if not fits:
+        return None
+    newest = max(fits, key=lambda r: (r["created"], r["_id"]))
+    figures = fit_ligand_1((newest.get("document") or {}).get("summary") or {})
+    return {name: _round(_get(figures, name, "after"), 3) for name in ("r_work", "r_free")}
 
 
 def _round(value: Any, digits: int) -> Any:
@@ -260,14 +329,6 @@ def _show_reduce_1(figures: dict) -> dict:
     }
 
 
-def _show_fit_ligand_1(figures: dict) -> dict:
-    return {
-        "r_work": _round(_get(figures, "r_work", "after"), 3),
-        "r_free": _round(_get(figures, "r_free", "after"), 3),
-        "d_high": _round(figures["d_high"], 2),
-    }
-
-
 def _show_characterise_1(figures: dict) -> dict:
     return {
         "lattice": figures["lattice"],
@@ -280,6 +341,5 @@ def _show_characterise_1(figures: dict) -> dict:
 
 SHOWN = {
     "reduce/1": _show_reduce_1,
-    "fit-ligand/1": _show_fit_ligand_1,
     "characterise/1": _show_characterise_1,
 }

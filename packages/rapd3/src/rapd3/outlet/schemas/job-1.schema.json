@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/APS-24ID/rapd3/outlet/job-1.schema.json",
   "title": "rapd3 outlet: job, version 1",
-  "description": "PROPOSAL, pending remote's developers. One job on a dataset, updated in place while it runs, each change with a new seq and notice. Kept in the outlet database's `jobs` collection. Fields may be added within a version; a reader ignores fields it does not know.",
+  "description": "PROPOSAL, pending remote's developers. One job on a dataset, updated in place while it runs, each change with a new seq. Kept in the outlet database's `jobs` collection. Fields may be added within a version; a reader ignores fields it does not know.",
   "x-rapd3-collection": "jobs",
   "x-rapd3-page": "/datasets/{dataset_id}",
   "type": "object",

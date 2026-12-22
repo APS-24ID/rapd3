@@ -20,9 +20,9 @@ def add_parser(commands) -> None:
     outlet = commands.add_parser(
         "outlet",
         help="write rapd3's record for systems outside rapd3",
-        description="Follow rapd3's database and write dataset, job and result-summary "
-        "records into a database of their own, each announced on a Redis stream "
-        "(ADR 0016). The records' shapes are a proposal, pending remote's developers.",
+        description="Follow rapd3's database and write dataset, job, result-summary "
+        "and strip records into a database of their own, and send each strip on a Redis stream "
+        "(ADRs 0016 and 0019). The records' shapes are a proposal, pending remote's developers.",
     )
     _data(outlet)
     outlet.add_argument(
@@ -42,7 +42,7 @@ def add_parser(commands) -> None:
     outlet.add_argument(
         "--redis",
         metavar="URL",
-        help="where notices and the heartbeat go, as for `rapd3 start --redis`, the "
+        help="where strips and the heartbeat go, as for `rapd3 start --redis`, the "
         "outlet's own user; default: the local message layer in --data",
     )
     _redis_tls_options(outlet)
@@ -51,7 +51,7 @@ def add_parser(commands) -> None:
         "--stream-max",
         type=int,
         default=STREAM_MAX,
-        help=f"about how many notices the stream keeps (default: {STREAM_MAX})",
+        help=f"about how many strips the stream keeps (default: {STREAM_MAX})",
     )
     outlet.add_argument("--no-log-file", action="store_true", help="log to stderr alone")
     outlet.set_defaults(func=main_outlet)
@@ -96,7 +96,7 @@ def main_outlet(args: argparse.Namespace, stop: threading.Event | None = None) -
             try:
                 outlet.run(stop)
             except Exception:
-                # Records already written are announced when it starts again.
+                # Records already written are sent when it starts again.
                 log.exception("outlet: stopped by an error; starting again in %.0f s", RETRY_S)
                 stop.wait(RETRY_S)
     finally:
