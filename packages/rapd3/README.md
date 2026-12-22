@@ -448,6 +448,41 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
 - **Housekeeping.** The hub trims each report stream as it reads it, and
   `events` by age, keeping 7 days.
 
+## The outlet: `rapd3 outlet`
+
+A service of its own beside the hub (ADR 0016). It follows rapd3's database by
+change stream and writes three kinds of record for systems outside rapd3 into a
+database of its own on the same replica set (default `rapd3_outlet`): `datasets`,
+`jobs` (updated in place while a job runs) and `result_summaries`. After each
+write it adds an `outlet.notice` to the stream `<prefix>outlet`, capped at about
+`--stream-max` (100,000) notices.
+
+**The shapes are a proposal, pending remote's developers.** They are published
+as JSON Schema in `src/rapd3/outlet/schemas/`, one per kind and version, each
+naming its collection and its page on rapd3's website (`x-rapd3-page`); the
+tests check what the outlet writes against them.
+
+```bash
+rapd3 outlet --data ~/.local/share/rapd3 --redis redis://rapd3-outlet@HOST:6379/0
+```
+
+- Each record and the change stream's resume token are saved in one
+  transaction, with a sequence number that rises in commit order. A record
+  whose content has not changed is not written again, so a change seen twice
+  does no harm.
+- Notices are sent after the commit, at least once: on starting, the outlet
+  announces every record past the last notice it sent. A reader ignores a
+  sequence it has seen, and on a gap reads the records past the last one it
+  handled. Their `msg_id` is `outlet-<seq>`.
+- It writes from when it was first started, with no backfill.
+- Its heartbeat, `<prefix>outlet:hb`, says how far behind rapd3's newest change
+  it is and the last sequence written and sent. `/api/v1/health` shows it under
+  `outlet`, with a warning when it has been silent for a minute or is more than
+  five minutes behind. The key never expires, so the hub tells a stopped outlet
+  from one never switched on.
+- Its MongoDB user reads rapd3's database and writes the outlet's; its Redis
+  user adds to `~<prefix>outlet` and sets `~<prefix>outlet:hb` alone.
+
 ## The worker: `rapd3.worker`
 
 It says what it takes and reads, waits on its own stream, and runs each job as a

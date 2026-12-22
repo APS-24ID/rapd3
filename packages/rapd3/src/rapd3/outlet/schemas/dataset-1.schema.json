@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/APS-24ID/rapd3/outlet/dataset-1.schema.json",
+  "title": "rapd3 outlet: dataset, version 1",
+  "description": "PROPOSAL, pending remote's developers. A dataset rapd3 knows, with the beamline's identifiers from the sender's signal. Kept in the outlet database's `datasets` collection, its `_id` an ObjectId there and a 24-hex string here. Fields may be added within a version; a reader ignores fields it does not know. A field the signal did not carry is null.",
+  "x-rapd3-collection": "datasets",
+  "x-rapd3-page": "/datasets/{_id}",
+  "type": "object",
+  "required": ["_id", "v", "seq", "written", "created", "kind", "state", "source", "source_dataset_id", "session_id", "group", "storage", "key", "beamline", "run_number", "puck", "sample_position", "sample_id", "crystal", "point", "expected_frames", "frames_written", "first", "last"],
+  "properties": {
+    "_id": {"$ref": "#/$defs/id", "description": "rapd3's dataset id"},
+    "v": {"const": 1},
+    "seq": {"$ref": "#/$defs/seq"},
+    "written": {"$ref": "#/$defs/time", "description": "when the outlet last wrote this record"},
+    "created": {"$ref": "#/$defs/time", "description": "when rapd3 first knew the dataset"},
+    "kind": {"enum": ["run", "snapshot"]},
+    "state": {"enum": ["collecting", "complete", "aborted"]},
+    "source": {"type": ["string", "null"], "description": "the sender's system for the series, as beamline:system"},
+    "source_dataset_id": {"type": ["string", "null"], "description": "the series' own id in that system: unique with source"},
+    "session_id": {"type": ["string", "null"]},
+    "group": {"type": ["string", "null"], "description": "the signal's group_name"},
+    "storage": {"type": ["string", "null"], "description": "the named storage the master file is in"},
+    "key": {"type": ["string", "null"], "description": "the master file's place within that storage"},
+    "beamline": {"type": ["string", "null"]},
+    "run_number": {"type": ["integer", "string", "null"]},
+    "puck": {"type": ["string", "integer", "null"]},
+    "sample_position": {"type": ["string", "integer", "null"]},
+    "sample_id": {"type": ["string", "integer", "null"]},
+    "crystal": {"type": ["string", "integer", "null"]},
+    "point": {"type": ["integer", "null"], "minimum": 0, "description": "which point of a multipoint record, from 0"},
+    "expected_frames": {"type": ["integer", "null"], "minimum": 0},
+    "frames_written": {"type": ["integer", "null"], "minimum": 0},
+    "first": {"type": ["integer", "null"], "description": "first frame"},
+    "last": {"type": ["integer", "null"], "description": "last frame"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
+    "seq": {"type": "integer", "minimum": 1, "description": "rises with every write of any outlet record; a record updated keeps only its latest"},
+    "time": {"type": "string", "format": "date-time"}
+  }
+}

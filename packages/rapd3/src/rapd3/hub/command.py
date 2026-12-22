@@ -50,6 +50,7 @@ from rapd3.hub.files import PROJECTS
 from rapd3.hub.hub import Hub
 from rapd3.hub.store import LockLost, StoreError, open_store, remember
 from rapd3.ids import new_id
+from rapd3.outlet.outlet import BEAT as OUTLET_BEAT
 from rapd3.planner import start_planner
 from rapd3.runner.command import _setting
 from rapd3.worker import Worker
@@ -609,7 +610,13 @@ def main_start(args: argparse.Namespace) -> int:
         holds=holds,
         hold_priority=args.hold_priority,
     )
-    app = make_app(hub, sign_in=sign_in, local_key=local_key, **app_options)
+    app = make_app(
+        hub,
+        sign_in=sign_in,
+        local_key=local_key,
+        outlet_beat=lambda: bus.get_key(OUTLET_BEAT),
+        **app_options,
+    )
     try:
         http, server = _serve_http(app, args.port)
     except OSError as error:

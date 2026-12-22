@@ -42,6 +42,7 @@ from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
 from rapd3.hub.hub import BadSettings, Conflict, Hub, JobStateError, NotFound
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
+from rapd3.outlet.health import reading as outlet_health
 
 PING_S = 15.0
 API = "/api/v1"
@@ -358,6 +359,7 @@ def make_app(
     site: Path | None = SITE,
     sign_in: SignIn | None = None,
     local_key: str | None = None,
+    outlet_beat=None,
 ) -> FastAPI:
     """The app. `worker_bus(name)` says what a worker is told of the message layer
     when it joins: on Redis, its own user and password; `prepare_worker(name)` gives,
@@ -366,7 +368,8 @@ def make_app(
     undoes that. `only`: serve these paths alone (under `/api/v1`), and no
     description of the API, nor the website. `site`: the website's built files,
     served at every address outside `/api/`. `sign_in`: if given, the API needs a
-    session or `local_key` (module docstring)."""
+    session or `local_key` (module docstring). `outlet_beat()`: the outlet's heartbeat
+    as set in the message layer, or None (ADR 0016)."""
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
     app = FastAPI(
@@ -443,7 +446,16 @@ def make_app(
 
     @api.get("/health")
     def health() -> dict:
-        return {"ok": True, "version": __version__}
+        """The hub answers; and the outlet, if one has run: its heartbeat, how far
+        behind rapd3 it is, and a warning when it is silent or far behind. Processing
+        does not wait for the outlet, so `ok` is the hub's alone."""
+        outlet = None
+        if outlet_beat is not None:
+            try:
+                outlet = outlet_health(outlet_beat())
+            except Exception as error:  # the message layer unreachable
+                outlet = {"ok": False, "warning": f"its heartbeat cannot be read: {error}"}
+        return {"ok": True, "version": __version__, "outlet": outlet}
 
     # Signing in (sign_in.py)
 
