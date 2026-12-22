@@ -6,7 +6,7 @@ import { masterKey } from '../datasets/datasets-state';
 import { count, dateTime, fileName, fixed } from '../format';
 import { StateChip } from './state-chip';
 
-/** One pipeline's work on a dataset: its latest job, and how many came before it. */
+/** One pipeline's work on a dataset: the job that stands for it, and how many others. */
 export interface Link {
   pipeline: string;
   state: string;
@@ -33,14 +33,18 @@ export function imagesOf(d: Dataset): number | null {
 }
 
 /**
- * Each pipeline's latest job, in the order the pipelines first ran. A job cancelled is
+ * Each pipeline's latest job, in the order the pipelines first ran. One that runs comes
+ * before a later one still queued. A job cancelled is
  * passed over for one before it that was not: it says nothing of the data.
  */
 export function chain(jobs: ProcessingJob[]): { link: Link; job: ProcessingJob }[] {
   const of = new Map<string, ProcessingJob[]>();
   for (const j of jobs) of.set(j.pipeline, [...(of.get(j.pipeline) ?? []), j]);
   return [...of].map(([pipeline, all]) => {
-    const job = all.filter((j) => j.state !== 'cancelled').at(-1) ?? all[all.length - 1];
+    const job =
+      all.filter((j) => j.state === 'running').at(-1) ??
+      all.filter((j) => j.state !== 'cancelled').at(-1) ??
+      all[all.length - 1];
     const step = job.state === 'running' && job.step ? `, after ${job.step}` : '';
     return {
       job,

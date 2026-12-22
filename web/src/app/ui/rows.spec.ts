@@ -18,6 +18,11 @@ describe('a dataset’s row', () => {
     ]);
   });
 
+  it('shows the job that runs, not a later one still queued', () => {
+    const got = chain([job({ job_id: '1', state: 'running' }), job({ job_id: '2', state: 'queued' })])[0].link;
+    expect([got.state, got.others]).toEqual(['running', 1]);
+  });
+
   it('shows a job cancelled when there is no other', () => {
     expect(chain([job({ state: 'cancelled' })])[0].link.state).toBe('cancelled');
   });
