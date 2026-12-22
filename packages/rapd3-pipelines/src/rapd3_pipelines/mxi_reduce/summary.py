@@ -14,6 +14,27 @@ Steps = list[dict[str, Any]]
 SHELLS = {"overall": "overall", "low": "inner", "high": "outer"}
 
 
+def no_signal(summary: dict, cc_half_limit: float) -> str | None:
+    """Why the scaled data hold no signal, or None if they do.
+
+    The lowest-resolution shell is the strongest: if even its CC½ is below the limit
+    that cuts the resolution, no resolution would pass. (mxi then keeps every shell,
+    since CC½ never falls through the limit.) Where there is no CC½, as with too few
+    repeated measurements, the mean I/σ(I) must reach 1.
+    """
+    statistics = summary.get("statistics") or {}
+    cc_half = (statistics.get("inner") or {}).get("cc_half")
+    if cc_half is not None:
+        if cc_half >= cc_half_limit:
+            return None
+        said = round(cc_half, 2) + 0.0  # never "-0.00"
+        return f"No measurable signal: CC½ is {said:.2f} even in the lowest-resolution shell."
+    i_over_sigma = (statistics.get("overall") or {}).get("mean_i_over_sigma")
+    if i_over_sigma is None or i_over_sigma >= 1:
+        return None
+    return f"No measurable signal: the mean I/σ(I) is {round(i_over_sigma, 1) + 0.0:.1f}."
+
+
 def step(steps: Steps, name: str) -> dict | None:
     """The last record of a step, e.g. "scale" for mxi_scale."""
     found = [s for s in steps if s.get("program") == f"mxi_{name}"]

@@ -138,9 +138,17 @@ class MxiReduce:
                 anomalous=st.anomalous,
             ),
         )
+        result = summary_now(scaled)
+        if message := s.no_signal(result, st.cc_half_limit):
+            result.pop("resolution", None)  # there is none to give
+            raise Negative(
+                "no_signal",
+                message,
+                _clean(result),
+                files=[OutFile("log", write_log(ctx.workdir), "text")],
+            )
         ctx.progress("scale", _clean(summary_now(scaled)))
         unmerged = go("export", lambda: mxi.export(scaled))
-        result = summary_now(scaled)
         d_high = (result.get("resolution") or {}).get("d_high")
         merged = go(
             "merge", lambda: mxi.merge(scaled, d_min=d_high, free_fraction=st.free_fraction)
