@@ -1,6 +1,6 @@
 # remote reads the outlet's records and notices, not rapd3's events
 
-*Decided by the maintainer on 2026-12-21. Amends ADR 0013: remote and necat-stats read the outlet's records, and remote follows the outlet's notices, not rapd3's `events` stream. Builds on ADR 0015's outlet. Amended 2026-12-22 by ADR 0019: remote reads one more kind of record, the strip, and the stream carries strips whole in place of notices. Where this record says notice, read strip; the other three kinds are for nightly readers such as necat-stats, and are not announced.*
+*Decided by the maintainer on 2026-12-21. Amends ADR 0013: remote and necat-stats read the outlet's records, and remote follows the outlet's notices, not rapd3's `events` stream. Builds on ADR 0015's outlet. Amended 2026-12-22 by ADR 0019: remote reads one more kind of record, the dataset summary, and the stream carries those whole in place of notices. Where this record says notice, read dataset summary; the other three kinds are for nightly readers such as necat-stats, and are not announced.*
 
 The outlet, a command in core rapd3 (`rapd3 outlet`) run as its own service beside the hub, follows rapd3's record by change stream and writes three kinds of outlet record for systems outside rapd3:
 

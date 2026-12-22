@@ -21,11 +21,11 @@ KINDS = {
     "dataset": {"collection": "datasets", "page": "/datasets/{_id}"},
     "job": {"collection": "jobs", "page": "/datasets/{dataset_id}"},
     "result_summary": {"collection": "result_summaries", "page": "/results/{_id}"},
-    "strip": {"collection": "strips", "page": "/datasets/{_id}"},
+    "dataset_summary": {"collection": "rapd3_summaries", "page": "/datasets/{_id}"},
 }
 
-# The question a dataset's strip answers, by the dataset's kind (ADR 0019).
-STRIP_QUESTION = {"run": "reduce", "snapshot": "characterise"}
+# The question a dataset's summary answers, by the dataset's kind (ADR 0019).
+SUMMARY_QUESTION = {"run": "reduce", "snapshot": "characterise"}
 
 # What the dataset record copies from the sender's signal, kept in rapd3's `meta`.
 FROM_SIGNAL = (
@@ -227,18 +227,18 @@ FIGURES = {
 }
 
 
-# The strip: one line on each dataset, ready to show (ADR 0019).
+# The summary: one line on each dataset, ready to show (ADR 0019).
 
 
-def strip_record(dataset: dict, jobs: list[dict], results: list[dict]) -> dict:
+def dataset_summary_record(dataset: dict, jobs: list[dict], results: list[dict]) -> dict:
     """What a reader shows of a dataset, from all its jobs and results.
 
     The newest success stays until a newer one replaces it: a later job that is
     running, or that fails, does not. With no success yet it is the newest job, and
-    with no job, the dataset. A run's strip is its reduction, with the R-values of a
+    with no job, the dataset. A run's summary is its reduction, with the R-values of a
     ligand fit made from that reduction.
     """
-    question = STRIP_QUESTION.get(dataset.get("kind") or "run")
+    question = SUMMARY_QUESTION.get(dataset.get("kind") or "run")
     asked = sorted(
         (j for j in jobs if j["question"] == question), key=lambda j: (j["queued_at"], j["_id"])
     )
