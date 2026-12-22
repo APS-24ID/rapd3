@@ -69,6 +69,7 @@ def notice(kind: str, record: dict) -> dict:
         "v": record["v"],
         "id": _plain(record["_id"]),
         "dataset_id": _plain(record["_id"] if kind == "dataset" else record.get("dataset_id")),
+        "series_id": record.get("series_id"),
         "session_id": record.get("session_id"),
         "group": record.get("group"),
     }
@@ -118,6 +119,7 @@ class Outlet:
         for info in KINDS.values():
             records = self.target[info["collection"]]
             records.create_index([("seq", ASCENDING)], unique=True)
+            records.create_index([("series_id", ASCENDING)])
             records.create_index([("session_id", ASCENDING), ("seq", ASCENDING)])
             records.create_index([("group", ASCENDING), ("seq", ASCENDING)])
             if info["collection"] != "datasets":

@@ -82,6 +82,8 @@ class Conflict(HubError):
 PROJECT_FILE_KINDS = frozenset({"model", "sequence", "free_set", "other"})
 
 
+# What a dataset's events carry of its meta.
+EVENT_META = ("beamline", "series_id", "expected_frames", "frames_written")
 _INPUT_KEYS = frozenset({"as", "kind", "job_id", "role", "project_id", "name"})
 
 
@@ -439,7 +441,7 @@ class Hub:
             source=dataset.source,
             source_dataset_id=dataset.source_dataset_id,
             via="signal",
-            **{k: meta[k] for k in ("beamline", "expected_frames", "frames_written") if k in meta},
+            **{k: meta[k] for k in EVENT_META if k in meta},
             **{k: v for k, v in extra.items() if v is not None},
         )
 

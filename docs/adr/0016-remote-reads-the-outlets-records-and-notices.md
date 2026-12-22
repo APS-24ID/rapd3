@@ -4,13 +4,15 @@
 
 The outlet, a command in core rapd3 (`rapd3 outlet`) run as its own service beside the hub, follows rapd3's record by change stream and writes three kinds of outlet record for systems outside rapd3:
 
-- **dataset**: its id, session, group and the beamline's identifiers from the signal (beamline, master path, run number, puck, sample, position);
+- **dataset**: its id, session, group and the beamline's identifiers from the signal (the detector's series id, beamline, master path, run number, puck, sample, position);
 - **job**: one per job on a dataset, naming its pipeline, holding its progress (current step, how far, when it changed), updated in place while it runs, and then its outcome (done, negative with its message, failed or lost);
 - **result summary**: one per finished result, with the figures a reader shows for that pipeline, naming its job and dataset.
 
+*Added 2026-12-22:* every record, and every notice, carries `series_id`, the unique id the detector gives each series and writes in its master file. It is how remote identifies data. It is kept apart from `source_dataset_id`, the id rapd3 matches signals by, which for most collections is the beamline's own record id. It is null for a dataset added without a signal, or whose signal gave none.
+
 Files, sessions, projects, samples, people and provenance stay in rapd3. Records carry ids only; rapd3 publishes stable page addresses, such as `/datasets/{id}`, and a reader builds links to rapd3's website from a base address it is configured with.
 
-After each write, the outlet adds a **notice** to a Redis stream of its own: the record's sequence, kind, record version and id, its dataset, session and group. A notice is sent only once its record exists, and at least once: each record gets a rising sequence number in the transaction that writes it, and after a restart the outlet announces every record past the last sequence it sent. remote reads the stream from the last sequence it handled, with a read-only user for that stream alone, and ignores a sequence it has seen. When a notice's sequence is not the next one, after a crash, a restart or a trimmed stream, remote reads the records past the last sequence it handled from its database. The stream is capped at about 100,000 notices.
+After each write, the outlet adds a **notice** to a Redis stream of its own: the record's sequence, kind, record version and id, its dataset, series id, session and group. A notice is sent only once its record exists, and at least once: each record gets a rising sequence number in the transaction that writes it, and after a restart the outlet announces every record past the last sequence it sent. remote reads the stream from the last sequence it handled, with a read-only user for that stream alone, and ignores a sequence it has seen. When a notice's sequence is not the next one, after a crash, a restart or a trimmed stream, remote reads the records past the last sequence it handled from its database. The stream is capped at about 100,000 notices.
 
 The outlet always upserts on the record id, so writing a record twice does no harm. At NE-CAT, the outlet's records go into a database of their own on rapd3's replica set, so each record and the outlet's resume token are saved in one transaction. remote and necat-stats each read it with a read-only user.
 

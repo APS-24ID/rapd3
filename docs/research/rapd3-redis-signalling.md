@@ -42,6 +42,7 @@ body:
   sender_ref:   "<the sender's own id for this dataset>"
   beamline:     "<beamline>"
   source_ids?:  {"<system>": "<id>", ...}  # the beamline's own ids, such as its run id (section 4)
+  series_id?:   "<the detector's unique id for the series>"  # how outside systems know the data (added 2026-12-22)
   run_number?, puck?, sample_position?      # copied as the beamline gives them (ADR 0013)
   session_id?:  "<record id>"              # if the sender knows it
   sample_id?:   "<record id>"

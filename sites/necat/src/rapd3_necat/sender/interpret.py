@@ -347,7 +347,8 @@ def _signal(
         return reading
     body: dict[str, Any] = {"state": state, "kind": kind, "storage": config.storage_name}
     record_id = get("record_id")
-    series_id = get("series_id") if series else None
+    detector_series = get("series_id")
+    series_id = detector_series if series else None  # what a point is known by
 
     master = get("master_file")
     search = None
@@ -402,6 +403,10 @@ def _signal(
         # A record's anticipation is fulfilled by its first series, whose id it
         # cannot know, so it is matched by sender_ref alone.
         body["source_ids"] = {config.record_system: str(record_id)}
+    if detector_series is not None:
+        # Sent for every kind, whatever the dataset is known by: outside systems
+        # identify the data by it.
+        body["series_id"] = str(detector_series)
 
     for key in ("run_number", "puck", "sample_position", "session_id", "sample_id"):
         value = get(key)

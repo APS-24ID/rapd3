@@ -4,13 +4,14 @@
   "title": "rapd3 outlet: notice, version 1",
   "description": "PROPOSAL, pending remote's developers. The body of an `outlet.notice` message on the stream `<prefix>outlet`, sent after its record is committed, at least once: a reader ignores a seq it has seen, and on a gap reads the records past the last seq it handled. The message's other fields are rapd3's usual ones: type, v, msg_id (outlet-<seq>), at, from and body (this, as JSON).",
   "type": "object",
-  "required": ["seq", "kind", "v", "id", "dataset_id", "session_id", "group"],
+  "required": ["seq", "kind", "v", "id", "dataset_id", "series_id", "session_id", "group"],
   "properties": {
     "seq": {"$ref": "dataset-1.schema.json#/$defs/seq"},
     "kind": {"enum": ["dataset", "job", "result_summary"]},
     "v": {"type": "integer", "minimum": 1, "description": "the record's version"},
     "id": {"$ref": "dataset-1.schema.json#/$defs/id"},
     "dataset_id": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/id"}, {"type": "null"}]},
+    "series_id": {"type": ["string", "null"], "description": "its dataset's: the detector's unique id for the series"},
     "session_id": {"type": ["string", "null"]},
     "group": {"type": ["string", "null"]}
   }

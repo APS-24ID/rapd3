@@ -37,15 +37,20 @@ FROM_SIGNAL = (
 )
 
 
-def _where(dataset: dict | None) -> tuple[Any, Any]:
+def _whose(dataset: dict | None) -> dict:
+    """What every record says of its dataset, and each notice repeats: the detector's
+    series id, by which outside systems identify the data, its session and its group."""
     meta = (dataset or {}).get("meta") or {}
-    return meta.get("session_id"), meta.get("group_name")
+    return {
+        "series_id": meta.get("series_id"),
+        "session_id": meta.get("session_id"),
+        "group": meta.get("group_name"),
+    }
 
 
 def dataset_record(dataset: dict) -> dict:
     meta = dataset.get("meta") or {}
     original = next((loc for loc in dataset.get("locations") or [] if loc.get("original")), {})
-    session_id, group = _where(dataset)
     return {
         "_id": dataset["_id"],
         "v": VERSION,
@@ -54,8 +59,7 @@ def dataset_record(dataset: dict) -> dict:
         "state": dataset.get("state"),
         "source": dataset.get("source"),
         "source_dataset_id": dataset.get("source_dataset_id"),
-        "session_id": session_id,
-        "group": group,
+        **_whose(dataset),
         "storage": original.get("storage"),
         "key": original.get("key"),
         **{name: meta.get(name) for name in FROM_SIGNAL},
@@ -66,7 +70,6 @@ def dataset_record(dataset: dict) -> dict:
 
 def job_record(job: dict, dataset: dict | None, result: dict | None, changed: str | None) -> dict:
     """`changed`: when the job's current step began, as the outlet saw it."""
-    session_id, group = _where(dataset)
     message = job.get("reason")
     if job.get("state") == "negative" and result is not None:
         negative = (result.get("document") or {}).get("summary", {}).get("negative") or {}
@@ -76,8 +79,7 @@ def job_record(job: dict, dataset: dict | None, result: dict | None, changed: st
         "_id": job["_id"],
         "v": VERSION,
         "dataset_id": job.get("dataset_id"),
-        "session_id": session_id,
-        "group": group,
+        **_whose(dataset),
         "pipeline": job["pipeline"],
         "question": job["question"],
         "standard": bool(job.get("standard")),
@@ -95,7 +97,6 @@ def summary_record(result: dict, job: dict | None, dataset: dict | None) -> dict
     document = result.get("document") or {}
     summary = document.get("summary") or {}
     name = document.get("summary_version") or f"{result['question']}/1"
-    session_id, group = _where(dataset)
     negative = summary.get("negative")
     return {
         "_id": result["_id"],
@@ -103,8 +104,7 @@ def summary_record(result: dict, job: dict | None, dataset: dict | None) -> dict
         "created": result["created"],
         "job_id": result["job_id"],
         "dataset_id": result.get("dataset_id"),
-        "session_id": session_id,
-        "group": group,
+        **_whose(dataset),
         "pipeline": (job or {}).get("pipeline"),
         "summary": name,
         "outcome": result["outcome"],

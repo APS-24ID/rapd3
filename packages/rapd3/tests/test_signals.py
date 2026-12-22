@@ -122,6 +122,15 @@ def test_a_signal_the_hub_cannot_act_on_is_refused_with_its_reason(hub):
     assert hub.datasets() == [] and hub.anticipations() == []
 
 
+def test_a_dataset_keeps_the_detectors_series_id_beside_its_senders(hub):
+    hub.receive_signal(signal("started", series_id="01SERIES"), sender=SENDER)
+    hub.receive_signal(signal("complete"), sender=SENDER)  # a later signal without it
+    (dataset,) = hub.datasets()
+    assert dataset.state == "complete" and dataset.meta["series_id"] == "01SERIES"
+    assert dataset.source_dataset_id != "01SERIES"
+    assert {e["series_id"] for e in hub.events_after() if e["dataset_id"]} == {"01SERIES"}
+
+
 def test_a_snapshot_keeps_its_wedges_and_bad_wedges_are_refused(hub):
     wedges = [{"start": 290.0, "width": 1.0, "images": 1}, {"start": 380, "width": 1, "images": 1}]
     hub.receive_signal(

@@ -6,7 +6,7 @@
   "x-rapd3-collection": "result_summaries",
   "x-rapd3-page": "/results/{_id}",
   "type": "object",
-  "required": ["_id", "v", "seq", "written", "created", "job_id", "dataset_id", "session_id", "group", "pipeline", "summary", "outcome", "negative", "figures"],
+  "required": ["_id", "v", "seq", "written", "created", "job_id", "dataset_id", "series_id", "session_id", "group", "pipeline", "summary", "outcome", "negative", "figures"],
   "properties": {
     "_id": {"$ref": "dataset-1.schema.json#/$defs/id", "description": "rapd3's result id"},
     "v": {"const": 1},
@@ -15,6 +15,7 @@
     "created": {"$ref": "dataset-1.schema.json#/$defs/time"},
     "job_id": {"$ref": "dataset-1.schema.json#/$defs/id"},
     "dataset_id": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/id"}, {"type": "null"}]},
+    "series_id": {"type": ["string", "null"], "description": "its dataset's: the detector's unique id for the series"},
     "session_id": {"type": ["string", "null"]},
     "group": {"type": ["string", "null"]},
     "pipeline": {"type": ["string", "null"]},
