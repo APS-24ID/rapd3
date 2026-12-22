@@ -14,7 +14,7 @@ import math
 import os
 import uuid
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -43,7 +43,8 @@ class Reading:
     record_id: str | None = None
     state: str | None = None  # the rapd3 state, if the entry's status is mapped
     carried: list[str] = field(default_factory=list)  # values taken from earlier entries
-    waiting: Waiting | None = None  # a signal held until its master file is found
+    waiting: Waiting | None = None  # a signal held until its master file is known
+    files: FilesEntry | None = None  # the entry says what became of a series' files
 
 
 def message_id(stream: str, entry_id: str) -> str:
@@ -156,22 +157,54 @@ def _modified_from_disk(path: str) -> str | None:
     return datetime.fromtimestamp(mtime, UTC).isoformat()
 
 
+@dataclass(frozen=True)
+class FilesEntry:
+    """What became of a series' files, as the beamline says once its scan has ended."""
+
+    outcome: str  # ready, timeout or error
+    series_unique_id: str
+    master: str | None = None
+    reason: str | None = None
+
+
+def files_entry(config: SenderConfig, values: dict[str, Any]) -> FilesEntry | None:
+    """What an entry says of a series' files, or None if it is about something else."""
+
+    def get(key: str) -> Any:
+        path = config.fields.get(key)
+        return lookup(values, path) if path else None
+
+    outcome, series = config.files.outcome(get("state")), get("series_unique_id")
+    if outcome is None:
+        return None
+    master, reason = get("master_file"), get("reason")
+    return FilesEntry(
+        outcome=outcome,
+        series_unique_id=str(series) if series is not None else "",
+        master=str(master) if master else None,
+        reason=str(reason) if reason else None,
+    )
+
+
 @dataclass
 class Waiting:
-    """A point's closing signal, held until its master file is found on disk."""
+    """A closing signal, held until its series' files are announced or, for a point
+    whose file is not named, until its master file is found on disk."""
 
     stream: str
     entry_id: str
     signal: dict[str, Any]
     series_unique_id: str
-    search: str  # the glob to look in
+    search: str | None  # the glob to look in, if the file's name is not known
     until: datetime  # given up after this
+    for_files: bool = False  # waiting for the files to be announced; else, searching
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "series_unique_id": self.series_unique_id,
             "search": self.search,
             "until": self.until.isoformat(),
+            "for_files": self.for_files,
             "signal": self.signal,
         }
 
@@ -184,6 +217,7 @@ class Waiting:
             series_unique_id=data["series_unique_id"],
             search=data["search"],
             until=datetime.fromisoformat(data["until"]),
+            for_files=data.get("for_files", False),
         )
 
 
@@ -245,6 +279,43 @@ def with_master(config: SenderConfig, signal: dict[str, Any], master: str) -> li
     return [problem] if problem else []
 
 
+def settle(config: SenderConfig, held: Waiting, files: FilesEntry | None, now: datetime) -> Reading:
+    """What becomes of a signal held for its files: sent with the file named, sent as
+    aborted if they failed, or, if they are late (or `files` is None, for never
+    announced), sent as it would be without the announcement."""
+    signal, reading = held.signal, Reading()
+    body = signal["body"]
+    if files is not None and files.outcome == "ready" and files.master:
+        reading.signal, reading.problems = signal, with_master(config, signal, files.master)
+        return reading
+    if files is not None and files.outcome == "error":
+        reason = f"files not written: {files.reason or 'no reason given'}"
+        if not body.get("files"):
+            # The hub has heard nothing of a point before it ends.
+            reading.no_signal = f"series {held.series_unique_id}: {reason}"
+            return reading
+        body.update(state="aborted", reason=reason)
+        reading.signal = signal
+        return reading
+    reading.notes.append(f"files of series {held.series_unique_id} not announced in time")
+    if body.get("files"):
+        # The name made from the template; a worker waits a while for the file itself.
+        master = str((config.storage_root or Path()) / body["files"][0])
+        if config.stat_files and "modified" not in body:
+            modified = _modified_from_disk(master)
+            if modified is not None:
+                body["modified"] = modified
+        reading.signal = signal
+    elif held.search and held.for_files:
+        reading.waiting = replace(
+            held, for_files=False, until=now + timedelta(seconds=config.series.search_for_s)
+        )
+        reading.no_signal = f"looking for the master file of series {held.series_unique_id}"
+    else:
+        reading.no_signal = f"no master file for series {held.series_unique_id}"
+    return reading
+
+
 def interpret(
     config: SenderConfig,
     stream: StreamConfig,
@@ -285,6 +356,14 @@ def interpret(
     record_id = get("record_id")
     reading.record_id = str(record_id) if record_id is not None else None
     reading.carried.clear()
+
+    files = files_entry(config, own)
+    if files is not None:
+        # It may come when the record has moved on to its next series, so it says
+        # nothing of the record's state, and its values are not the record's.
+        reading.files, reading.values = files, {}
+        reading.no_signal = f"files of series {files.series_unique_id or '?'}: {files.outcome}"
+        return reading
 
     raw_kind = stream.kind or get("kind")
     series = raw_kind is not None and str(raw_kind) in config.series.actions
@@ -349,6 +428,8 @@ def _signal(
     record_id = get("record_id")
     detector_series = get("series_unique_id")
     series_unique_id = detector_series if series else None  # what a point is known by
+    # A finished scan's files are still being written: wait to hear of them.
+    for_files = bool(config.files.ready and state == "complete" and detector_series is not None)
 
     master = get("master_file")
     search = None
@@ -358,7 +439,7 @@ def _signal(
         # else a search of the record's directory once the series is closed.
         if master is None and state in CLOSED and series_unique_id and config.series.search:
             search, template_problem = master_from_template(config.series.search, values)
-            if search is not None:
+            if search is not None and not for_files:
                 master = find_master(search, str(series_unique_id))
     elif master is None and config.master_file_template:
         master, template_problem = master_from_template(config.master_file_template, values)
@@ -383,7 +464,9 @@ def _signal(
             reading.problems.append(problem)
 
     modified = get("modified")
-    if modified is None and state in CLOSED and master is not None and config.stat_files:
+    if for_files:
+        pass  # read from the file once it is known to be written
+    elif modified is None and state in CLOSED and master is not None and config.stat_files:
         modified = _modified_from_disk(str(master))
         if modified is None:
             # The detector writes its files seconds after the controls say success,
@@ -392,7 +475,7 @@ def _signal(
             reading.notes.append(f"master file {master} not on disk yet")
     if modified is not None:
         body["modified"] = str(modified)
-    elif state in CLOSED and not reading.notes and not search:
+    elif state in CLOSED and not reading.notes and not search and not for_files:
         reading.problems.append("no modification time")
 
     body["sender_ref"] = str(record_id) if record_id is not None else f"{stream.name}/{entry_id}"
@@ -443,6 +526,18 @@ def _signal(
         "from": f"sender:{stream.beamline}",
         "body": body,
     }
+    if for_files:
+        reading.waiting = Waiting(
+            stream=stream.name,
+            entry_id=entry_id,
+            signal=signal,
+            series_unique_id=str(detector_series),
+            search=search,
+            until=now + timedelta(seconds=config.files.wait_s),
+            for_files=True,
+        )
+        reading.no_signal = f"waiting for the files of series {detector_series}"
+        return reading
     if search and master is None:
         reading.waiting = Waiting(
             stream=stream.name,
