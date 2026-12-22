@@ -113,6 +113,7 @@ INDEXES: dict[type[Record], list[tuple[list[tuple[str, int]], dict]]] = {
         ([("queued_at", DESCENDING), ("_id", DESCENDING)], {}),
         ([("waits_for", ASCENDING), ("state", ASCENDING)], {}),
         ([("dataset_id", ASCENDING), ("queued_at", DESCENDING)], {}),
+        ([("state", ASCENDING), ("ended_at", DESCENDING)], {}),
     ],
     Result: [
         ([("record_hash", ASCENDING)], {"unique": True}),
@@ -137,6 +138,11 @@ INDEXES: dict[type[Record], list[tuple[list[tuple[str, int]], dict]]] = {
         (
             [("job_id", ASCENDING), ("_id", ASCENDING)],
             {"partialFilterExpression": {"job_id": {"$exists": 1}}},
+        ),
+        # the signals refused lately, for the status page
+        (
+            [("kind", ASCENDING), ("_id", DESCENDING)],
+            {"partialFilterExpression": {"kind": "signal.refused"}},
         ),
     ],
     LedgerEntry: [([("record_hash", ASCENDING)], {"unique": True})],

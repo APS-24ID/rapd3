@@ -42,7 +42,7 @@ import { PartialFigures } from './partial-figures';
   imports: [RouterLink, StateChip, PartialFigures],
   template: `
     <main>
-      <p class="crumb"><a routerLink="/">Recent datasets</a> › {{ title() }}</p>
+      <p class="crumb"><a routerLink="/datasets">Datasets</a> › {{ title() }}</p>
       @if (error(); as e) {
         <p class="note problem" role="alert">{{ e }}</p>
       }
@@ -169,6 +169,10 @@ import { PartialFigures } from './partial-figures';
                 } @else if (r.lattice) {
                   <div class="kf">
                     <div><b>{{ r.lattice }}</b><span>lattice</span></div>
+                  </div>
+                } @else if (r.r_free != null) {
+                  <div class="kf">
+                    <div><b>{{ num(r.r_free, 3) }}</b><span>R-free</span></div>
                   </div>
                 } @else if (r.space_group || r.d_high != null) {
                   <div class="kf">

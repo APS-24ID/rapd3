@@ -30,6 +30,10 @@ npm run client         # after changing the hub's API: the typed client again
 |---|---|
 | `src/app/api/` | The typed client and the reads pages start from |
 | `src/app/live/stream.ts` | A page's one event stream: opens after a seq, resumes, says live, reconnecting or offline |
-| `src/app/datasets/` | Recent datasets, newest first, a page at a time (standing in for beamline status in M1) |
+| `src/app/live/follow.ts` | A read of many datasets or jobs kept up to date: read, follow the stream, read again when events have come |
+| `src/app/status/` | Beamline status, the start page: each beamline's newest datasets, and what needs attention |
+| `src/app/datasets/` | Every dataset with its processing, newest first, a page at a time |
+| `src/app/jobs/` | What runs, what waits and why, and the last day's jobs without a result |
+| `src/app/ui/rows.ts` | Datasets as rows, each with its pipelines' latest jobs and what they found |
 | `src/app/dataset/` | A dataset with its processing, live: its state is a pure function of the read and the events after it (`dataset-state.ts`) |
 | `src/testing/` | Made-up records in the hub's shapes, and a fake hub and streams |

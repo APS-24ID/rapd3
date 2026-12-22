@@ -25,7 +25,7 @@ from pymongo import ASCENDING, DESCENDING
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
-from rapd3.hub import signals
+from rapd3.hub import overview, signals
 from rapd3.hub.models import (
     Anticipation,
     Dataset,
@@ -327,6 +327,20 @@ class Hub:
             }
 
         return self._read(body)
+
+    def datasets_processing(self, **asked) -> list[dict]:
+        """`find_datasets`, each with its processing as `dataset_processing` gives it."""
+        datasets = self.find_datasets(**asked)
+        return self._read(lambda tx: overview.with_processing(tx, datasets))
+
+    def status(self) -> dict:
+        """Every beamline now, and what needs attention."""
+        return self._read(lambda tx: overview.status(tx, self.clock()))
+
+    def queue(self) -> dict:
+        """The queue in the order it is given out, and the last day's jobs without a result."""
+        now = self.clock()
+        return {"at": now} | self._read(lambda tx: overview.queue(tx, now))
 
     def event_head(self) -> int:
         """The newest event's place in the log, 0 if there is none: read before a

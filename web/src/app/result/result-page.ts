@@ -19,6 +19,8 @@ import { StateChip } from '../ui/state-chip';
 import { type Block, BlockView } from './blocks';
 import { CharacteriseView, characteriseTitle } from './characterise-view';
 import type { Characterise1 } from './characterise1';
+import { FitLigandView, fitTitle } from './fit-ligand-view';
+import type { FitLigand1 } from './fit-ligand1';
 import { ReduceView, reduceTitle } from './reduce-view';
 import type { Reduce1 } from './reduce1';
 
@@ -62,6 +64,7 @@ interface Provenance {
 const VIEWS: Record<string, { title: (summary: never) => string }> = {
   'reduce/1': { title: reduceTitle },
   'characterise/1': { title: characteriseTitle },
+  'fit-ligand/1': { title: fitTitle },
 };
 
 /** Roles in the order people look for them. */
@@ -70,11 +73,11 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
 @Component({
   selector: 'r-result-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StateChip, ReduceView, CharacteriseView, BlockView],
+  imports: [RouterLink, StateChip, ReduceView, CharacteriseView, FitLigandView, BlockView],
   template: `
     <main>
       <p class="crumb">
-        <a routerLink="/">Recent datasets</a>
+        <a routerLink="/datasets">Datasets</a>
         @if (context()?.dataset; as d) {
           › <a [routerLink]="['/datasets', d.dataset_id]">{{ datasetName() }}</a>
         }
@@ -116,6 +119,9 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
           }
           @case ('characterise/1') {
             <r-characterise-view [summary]="characterise()" />
+          }
+          @case ('fit-ligand/1') {
+            <r-fit-ligand-view [summary]="fit()" />
           }
           @default {
             <p class="note">This site has no view of a {{ r.summary_version }} summary yet. Its display blocks, files and provenance follow.</p>
@@ -294,6 +300,7 @@ export class ResultPage {
   protected readonly prov = computed(() => (this.doc()?.provenance ?? {}) as Provenance);
   protected readonly reduce = computed(() => (this.doc()?.summary ?? {}) as Reduce1);
   protected readonly characterise = computed(() => (this.doc()?.summary ?? {}) as Characterise1);
+  protected readonly fit = computed(() => (this.doc()?.summary ?? {}) as FitLigand1);
   protected readonly blocks = computed(() => (this.doc()?.blocks ?? []) as unknown as Block[]);
   /** The blocks in order, plots that follow one another together: they share a grid. */
   protected readonly blockRuns = computed(() => plotRuns(this.blocks()));

@@ -101,6 +101,9 @@ export function cell(value: Scalar | undefined): string {
         @case ('text') {
           <pre class="text">{{ textBlock().text }}</pre>
         }
+        @case ('viewer3d') {
+          <p class="sub">This page does not draw the model in its maps yet. Its model and map files are below, to open in Coot or another viewer.</p>
+        }
         @default {
           <p class="sub">Cannot display this block: this page does not know the type “{{ b.type }}”.</p>
         }

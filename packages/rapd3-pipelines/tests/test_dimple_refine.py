@@ -112,7 +112,7 @@ def test_a_model_is_placed_refined_and_its_blobs_measured(tmp_path, fake_dimple)
     assert [(c["name"], c["version"]) for c in p["execution"]["programs"]] == [("dimple", "2.7")]
     command = p["execution"]["programs"][0]["command"]
     assert command[1:3] == ["-R", "-"]  # the reduction's own free-R flags
-    assert [b["type"] for b in d["blocks"]] == ["keyvalue", "table", "viewer3d"]
+    assert [b["type"] for b in d["blocks"]] == ["viewer3d"]
 
 
 def test_molecular_replacement_is_recorded_as_the_placement(tmp_path, fake_dimple, monkeypatch):
@@ -327,8 +327,6 @@ def test_a_reference_free_set_is_copied_extended_and_recorded(tmp_path, fake_dim
     assert [i.get("name") for i in p["inputs"]] == [None, "start.cif", "refined.mtz"]
     command = p["execution"]["programs"][0]["command"]
     assert command[1] == "-R" and command[2].endswith("reference-free.mtz")
-    overview = {i["label"]: i["value"] for i in done.document["blocks"][0]["items"]}
-    assert overview["Free set"].startswith("refined.mtz, the project's reference (copied for")
 
 
 def test_a_reference_in_another_crystal_form_fails_the_job_before_dimple(tmp_path, fake_dimple):
@@ -414,5 +412,3 @@ def test_the_summary_says_when_the_reference_was_reindexed(tmp_path, fake_dimple
     free = done.document["summary"]["free_set"]
     validate_summary("fit-ligand/1", done.document["summary"])
     assert (free["indexing"], free["reindexed"]) == ("reindexed", "-h,k,-l")
-    overview = {i["label"]: i["value"] for i in done.document["blocks"][0]["items"]}
-    assert overview["Free set"].endswith("; reindexed -h,k,-l to match the data")

@@ -5,9 +5,12 @@ import type {
   Infrastructure,
   Me,
   Processing,
+  ProcessingPage,
+  Queue,
   Read,
   ResultContext,
   ResultDocument,
+  Status,
 } from '../app/api/client';
 import type { EventStream, Live, StreamOptions } from '../app/live/stream';
 
@@ -42,6 +45,33 @@ export class FakeHub implements HubClient {
     const read = this.reads.length > 1 ? this.reads.shift() : this.reads[0];
     if (!read) throw new Error('no read');
     return read;
+  }
+
+  /** Pages of datasets with their processing, by `before`. */
+  rows = new Map<string, Read<ProcessingPage>>();
+  statusIs?: Read<Status>;
+  queueIs?: Read<Queue>;
+
+  async processingPage(query: { before?: string; beamline?: string } = {}) {
+    this.asked.push(`page before=${query.before ?? ''} beamline=${query.beamline ?? ''}`);
+    if (this.failWith) throw this.failWith;
+    const page = this.rows.get(query.before ?? '');
+    if (!page) throw new Error(`no page before ${query.before}`);
+    return page;
+  }
+
+  async status() {
+    this.asked.push('status');
+    if (this.failWith) throw this.failWith;
+    if (!this.statusIs) throw new Error('no status');
+    return this.statusIs;
+  }
+
+  async queue() {
+    this.asked.push('queue');
+    if (this.failWith) throw this.failWith;
+    if (!this.queueIs) throw new Error('no queue');
+    return this.queueIs;
   }
 
   async datasetEvents(id: string) {
