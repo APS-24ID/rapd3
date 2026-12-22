@@ -219,3 +219,49 @@ function jobAfter(job: ProcessingJob, event: HubEvent): ProcessingJob {
       return job;
   }
 }
+
+
+type Wedge = NonNullable<Dataset['wedges']>[number];
+
+/** A dataset's wedges in words: "2 images: 290° and 380°, 1° each". */
+export function wedgesText(wedges: Wedge[]): string {
+  const deg = (v: number) => `${Number(v.toFixed(2))}°`;
+  const width = wedges[0]?.width;
+  if (wedges.every((w) => w.images === 1 && w.width === width)) {
+    const starts = wedges.map((w) => deg(w.start));
+    const listed = starts.length > 1 ? `${starts.slice(0, -1).join(', ')} and ${starts.at(-1)}` : starts[0];
+    return `${wedges.length} image${wedges.length > 1 ? 's' : ''}: ${listed}, ${deg(width)} each`;
+  }
+  return wedges
+    .map((w) => `${w.images} image${w.images > 1 ? 's' : ''} of ${deg(w.width)} from ${deg(w.start)}`)
+    .join('; ');
+}
+
+/**
+ * What a dataset's page links to through its sample (ADR 0018): a run, the snapshots
+ * of its sample taken before it, newest first; a snapshot, the runs after it. Worked
+ * out when read, from the sample the sender named; nothing for a dataset without one.
+ */
+export function related(dataset: Dataset): {
+  query: { sample_id: string; kind: string; limit: number };
+  title: string;
+  none: string;
+  pick: (found: Dataset[]) => Dataset[];
+} | null {
+  if (!dataset.sample_id) return null;
+  const query = { sample_id: dataset.sample_id, limit: 50 };
+  if (dataset.kind === 'snapshot') {
+    return {
+      query: { ...query, kind: 'run' },
+      title: 'Runs of this sample after it',
+      none: 'No run of this sample yet.',
+      pick: (found) => found.filter((d) => d.created > dataset.created).reverse(),
+    };
+  }
+  return {
+    query: { ...query, kind: 'snapshot' },
+    title: 'Snapshots of this sample',
+    none: 'No snapshot of this sample before this run.',
+    pick: (found) => found.filter((d) => d.created < dataset.created),
+  };
+}

@@ -75,4 +75,13 @@ describe('the list of recent datasets', () => {
     expect(streams.opened[0].closed).toBe(true);
     expect(streams.last.after).toBe(7);
   });
+
+  it('tags a snapshot, and only a snapshot', async () => {
+    const hub = new FakeHub();
+    const sn = dataset({ dataset_id: 's', kind: 'snapshot' });
+    hub.pages.set('', { data: { datasets: [sn, dataset({ dataset_id: 'r' })], next: null }, seq: 1 });
+    const { page } = await open(hub);
+    const tags = [...page.querySelectorAll('tbody tr')].map((r) => r.querySelector('.tag')?.textContent ?? null);
+    expect(tags).toEqual(['snapshot', null]);
+  });
 });

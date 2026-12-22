@@ -1,5 +1,6 @@
 import {
   DATASET_ID,
+  dataset,
   FIT_ID,
   PARTIAL_AFTER_INDEX,
   REDUCE_ID,
@@ -7,7 +8,7 @@ import {
   job,
   processing,
 } from '../../testing/fixtures';
-import { apply, fromRead, stepsOf, waitsForLabel, withFigures } from './dataset-state';
+import { apply, fromRead, related, stepsOf, waitsForLabel, wedgesText, withFigures } from './dataset-state';
 
 const T = (s: number) => `2026-12-20T10:59:${String(s).padStart(2, '0')}Z`;
 
@@ -63,6 +64,7 @@ describe('the dataset page’s state', () => {
       percent_possible: 100,
       negative_reason: null,
       negative_message: null,
+      lattice: null,
     });
     expect(s.jobs[0].result?.space_group).toBe('I 2 3');
   });
@@ -120,5 +122,26 @@ describe('the dataset page’s state', () => {
     const other = apply(s, { ...eventAt(3, 'dataset.aborted', T(11)), dataset_id: 'other', job_id: null });
     expect(other.dataset.state).toBe('complete');
     expect(other.dataset.dataset_id).toBe(DATASET_ID);
+  });
+});
+
+describe('a dataset’s wedges and its sample’s other datasets', () => {
+  it('says the wedges in a few words', () => {
+    expect(wedgesText([{ start: 290, width: 1, images: 1 }, { start: 380, width: 1, images: 1 }])).toBe(
+      '2 images: 290° and 380°, 1° each',
+    );
+    expect(wedgesText([{ start: 90, width: 0.2, images: 1800 }])).toBe('1800 images of 0.2° from 90°');
+  });
+
+  it('asks for a run’s earlier snapshots and a snapshot’s later runs, and nothing without a sample', () => {
+    const run = dataset({ sample_id: 's', created: '2026-12-21T12:00:00Z' });
+    const ask = related(run)!;
+    expect(ask.query).toEqual({ sample_id: 's', kind: 'snapshot', limit: 50 });
+    const before = dataset({ dataset_id: 'b', created: '2026-12-21T11:00:00Z' });
+    const after = dataset({ dataset_id: 'a', created: '2026-12-21T13:00:00Z' });
+    expect(ask.pick([after, before]).map((d) => d.dataset_id)).toEqual(['b']);
+    const snap = dataset({ kind: 'snapshot', sample_id: 's', created: '2026-12-21T12:00:00Z' });
+    expect(related(snap)!.pick([after, before]).map((d) => d.dataset_id)).toEqual(['a']);
+    expect(related(dataset())).toBeNull();
   });
 });

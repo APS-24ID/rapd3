@@ -23,6 +23,8 @@ export function dataset(over: Partial<Dataset> = {}): Dataset {
     first: 1,
     last: 3600,
     locations: [{ storage: 'beamline-data', key: 'group/ins_c4_master.h5', original: true, added: null }],
+    sample_id: null,
+    wedges: null,
     ...over,
   };
 }
@@ -273,6 +275,7 @@ export function resultContext(over: Partial<ResultContext> = {}): ResultContext 
       space_group: 'I 2 3',
       d_high: 1.26,
       percent_possible: 99.9,
+      lattice: null,
       negative_reason: null,
       negative_message: null,
     },
@@ -280,5 +283,34 @@ export function resultContext(over: Partial<ResultContext> = {}): ResultContext 
     dataset: dataset(),
     ledger: { seq: 1204, entry_hash: HASH('e'), time: '2026-12-20T10:52:30+00:00' },
     ...over,
+  };
+}
+
+/** A characterisation of a snapshot pair, as `mxi-characterise` gives it. */
+export function characteriseSummary(): Record<string, unknown> {
+  const v = (value: number) => ({ value, su: null });
+  const cell = (a: number, b: number, c: number, al = 90, be = 90, ga = 90) => ({
+    a: v(a), b: v(b), c: v(c), alpha: v(al), beta: v(be), gamma: v(ga),
+  });
+  return {
+    images: [
+      { image: 1, omega: 290, width: 1, spots: 1030, indexed: 1028 },
+      { image: 2, omega: 380, width: 1, spots: 923, indexed: 818 },
+    ],
+    lattice: {
+      cell: cell(57.704, 57.664, 149.8, 89.877, 89.962, 90.033),
+      lattice: { lattice: 'tP', cell: cell(57.684, 57.684, 149.8), distortion: 0.128 },
+      alternatives: [
+        { lattice: 'oC', cell: cell(81.554, 81.601, 149.8), distortion: 0.128 },
+        { lattice: 'aP', cell: cell(57.664, 57.704, 149.8, 90.04, 90.12, 90.03), distortion: 0 },
+      ],
+      indexed_fraction: 0.9981,
+      from_images: [1],
+    },
+    resolution_estimate: { d: 1.98, method: 'spot extent (mxi index)' },
+    mosaicity: null,
+    angles_from: 'signal',
+    negative: null,
+    extras: {},
   };
 }

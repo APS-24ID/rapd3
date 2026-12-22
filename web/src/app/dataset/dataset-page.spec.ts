@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import {
   DATASET_ID,
+  dataset,
   FIT_ID,
   PARTIAL_AFTER_INDEX,
   REDUCE_ID,
@@ -97,6 +98,7 @@ describe('the dataset page', () => {
         percent_possible: 100,
         negative_reason: null,
         negative_message: null,
+        lattice: null,
       },
     });
     hub.reads = [{ data: processing([finished, job({ job_id: FIT_ID, pipeline: 'dimple-refine' })]), seq: 9 }];
@@ -132,6 +134,7 @@ describe('the dataset page', () => {
         percent_possible: null,
         negative_reason: 'could_not_index',
         negative_message: 'Could not index: 4% of 1,210 spots indexed',
+        lattice: null,
       },
     });
     const failed = job({ job_id: FIT_ID, pipeline: 'dimple-refine', state: 'failed', reason: 'cell 6% from the model’s' });
@@ -159,5 +162,35 @@ describe('the dataset page', () => {
     fixture.destroy();
     expect(streams.last.closed).toBe(true);
     expect(mark.live()).toBeNull();
+  });
+
+  it('says a snapshot is one, with its wedges, and links to the runs of its sample after it', async () => {
+    const hub = new FakeHub();
+    const wedges = [
+      { start: 290, width: 1, images: 1 },
+      { start: 380, width: 1, images: 1 },
+    ];
+    const snapshot = dataset({ kind: 'snapshot', sample_id: 'sample-1', wedges, created: '2026-12-21T20:23:51+00:00' });
+    hub.reads = [{ data: { ...processing([]), dataset: snapshot }, seq: 3 }];
+    const later = dataset({ dataset_id: 'r2', created: '2026-12-21T20:50:00+00:00' });
+    const earlier = dataset({ dataset_id: 'r1', created: '2026-12-21T19:56:00+00:00' });
+    hub.samples.set('sample-1/run', { data: { datasets: [later, earlier], next: null }, seq: 3 });
+    const { page, card, settle } = await open(hub);
+    await settle();
+    expect(page.textContent).toContain('Snapshot · 2 images: 290° and 380°, 1° each');
+    expect(hub.asked).toContain('datasets sample=sample-1 kind=run');
+    const runs = card('Runs of this sample after it');
+    expect([...runs.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/datasets/r2']);
+  });
+
+  it('links a run to the snapshots of its sample taken before it, and a lattice as its figure', async () => {
+    const hub = new FakeHub();
+    const run = dataset({ sample_id: 'sample-1', created: '2026-12-21T20:30:00+00:00' });
+    hub.reads = [{ data: { ...processing([]), dataset: run }, seq: 3 }];
+    hub.samples.set('sample-1/snapshot', { data: { datasets: [], next: null }, seq: 3 });
+    const { page, card, settle } = await open(hub);
+    await settle();
+    expect(page.textContent).not.toContain('Snapshot ·');
+    expect(card('Snapshots of this sample').textContent).toContain('No snapshot of this sample before this run.');
   });
 });

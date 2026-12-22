@@ -2,7 +2,13 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { RESULT_ID, reduceSummary, resultContext, resultDocument } from '../../testing/fixtures';
+import {
+  RESULT_ID,
+  characteriseSummary,
+  reduceSummary,
+  resultContext,
+  resultDocument,
+} from '../../testing/fixtures';
 import { FakeHub } from '../../testing/fakes';
 import { HUB } from '../hub';
 import { ResultPage, plotRuns } from './result-page';
@@ -175,5 +181,49 @@ describe('the result page', () => {
   it('says when the hub refuses', async () => {
     const { page } = await open(new FakeHub());
     expect(page.querySelector('[role=alert]')?.textContent).toContain(`404: no result ${RESULT_ID}`);
+  });
+
+  it('shows a snapshot’s characterisation: its lattice, its images and the other lattices', async () => {
+    const document = resultDocument({
+      question: 'characterise',
+      summary_version: 'characterise/1',
+      summary: characteriseSummary(),
+      blocks: [],
+      files: [],
+    });
+    const { page, rows, part } = await open(hubWith(document));
+    expect(page.querySelector('h1')?.textContent).toBe('tP · 57.7 57.7 149.8 Å');
+    expect(page.querySelector('.cell')?.textContent).toContain('tetragonal primitive');
+    const tiles = [...page.querySelectorAll('.kf > div')].map((d) => d.textContent?.trim());
+    expect(tiles[0]).toContain('tP');
+    expect(tiles[1]).toContain('100%');
+    expect(tiles[1]).toContain('image 1');
+    expect(tiles[2]).toContain('2.0 Å');
+    expect(tiles[3]).toContain('1,953');
+    expect(rows('Images')).toEqual([
+      ['1', '290.00', '1.00', '1,030', '1,028'],
+      ['2', '380.00', '1.00', '923', '818'],
+    ]);
+    expect(part('Images').textContent).toContain('as the collection used them');
+    expect(rows('Lattice').map((r) => r[0])).toEqual(['oC', 'aP']);
+    expect(part('Strategy').textContent).toContain('not yet available for snapshots');
+    expect(page.querySelector('.note.problem')).toBeNull();
+  });
+
+  it('warns when a characterisation took the master file’s angles, and leads a negative with its reason', async () => {
+    const summary = {
+      ...characteriseSummary(),
+      angles_from: 'master',
+      lattice: null,
+      resolution_estimate: null,
+      negative: { reason: 'could_not_index', message: 'mxi index: no lattice found' },
+    };
+    const document = resultDocument({ question: 'characterise', summary_version: 'characterise/1', summary, blocks: [], files: [] });
+    const { page, part } = await open(hubWith(document));
+    expect(page.querySelector('h1')?.textContent).toBe('Could not index');
+    expect(page.querySelector('.note')?.textContent).toContain('no lattice found');
+    expect(page.querySelector('.note.problem')?.textContent).toContain('90° apart');
+    expect(part('Lattice')).toBeNull();
+    expect(part('Images').querySelectorAll('tbody tr').length).toBe(2);
   });
 });

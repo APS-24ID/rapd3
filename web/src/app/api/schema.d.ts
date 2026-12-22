@@ -92,7 +92,8 @@ export interface paths {
         /**
          * List Datasets
          * @description Datasets, newest first. `next`, when there may be more, is the `before`
-         *     that gives the next page.
+         *     that gives the next page. `sample_id` and `kind` find a sample's snapshots or
+         *     runs, as a run's page links to the snapshots of its sample (ADR 0018).
          */
         get: operations["list_datasets_api_v1_datasets_get"];
         put?: never;
@@ -523,6 +524,16 @@ export interface components {
             last: number | null;
             /** Locations */
             locations: components["schemas"]["LocationOut"][];
+            /**
+             * Sample Id
+             * @description the sample, as the sender named it
+             */
+            sample_id: string | null;
+            /**
+             * Wedges
+             * @description each wedge's rotation as collected, in the file's order (ADR 0018)
+             */
+            wedges: components["schemas"]["WedgeOut"][] | null;
         };
         /** DatasetPage */
         DatasetPage: {
@@ -971,6 +982,11 @@ export interface components {
             negative_reason: string | null;
             /** Negative Message */
             negative_message: string | null;
+            /**
+             * Lattice
+             * @description a characterisation's Bravais lattice, e.g. tP
+             */
+            lattice: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -984,6 +1000,21 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WedgeOut */
+        WedgeOut: {
+            /**
+             * Start
+             * @description degrees
+             */
+            start: number;
+            /**
+             * Width
+             * @description degrees an image
+             */
+            width: number;
+            /** Images */
+            images: number;
         };
     };
     responses: never;
@@ -1089,6 +1120,8 @@ export interface operations {
                 state?: string | null;
                 beamline?: string | null;
                 session_id?: string | null;
+                sample_id?: string | null;
+                kind?: string | null;
                 since?: string | null;
                 before?: string | null;
                 limit?: number;

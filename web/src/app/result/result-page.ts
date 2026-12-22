@@ -17,6 +17,8 @@ import { bytes, clock, dateTime, fileName, images, seconds, shortHash } from '..
 import { HUB, LiveMark } from '../hub';
 import { StateChip } from '../ui/state-chip';
 import { type Block, BlockView } from './blocks';
+import { CharacteriseView, characteriseTitle } from './characterise-view';
+import type { Characterise1 } from './characterise1';
 import { ReduceView, reduceTitle } from './reduce-view';
 import type { Reduce1 } from './reduce1';
 
@@ -59,6 +61,7 @@ interface Provenance {
 /** The view of each summary version this site knows: a new question is a contract release. */
 const VIEWS: Record<string, { title: (summary: never) => string }> = {
   'reduce/1': { title: reduceTitle },
+  'characterise/1': { title: characteriseTitle },
 };
 
 /** Roles in the order people look for them. */
@@ -67,7 +70,7 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
 @Component({
   selector: 'r-result-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StateChip, ReduceView, BlockView],
+  imports: [RouterLink, StateChip, ReduceView, CharacteriseView, BlockView],
   template: `
     <main>
       <p class="crumb">
@@ -104,6 +107,9 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
         @switch (r.summary_version) {
           @case ('reduce/1') {
             <r-reduce-view [summary]="reduce()" />
+          }
+          @case ('characterise/1') {
+            <r-characterise-view [summary]="characterise()" />
           }
           @default {
             <p class="note">This site has no view of a {{ r.summary_version }} summary yet. Its display blocks, files and provenance follow.</p>
@@ -281,6 +287,7 @@ export class ResultPage {
 
   protected readonly prov = computed(() => (this.doc()?.provenance ?? {}) as Provenance);
   protected readonly reduce = computed(() => (this.doc()?.summary ?? {}) as Reduce1);
+  protected readonly characterise = computed(() => (this.doc()?.summary ?? {}) as Characterise1);
   protected readonly blocks = computed(() => (this.doc()?.blocks ?? []) as unknown as Block[]);
   /** The blocks in order, plots that follow one another together: they share a grid. */
   protected readonly blockRuns = computed(() => plotRuns(this.blocks()));
