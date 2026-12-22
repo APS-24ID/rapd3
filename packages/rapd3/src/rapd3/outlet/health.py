@@ -7,8 +7,7 @@ The heartbeat key does not expire, so the hub can tell an outlet that has stoppe
 import json
 from datetime import UTC, datetime
 
-SILENT_S = 60.0  # no heartbeat for this long: the outlet has stopped
-BEHIND_S = 300.0  # further behind rapd3's newest change than this: warn
+from rapd3.hub.infrastructure import BEHIND_S, SILENT_S
 
 
 def reading(raw: str | None, now: datetime | None = None) -> dict | None:

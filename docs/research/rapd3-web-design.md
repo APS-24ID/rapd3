@@ -71,6 +71,7 @@ flowchart LR
 | Project | `/projects/{id}` | Members, staff | M2 |
 | Dataset, with its live processing | `/datasets/{id}` | Members, staff | M1 |
 | Result | `/results/{id}` | Members, staff | M1 (`reduce/1`), M3 (`fit-ligand/1`) |
+| Infrastructure | `/infrastructure` | Staff | Built 2026-12-22: what runs where, ahead of the status and pool pages, which will hold the live queue and administration |
 | Pool | `/pool` | Staff | M3 (plain), M4 (full) |
 | Jobs | `/jobs` | Staff | M4 |
 | Search | `/search` | Members, staff | After M6 (R 5.6) |

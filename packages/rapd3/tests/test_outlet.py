@@ -706,6 +706,18 @@ def test_the_heartbeat_says_how_far_behind_and_what_was_sent(hub, running, bus):
     assert reading(json.dumps(beat))["ok"]
 
 
+def test_the_heartbeat_is_set_in_the_hubs_message_layer_too(hub, running, bus, tmp_path):
+    theirs = LocalBus(tmp_path / "hub.db", prefix="rapd3:t:")
+    dataset_id = add_dataset(hub)
+    one = running(beat_s=0.1, hub_bus=theirs)
+    queue(hub, dataset_id)
+    wait_for(lambda: json.loads(theirs.get_key(BEAT) or "{}").get("sent") == 1, "the heartbeat")
+    one.halt()
+    beat = json.loads(theirs.get_key(BEAT))
+    assert beat["host"] and beat["details"]["summaries in"].endswith(".rapd3_summaries")
+    assert beat["details"]["sent"] == "1 summaries" and theirs.entries(STREAM) == []
+
+
 def test_the_health_read_shows_the_outlet_and_warns():
     at = datetime(2026, 12, 22, 12, tzinfo=UTC)
     beat = {"at": at.isoformat(), "behind_s": 0.2, "seq": 9, "sent": 9, "since": "x"}

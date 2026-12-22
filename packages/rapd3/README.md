@@ -489,8 +489,19 @@ rapd3 outlet --data ~/.local/share/rapd3 --redis redis://rapd3-outlet@HOST:6379/
   `outlet`, with a warning when it has been silent for a minute or is more than
   five minutes behind. The key never expires, so the hub tells a stopped outlet
   from one never switched on.
+- With `--hub-redis`, its heartbeat is also set in the hub's own message layer, when
+  `--redis` is another, so that the hub can show it.
 - Its MongoDB user reads rapd3's database and writes the outlet's; its Redis
   user adds to `~<prefix>outlet` and sets `~<prefix>outlet:hb` alone.
+
+## What runs where: `GET /api/v1/infrastructure`
+
+The hub, its database's members, its message layer, its workers with their machines
+and programs, and the services beside it, for the website's Infrastructure page. A
+beamline's sender (`sender:hb`) and the outlet (`outlet:hb`) each set a heartbeat in
+the hub's message layer every 10 s; one silent for a minute is shown as stopped, and
+one that never set any as not heard from. Addresses are given without users. A
+sender whose Redis user may only add signals sends them as before and is not shown.
 
 ## The worker: `rapd3.worker`
 

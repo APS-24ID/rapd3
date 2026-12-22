@@ -26,6 +26,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/infrastructure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Infrastructure
+         * @description What of rapd3 runs where: the hub, its database and message layer, the
+         *     services beside it, its workers and its queue.
+         */
+        get: operations["read_infrastructure_api_v1_infrastructure_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -506,6 +527,42 @@ export interface components {
              */
             by: string;
         };
+        /** DatabaseMember */
+        DatabaseMember: {
+            /** Address */
+            address: string;
+            /**
+             * Role
+             * @description primary, secondary or not reached
+             */
+            role: string;
+        };
+        /** DatabasePlace */
+        DatabasePlace: {
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @description up, warning or down
+             */
+            state: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Set
+             * @description the replica set's name
+             */
+            set: string | null;
+            /** Version */
+            version: string | null;
+            /**
+             * Size
+             * @description bytes of data in rapd3's database
+             */
+            size: number | null;
+            /** Members */
+            members: components["schemas"]["DatabaseMember"][];
+        };
         /** DatasetOut */
         DatasetOut: {
             /** Dataset Id */
@@ -558,6 +615,19 @@ export interface components {
              */
             next: string | null;
         };
+        /** DiskSpace */
+        DiskSpace: {
+            /**
+             * Free
+             * @description bytes
+             */
+            free: number;
+            /**
+             * Total
+             * @description bytes
+             */
+            total: number;
+        };
         /**
          * EventOut
          * @description One event of the log. Its other fields depend on its kind.
@@ -600,6 +670,54 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HubPlace */
+        HubPlace: {
+            /** Host */
+            host: string;
+            /** Pid */
+            pid: number;
+            /** Started */
+            started: string;
+            /** Version */
+            version: string;
+            /** Site */
+            site: string;
+            /** System */
+            system: string;
+            /**
+             * Folder
+             * @description where it keeps results and logs
+             */
+            folder: string | null;
+            /** @description of the disk that folder is on */
+            disk: components["schemas"]["DiskSpace"] | null;
+            /**
+             * Rules
+             * @description the planner's rules
+             */
+            rules: string[];
+            /**
+             * Workers At
+             * @description where workers on other machines reach it
+             */
+            workers_at: string | null;
+        };
+        /**
+         * InfrastructureOut
+         * @description What of rapd3 runs where, as the hub knows it.
+         */
+        InfrastructureOut: {
+            /** At */
+            at: string;
+            hub: components["schemas"]["HubPlace"];
+            database: components["schemas"]["DatabasePlace"];
+            messages: components["schemas"]["MessagesPlace"];
+            /** Services */
+            services: components["schemas"]["ServicePlace"][];
+            /** Workers */
+            workers: components["schemas"]["WorkerPlace"][];
+            queue: components["schemas"]["QueueCounts"];
         };
         /** JobOut */
         JobOut: {
@@ -717,6 +835,24 @@ export interface components {
             sign_in: boolean;
             /** @description who is signed in; none if no one is */
             person: components["schemas"]["Person"] | null;
+        };
+        /** MessagesPlace */
+        MessagesPlace: {
+            /** Kind */
+            kind: string;
+            /**
+             * State
+             * @description up or down
+             */
+            state: string;
+            /** Message */
+            message: string | null;
+            /** Address */
+            address: string | null;
+            /** Hosts */
+            hosts: string[];
+            /** Version */
+            version: string | null;
         };
         /** NewDataset */
         NewDataset: {
@@ -907,6 +1043,26 @@ export interface components {
              */
             used_by: string[];
         };
+        /** QueueCounts */
+        QueueCounts: {
+            /** Queued */
+            queued: number;
+            /** Running */
+            running: number;
+            /**
+             * Succeeded
+             * @description ended in the last 24 h, as are the rest
+             */
+            succeeded: number;
+            /** Negative */
+            negative: number;
+            /** Failed */
+            failed: number;
+            /** Lost */
+            lost: number;
+            /** Cancelled */
+            cancelled: number;
+        };
         /**
          * ResultContext
          * @description What a result's page shows beside the document (web design, 5.5): the result's
@@ -1023,6 +1179,56 @@ export interface components {
              */
             superseded_by: string | null;
         };
+        /** ServicePlace */
+        ServicePlace: {
+            /**
+             * Name
+             * @description sender or outlet
+             */
+            name: string;
+            /**
+             * State
+             * @description up, warning, silent, or unknown if never heard from
+             */
+            state: string;
+            /** Message */
+            message: string | null;
+            /** Host */
+            host: string | null;
+            /** Pid */
+            pid: number | null;
+            /** Started */
+            started: string | null;
+            /** Version */
+            version: string | null;
+            /**
+             * Age S
+             * @description since its last heartbeat
+             */
+            age_s: number | null;
+            /**
+             * Details
+             * @description what it does, in its own words
+             */
+            details: {
+                [key: string]: string;
+            };
+            /**
+             * Uses
+             * @description servers it relies on that the hub may not
+             */
+            uses: components["schemas"]["ServiceUses"][];
+        };
+        /** ServiceUses */
+        ServiceUses: {
+            /**
+             * Part
+             * @description what it relies on, e.g. Redis
+             */
+            part: string;
+            /** Hosts */
+            hosts: string[];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1051,6 +1257,68 @@ export interface components {
             /** Images */
             images: number;
         };
+        /** WorkerJob */
+        WorkerJob: {
+            /** Job Id */
+            job_id: string;
+            /** Pipeline */
+            pipeline: string;
+            /** Dataset Id */
+            dataset_id: string | null;
+            /**
+             * Step
+             * @description the last step it finished
+             */
+            step: string | null;
+            /** Started At */
+            started_at: string | null;
+        };
+        /** WorkerPlace */
+        WorkerPlace: {
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @description idle, busy or offline
+             */
+            state: string;
+            /** Host */
+            host: string | null;
+            /** Ready At */
+            ready_at: string | null;
+            /** Idle Since */
+            idle_since: string | null;
+            job: components["schemas"]["WorkerJob"] | null;
+            /** Takes */
+            takes: string[];
+            /**
+             * Cannot
+             * @description the pipelines it cannot run, and why
+             */
+            cannot: {
+                [key: string]: string;
+            };
+            /** Rank */
+            rank: number | null;
+            /** Cores */
+            cores: number | null;
+            /** Gpu */
+            gpu: boolean;
+            /**
+             * Programs
+             * @description each program's version
+             */
+            programs: {
+                [key: string]: string | null;
+            };
+            /**
+             * Storage
+             * @description the storage it reads, and where
+             */
+            storage: {
+                [key: string]: string;
+            };
+        };
     };
     responses: never;
     parameters: never;
@@ -1078,6 +1346,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    read_infrastructure_api_v1_infrastructure_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InfrastructureOut"];
                 };
             };
         };

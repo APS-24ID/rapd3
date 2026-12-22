@@ -18,6 +18,12 @@ export const routes: Routes = [
     loadComponent: () => import('./result/result-page').then((m) => m.ResultPage),
   },
   {
+    path: 'infrastructure',
+    title: 'rapd3 · infrastructure',
+    loadComponent: () =>
+      import('./infrastructure/infrastructure-page').then((m) => m.InfrastructurePage),
+  },
+  {
     path: '**',
     title: 'rapd3',
     loadComponent: () => import('./not-yet').then((m) => m.NotYet),

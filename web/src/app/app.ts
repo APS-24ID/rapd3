@@ -23,6 +23,7 @@ import { LiveMarkView } from './ui/live-mark';
       <a class="brand" routerLink="/">rapd3</a>
       <nav>
         <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">Datasets</a>
+        <a routerLink="/infrastructure" routerLinkActive="on">Infrastructure</a>
       </nav>
       <div class="right">
         <r-live-mark />

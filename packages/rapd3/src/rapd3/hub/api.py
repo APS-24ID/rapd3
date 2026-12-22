@@ -40,6 +40,7 @@ from rapd3.contract.files import FileRef
 from rapd3.contract.result import file_sha256
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
 from rapd3.hub.hub import BadSettings, Conflict, Hub, JobStateError, NotFound
+from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
 from rapd3.outlet.health import reading as outlet_health
@@ -361,6 +362,112 @@ def worker_dict(w: Worker) -> dict:
     }
 
 
+class DiskSpace(Out):
+    free: int = Field(description="bytes")
+    total: int = Field(description="bytes")
+
+
+class HubPlace(Out):
+    host: str
+    pid: int
+    started: str
+    version: str
+    site: str
+    system: str
+    folder: str | None = Field(description="where it keeps results and logs")
+    disk: DiskSpace | None = Field(description="of the disk that folder is on")
+    rules: list[str] = Field(description="the planner's rules")
+    workers_at: str | None = Field(description="where workers on other machines reach it")
+
+
+class DatabaseMember(Out):
+    address: str
+    role: str = Field(description="primary, secondary or not reached")
+
+
+class DatabasePlace(Out):
+    name: str
+    state: str = Field(description="up, warning or down")
+    message: str | None
+    set: str | None = Field(description="the replica set's name")
+    version: str | None
+    size: int | None = Field(description="bytes of data in rapd3's database")
+    members: list[DatabaseMember]
+
+
+class MessagesPlace(Out):
+    kind: str
+    state: str = Field(description="up or down")
+    message: str | None
+    address: str | None
+    hosts: list[str]
+    version: str | None
+
+
+class ServiceUses(Out):
+    part: str = Field(description="what it relies on, e.g. Redis")
+    hosts: list[str]
+
+
+class ServicePlace(Out):
+    name: str = Field(description="sender or outlet")
+    state: str = Field(description="up, warning, silent, or unknown if never heard from")
+    message: str | None
+    host: str | None
+    pid: int | None
+    started: str | None
+    version: str | None
+    age_s: float | None = Field(description="since its last heartbeat")
+    details: dict[str, str] = Field(description="what it does, in its own words")
+    uses: list[ServiceUses] = Field(description="servers it relies on that the hub may not")
+
+
+class WorkerJob(Out):
+    job_id: str
+    pipeline: str
+    dataset_id: str | None
+    step: str | None = Field(description="the last step it finished")
+    started_at: str | None
+
+
+class WorkerPlace(Out):
+    name: str
+    state: str = Field(description="idle, busy or offline")
+    host: str | None
+    ready_at: str | None
+    idle_since: str | None
+    job: WorkerJob | None
+    takes: list[str]
+    cannot: dict[str, str] = Field(description="the pipelines it cannot run, and why")
+    rank: int | None
+    cores: int | None
+    gpu: bool
+    programs: dict[str, str | None] = Field(description="each program's version")
+    storage: dict[str, str] = Field(description="the storage it reads, and where")
+
+
+class QueueCounts(Out):
+    queued: int
+    running: int
+    succeeded: int = Field(description="ended in the last 24 h, as are the rest")
+    negative: int
+    failed: int
+    lost: int
+    cancelled: int
+
+
+class InfrastructureOut(Out):
+    """What of rapd3 runs where, as the hub knows it."""
+
+    at: str
+    hub: HubPlace
+    database: DatabasePlace
+    messages: MessagesPlace
+    services: list[ServicePlace]
+    workers: list[WorkerPlace]
+    queue: QueueCounts
+
+
 class Person(Out):
     sub: str
     name: str
@@ -385,6 +492,7 @@ def make_app(
     sign_in: SignIn | None = None,
     local_key: str | None = None,
     outlet_beat=None,
+    infrastructure: Infrastructure | None = None,
 ) -> FastAPI:
     """The app. `worker_bus(name)` says what a worker is told of the message layer
     when it joins: on Redis, its own user and password; `prepare_worker(name)` gives,
@@ -394,7 +502,9 @@ def make_app(
     description of the API, nor the website. `site`: the website's built files,
     served at every address outside `/api/`. `sign_in`: if given, the API needs a
     session or `local_key` (module docstring). `outlet_beat()`: the outlet's heartbeat
-    as set in the message layer, or None (ADR 0016)."""
+    as set in the message layer, or None (ADR 0016). `infrastructure`: what of rapd3
+    runs where; by default, as far as the hub alone can say."""
+    places = infrastructure or Infrastructure(hub)
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
     app = FastAPI(
@@ -481,6 +591,12 @@ def make_app(
             except Exception as error:  # the message layer unreachable
                 outlet = {"ok": False, "warning": f"its heartbeat cannot be read: {error}"}
         return {"ok": True, "version": __version__, "outlet": outlet}
+
+    @api.get("/infrastructure", response_model=InfrastructureOut)
+    def read_infrastructure() -> dict:
+        """What of rapd3 runs where: the hub, its database and message layer, the
+        services beside it, its workers and its queue."""
+        return places.read()
 
     # Signing in (sign_in.py)
 
