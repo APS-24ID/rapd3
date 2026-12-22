@@ -64,6 +64,14 @@ sample_id = "sample_id"             # in the MongoDB record, not yet in the stre
 reason = "exception"
 series_id = "series_unique_id"      # the detector's id for each series it writes
 point = "arm_index"                 # which point of a multipoint record, from 0
+# Each wedge's rotation, sent as `wedges` (ADR 0018): the detector's master file
+# writes a snapshot pair's two images as if one followed the other, so the angles
+# come from here. With an offset, the images are a pair, the second half that far on.
+wedge_start = "omega_start"
+wedge_width = "delta_omega"
+wedge_offset = "pair_offset"
+exposure = "exposure"               # seconds an image
+transmission = "transmission"       # percent
 
 # The beamline's statuses, as rapd3's states. "none" marks a status that needs no
 # signal; one not listed also gives none, logged as not mapped. A failure before
@@ -83,6 +91,8 @@ aborted = "aborted"     # unconfirmed name
 [kinds]
 run = "run"
 multipoint = "run"
+snapshot = "snapshot"
+snapshot_pair = "snapshot"
 
 # Actions whose record holds one detector series per point, each a full sweep of
 # its own (ADR 0017). Each series is a dataset, known by its series id under

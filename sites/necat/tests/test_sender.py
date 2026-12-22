@@ -491,6 +491,67 @@ def test_a_collection_put_together_from_its_entries(server, tmp_path):
     assert len(f.memory) == 0  # forgotten once complete
 
 
+def test_a_snapshot_pair_is_sent_with_its_two_wedges(tmp_path):
+    config = parse(example(tmp_path))
+    requested = flat(
+        "requested",
+        action="snapshot_pair",
+        sample_name="xtal_7_sn1",
+        directory="/data/project_x",
+        num_frames="2",
+        omega_start="290.0",
+        delta_omega="1.0",
+        pair_offset="90.0",
+        exposure="0.05",
+        transmission="25.0",
+    )
+    first = interpret(config, config.streams[0], "1-0", requested)
+    body = first.signal["body"]
+    assert body["kind"] == "snapshot" and body["exposure"] == 0.05 and body["transmission"] == 25
+    assert body["wedges"] == [
+        {"start": 290.0, "width": 1.0, "images": 1},
+        {"start": 380.0, "width": 1.0, "images": 1},
+    ]
+    done = interpret(
+        config,
+        config.streams[0],
+        "1-4",
+        flat("success", action="snapshot_pair"),
+        earlier=first.values,
+    )
+    assert done.signal["body"]["wedges"] == body["wedges"]
+    assert {"wedge_start", "wedge_width", "wedge_offset"} <= set(done.carried)
+
+
+@pytest.mark.parametrize(
+    ("values", "wedges"),
+    [
+        ({"omega_start": "10", "delta_omega": "0.2", "num_frames": "900"}, [(10.0, 0.2, 900)]),
+        ({"omega_start": "10", "delta_omega": "1"}, [(10.0, 1.0, 1)]),  # one image, no count
+        ({"omega_start": "10", "delta_omega": "1", "pair_offset": "90"}, [(10, 1, 1), (100, 1, 1)]),
+        (
+            {"omega_start": "0", "delta_omega": "1", "pair_offset": "90", "num_frames": "4"},
+            [(0, 1, 2), (90, 1, 2)],
+        ),
+        ({"omega_start": "0", "delta_omega": "1", "pair_offset": "90", "num_frames": "3"}, None),
+        ({"omega_start": "0", "delta_omega": "0"}, None),
+        ({"omega_start": "x", "delta_omega": "1"}, None),
+        ({"delta_omega": "1"}, None),
+    ],
+)
+def test_wedges_come_from_the_start_width_offset_and_frames(tmp_path, values, wedges):
+    config = parse(example(tmp_path))
+    reading = interpret(
+        config,
+        config.streams[0],
+        "1-0",
+        flat("requested", directory="/d", sample_name="s", **values),
+    )
+    got = reading.signal["body"].get("wedges")
+    expected = [{"start": a, "width": w, "images": n} for a, w, n in wedges] if wedges else None
+    assert got == expected
+
+
 def test_failure_before_running_is_withdrawn(tmp_path):
     config = parse(example(tmp_path))
     stream = config.streams[0]
