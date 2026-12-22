@@ -1,5 +1,6 @@
 """The outlet (ADR 0016): rapd3's record followed by change stream on a one-node replica
-set, written as records of its own, each announced on a Redis stream."""
+set, written as records of its own; and a strip on each dataset, sent on a Redis stream
+(ADR 0019)."""
 
 import json
 import threading
@@ -20,11 +21,10 @@ from rapd3.bus.redis_bus import RedisBus
 from rapd3.cli import build_parser
 from rapd3.hub import Hub, open_store
 from rapd3.hub.api import make_app
-from rapd3.outlet import BEAT, KINDS, NOTICE, STREAM, Outlet
+from rapd3.outlet import BEAT, KINDS, STREAM, STRIP, Outlet
 from rapd3.outlet.command import main_outlet
 from rapd3.outlet.health import reading
-from rapd3.outlet.outlet import notice
-from rapd3.outlet.records import summary_record
+from rapd3.outlet.records import strip_record, summary_record
 from rapd3.runner.job import run_job
 
 PERSON = {"kind": "person", "id": "u1"}
@@ -33,6 +33,7 @@ SCHEMA_OF = {
     "dataset": "dataset-1",
     "job": "job-1",
     "result_summary": "result-summary-1",
+    "strip": "strip-1",
 }
 
 
@@ -151,10 +152,10 @@ def records(outlet: Outlet, kind: str) -> list[dict]:
     return list(outlet.target[KINDS[kind]["collection"]].find().sort("seq", 1))
 
 
-def notices(bus) -> list[dict]:
+def sent_strips(bus) -> list[dict]:
     found = []
     for message in bus.entries(STREAM):
-        assert message.type == NOTICE and message.msg_id == f"outlet-{message.body['seq']}"
+        assert message.type == STRIP and message.msg_id == f"outlet-{message.body['seq']}"
         found.append(message.body)
     return found
 
@@ -180,7 +181,8 @@ def signal(state, **extra):
 
 
 def run_reduce(hub, job, nxmx, workdir, worker="w1"):
-    hub.start_job(job.id, worker)
+    if hub.job(job.id).state == "queued":
+        hub.start_job(job.id, worker)
     offer = {
         "job_id": job.id,
         "requester": job.requester,
@@ -198,26 +200,45 @@ def run_reduce(hub, job, nxmx, workdir, worker="w1"):
 
 def all_sent(outlet: Outlet, bus) -> bool:
     state = outlet.state()
-    return state["seq"] > 0 and state["sent"] == state["seq"] and len(notices(bus)) > 0
+    return state["strip_seq"] > 0 and state["sent"] == state["strip_seq"]
+
+
+def add_dataset(hub, name: str = "a") -> str:
+    dataset, _ = hub.add_dataset(storage="local", key=f"/data/{name}.h5", first=1, last=5)
+    return dataset.id
+
+
+def queue(hub, dataset_id: str | None = None):
+    where = dataset_id or add_dataset(hub)
+    return hub.queue_job(pipeline="stub-reduce", requester=PERSON, dataset_id=where)
 
 
 # Records appearing
 
 
-def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
+def test_a_dataset_its_job_and_its_result_appear_as_records_and_a_strip(
     hub, bus, running, nxmx, tmp_path
 ):
     one = running()
+    outlet = one.outlet
+
+    def shown_as(state):  # changes close together make one strip, so wait for each
+        wait_for(lambda: [r["state"] for r in records(outlet, "strip")] == [state], state)
+
     hub.receive_signal(signal("started"), sender="sender:X")
     dataset_id = hub.store.db.datasets.find_one()["_id"]
+    shown_as("collecting")
     hub.receive_signal(signal("complete", frames_written=5), sender="sender:X")
+    shown_as("complete")
     job = hub.queue_job(pipeline="stub-reduce", requester=PERSON, dataset_id=str(dataset_id))
+    shown_as("queued")
+    hub.start_job(job.id, "w1")
+    shown_as("running")
     workdir = tmp_path / "work"
     done = run_reduce(hub, job, nxmx, workdir)
     assert done.state == "succeeded"
-    outlet = one.outlet
     wait_for(lambda: records(outlet, "result_summary"), "result summary")
-    wait_for(lambda: all_sent(outlet, bus), "notices of every record")
+    wait_for(lambda: all_sent(outlet, bus), "every strip")
     one.halt()
 
     (ds,) = records(outlet, "dataset")
@@ -243,33 +264,33 @@ def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
     assert figures["outer"]["cc_half"] == 0.998 and figures["outer"]["completeness"] == 99.5
     assert figures["mosaicity"]["definition"] == "mxi.sigma_m"
 
-    # Every record's latest sequence was announced, after it was written, in order.
-    sent = notices(bus)
-    schemas, registry = _schemas()
+    # One strip, changed in place, and sent whole each time it changed.
+    (strip,) = records(outlet, "strip")
+    check("strip", strip)
+    sent = sent_strips(bus)
     for said in sent:
-        jsonschema.Draft202012Validator(schemas["notice-1"], registry=registry).validate(said)
-    seqs = [n["seq"] for n in sent]
-    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
-    held = {(k, str(r["_id"])): r["seq"] for k in KINDS for r in records(outlet, k)}
-    last = {(n["kind"], n["id"]): n["seq"] for n in sent}
-    assert last == held
-    assert {n["group"] for n in sent} == {"smithlab"}
-    # Each says where its record stands; the job's go from queued to its end.
-    said = {k: [(n["pipeline"], n["state"]) for n in sent if n["kind"] == k] for k in KINDS}
-    assert said["dataset"][0] == (None, "collecting")
-    assert said["dataset"][-1] == (None, "complete")
-    assert said["job"][0][0] == "stub-reduce" and said["job"][-1] == ("stub-reduce", "succeeded")
-    assert set(said["result_summary"]) == {("stub-reduce", "succeeded")}
-    # The result can be shown from its notice alone; the job's own notices point to it.
-    shown = [n["show"] for n in sent if n["kind"] == "result_summary"][-1]
+        check("strip", said)
+    assert [x["seq"] for x in sent] == list(range(1, len(sent) + 1))
+    assert sent[-1] == _plain(strip) and strip["_id"] == dataset_id
+    assert [x["state"] for x in sent] == [
+        "collecting",
+        "complete",
+        "queued",
+        "running",
+        "succeeded",  # the result and the job's end are one change of the strip
+    ]
+    assert [x["pipeline"] for x in sent] == [None, None] + ["stub-reduce"] * 3
+    assert strip["result_id"] == ObjectId(done.result_id)
+    shown = strip["show"]
     assert (shown["summary"], shown["space_group"]) == ("reduce/1", "P 21 21 21")
-    assert shown["cell"][0] == 40 and shown["d_high"] == 1.8
-    assert all(n["show"] is None for n in sent if n["kind"] == "dataset")
-    assert [n["show"] for n in sent if n["kind"] == "job"][-1] is None
+    assert shown["cell"] == [40, 50, 60, 90, 90, 90] and shown["d_high"] == 1.8
+    assert (strip["results"], strip["processing"], strip["fit"]) == (1, False, None)
+    assert [x["processing"] for x in sent] == [False, False, True, True, False]
     # The detector's series id, by which remote knows the data, is on every one.
-    assert {n["series_unique_id"] for n in sent} == {"01SERIES"}
     assert {r["series_unique_id"] for k in KINDS for r in records(outlet, k)} == {"01SERIES"}
-    assert {n["dataset_id"] for n in sent} == {str(dataset_id)}
+    assert {(x["series_unique_id"], x["session_id"], x["group"]) for x in sent} == {
+        ("01SERIES", "s-42", "smithlab")
+    }
 
 
 def test_a_negative_job_carries_its_message_and_figures_reached(hub, running, nxmx, tmp_path, bus):
@@ -294,44 +315,136 @@ def test_a_negative_job_carries_its_message_and_figures_reached(hub, running, nx
     (jb,) = records(outlet, "job")
     check("job", jb)
     assert jb["outcome"]["message"] == "No lattice."
-    for kind, record in (("job", jb), ("result_summary", summary)):
-        assert notice(kind, record)["show"]["message"] == "No lattice."
+    (strip,) = records(outlet, "strip")
+    check("strip", strip)
+    assert (strip["state"], strip["show"]) == ("negative", {"message": "No lattice."})
+    assert strip["result_id"] == summary["_id"] and strip["results"] == 1
     # No signal: the dataset's beamline identifiers are null, and still valid.
     (ds,) = records(outlet, "dataset")
     check("dataset", ds)
     assert ds["session_id"] is None and ds["group"] is None and ds["series_unique_id"] is None
 
 
-def _characterised(summary: dict, outcome: str = "succeeded") -> dict:
-    result = {
-        "_id": ObjectId(),
-        "job_id": ObjectId(),
-        "dataset_id": ObjectId(),
-        "created": "2026-12-22T12:00:00.000+00:00",
-        "question": "characterise",
-        "outcome": outcome,
-        "document": {"summary_version": "characterise/1", "summary": summary},
-    }
-    record = summary_record(result, {"pipeline": "mxi-characterise"}, None)
-    return record | {"seq": 1, "written": "2026-12-22T12:00:01.000+00:00"}
+# The strip: which of a dataset's jobs and results it shows
 
 
-def _valid_notice(said: dict) -> dict:
-    schemas, registry = _schemas()
-    jsonschema.Draft202012Validator(schemas["notice-1"], registry=registry).validate(said)
-    return said["show"]
+CELL = ("a", "b", "c", "alpha", "beta", "gamma")
 
 
-def test_a_snapshots_lattice_is_in_its_record_and_its_notice():
-    def cell(a, b, c, *angles):
-        names = ("a", "b", "c", "alpha", "beta", "gamma")
-        return {k: {"value": v, "su": None} for k, v in zip(names, (a, b, c, *angles), strict=True)}
+def cell(*values) -> dict:
+    return {k: {"value": v, "su": None} for k, v in zip(CELL, values, strict=True)}
 
+
+class History:
+    """A dataset's jobs and results as rapd3's documents, in the order they are made."""
+
+    def __init__(self, kind: str = "run", state: str = "complete"):
+        self.dataset = {"_id": ObjectId(), "kind": kind, "state": state, "meta": {}}
+        self.jobs: list[dict] = []
+        self.results: list[dict] = []
+
+    def _at(self) -> str:
+        n = len(self.jobs) + len(self.results)
+        return f"2026-12-22T12:{n:02}:00.000+00:00"
+
+    def job(self, state: str, question: str = "reduce", **extra) -> dict:
+        job = {"_id": ObjectId(), "question": question, "pipeline": f"p-{question}"}
+        self.jobs.append(job | {"state": state, "queued_at": self._at()} | extra)
+        return self.jobs[-1]
+
+    def result(self, job: dict, summary: dict, outcome: str = "succeeded") -> dict:
+        question = job["question"]
+        result = {
+            "_id": ObjectId(),
+            "job_id": job["_id"],
+            "dataset_id": self.dataset["_id"],
+            "created": self._at(),
+            "question": question,
+            "outcome": outcome,
+            "document": {"summary_version": f"{question}/1", "summary": summary},
+        }
+        self.results.append(result)
+        job |= {"state": outcome, "result_id": result["_id"]}
+        return result
+
+    def reduced(self, d_high: float) -> dict:
+        return self.result(self.job("running"), {"resolution": {"d_high": d_high}})
+
+    def fitted(self, reduction: dict, r_free: float) -> dict:
+        inputs = [{"as": "mtz", "kind": "result", "job_id": str(reduction["job_id"])}]
+        r = {"before": 0.5, "after": r_free}
+        return self.result(
+            self.job("running", "fit-ligand", inputs=inputs),
+            {"refinement": {"r_work": r, "r_free": r}},
+        )
+
+    def strip(self) -> dict:
+        strip = strip_record(self.dataset, self.jobs, self.results)
+        check("strip", strip | {"seq": 1, "written": "2026-12-22T12:59:00.000+00:00"})
+        return strip
+
+
+def test_the_strip_is_the_dataset_then_its_job_until_there_is_a_success():
+    h = History(state="collecting")
+    strip = h.strip()
+    assert (strip["state"], strip["show"], strip["processing"]) == ("collecting", None, False)
+    job = h.job("queued")
+    assert (h.strip()["state"], h.strip()["show"], h.strip()["processing"]) == (
+        "queued",
+        None,
+        True,
+    )
+    job |= {"state": "running"}
+    assert h.strip()["show"] is None  # no step has finished
+    job |= {"step": "index"}
+    assert h.strip()["show"] == {"after": "index"}
+    job |= {"state": "failed", "reason": "mxi crashed"}
+    strip = h.strip()
+    assert (strip["state"], strip["show"]) == ("failed", {"message": "mxi crashed"})
+    assert (strip["results"], strip["result_id"], strip["processing"]) == (0, None, False)
+
+
+def test_the_newest_success_stays_until_a_newer_one_replaces_it():
+    h = History()
+    first = h.reduced(1.8)
+    again = h.job("running", step="index")
+    strip = h.strip()
+    assert (strip["result_id"], strip["state"]) == (first["_id"], "succeeded")
+    assert strip["show"]["d_high"] == 1.8 and strip["processing"] and strip["results"] == 1
+    negative = {"reason": "could_not_index", "message": "No lattice."}
+    h.result(again, {"negative": negative}, "negative")
+    strip = h.strip()  # a reprocess that gives nothing hides nothing, but is counted
+    assert strip["result_id"] == first["_id"] and strip["show"]["d_high"] == 1.8
+    assert (strip["results"], strip["processing"]) == (2, False)
+    second = h.reduced(1.6)
+    strip = h.strip()
+    assert (strip["result_id"], strip["show"]["d_high"]) == (second["_id"], 1.6)
+    assert strip["results"] == 3
+
+
+def test_a_ligand_fit_adds_its_r_values_to_the_reduction_it_was_made_from():
+    h = History()
+    first = h.reduced(1.8)
+    assert h.strip()["fit"] is None
+    h.fitted(first, 0.22049)
+    strip = h.strip()
+    assert strip["result_id"] == first["_id"] and strip["pipeline"] == "p-reduce"
+    assert strip["fit"] == {"r_work": 0.22, "r_free": 0.22}
+    assert strip["results"] == 1  # the fit is on the strip, not one more result
+    second = h.reduced(1.6)
+    assert h.strip()["fit"] is None  # not made from the reduction now shown
+    h.fitted(second, 0.21)
+    assert h.strip()["fit"]["r_free"] == 0.21
+
+
+def test_a_snapshots_strip_is_its_lattice():
+    h = History("snapshot")
     images = [
         {"image": 1, "omega": 290.0, "width": 1.0, "spots": 1030, "indexed": 1028},
         {"image": 2, "omega": 380.0, "width": 1.0, "spots": 923, "indexed": None},
     ]
-    record = _characterised(
+    result = h.result(
+        h.job("running", "characterise"),
         {
             "images": images,
             "lattice": {
@@ -341,11 +454,9 @@ def test_a_snapshots_lattice_is_in_its_record_and_its_notice():
             },
             "resolution_estimate": {"d": 1.984, "method": "spot extent"},
             "angles_from": "signal",
-        }
+        },
     )
-    check("result_summary", record)
-    assert record["figures"]["images"] == images and record["figures"]["cell"]["a"] == 57.684
-    assert _valid_notice(notice("result_summary", record)) == {
+    assert h.strip()["show"] == {
         "summary": "characterise/1",
         "lattice": "tP",
         "cell": [57.68, 57.68, 149.8, 90, 90, 90],
@@ -353,15 +464,16 @@ def test_a_snapshots_lattice_is_in_its_record_and_its_notice():
         "d_estimate": 1.98,
         "strategy": None,
     }
+    record = summary_record(result, {"pipeline": "mxi-characterise"}, None)
+    check("result_summary", record | {"seq": 1, "written": "2026-12-22T12:00:01.000+00:00"})
+    assert record["figures"]["images"] == images and record["figures"]["cell"]["a"] == 57.684
 
 
 def test_a_snapshot_with_no_diffraction_shows_its_message():
+    h = History("snapshot")
     negative = {"reason": "no_diffraction", "message": "No spots."}
-    record = _characterised({"images": [], "negative": negative}, "negative")
-    check("result_summary", record)
-    assert record["figures"]["lattice"] is None and record["figures"]["images"] == []
-    shown = _valid_notice(notice("result_summary", record))
-    assert shown == {"summary": "characterise/1", "message": "No spots."}
+    h.result(h.job("running", "characterise"), {"images": [], "negative": negative}, "negative")
+    assert (h.strip()["state"], h.strip()["show"]) == ("negative", {"message": "No spots."})
 
 
 # Job progress, updated in place
@@ -370,7 +482,7 @@ def test_a_snapshot_with_no_diffraction_shows_its_message():
 def test_a_jobs_progress_is_updated_in_place_with_a_new_sequence_each_step(hub, running, bus):
     one = running()
     outlet = one.outlet
-    job = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    job = queue(hub)
 
     def job_record(**want):
         def test():
@@ -386,7 +498,7 @@ def test_a_jobs_progress_is_updated_in_place_with_a_new_sequence_each_step(hub, 
     started = job_record(state="running")
     hub.record_step(job.id, 1, "w1", "index", "started")
     index = wait_for(lambda: (r := records(outlet, "job")) and r[0]["progress"] and r[0], "a step")
-    hub.record_step(job.id, 1, "w1", "index", "finished")  # the same step: no new notice
+    hub.record_step(job.id, 1, "w1", "index", "finished")  # the same step: no new record
     hub.record_step(job.id, 1, "w1", "scale", "started")
     scale = wait_for(
         lambda: (
@@ -396,7 +508,7 @@ def test_a_jobs_progress_is_updated_in_place_with_a_new_sequence_each_step(hub, 
         ),
         "the next step",
     )
-    wait_for(lambda: all_sent(outlet, bus), "every notice")
+    wait_for(lambda: all_sent(outlet, bus), "every strip")
     one.halt()
 
     check("job", scale)
@@ -404,22 +516,21 @@ def test_a_jobs_progress_is_updated_in_place_with_a_new_sequence_each_step(hub, 
     assert queued["seq"] < started["seq"] < index["seq"] < scale["seq"]
     assert index["progress"]["step"] == "index"
     assert scale["progress"]["changed"] >= index["progress"]["changed"]
-    sent = [n["seq"] for n in notices(bus) if n["kind"] == "job"]
-    assert sent == sorted(sent) and len(sent) == 4  # queued, running, index, scale
-    assert sent[-1] == scale["seq"]
+    shown = [x["show"] for x in sent_strips(bus) if x["state"] == "running"]
+    assert shown == [None, {"after": "index"}, {"after": "scale"}]
 
 
 # Restarting
 
 
-def test_a_restart_resumes_where_it_left_off_and_announces_what_it_had_not(
+def test_a_restart_resumes_where_it_left_off_and_sends_what_it_had_not(
     hub, make_outlet, running, bus, monkeypatch
 ):
     first = running()
-    a = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
-    wait_for(lambda: all_sent(first.outlet, bus), "the first notice")
+    a = queue(hub)
+    wait_for(lambda: all_sent(first.outlet, bus), "the first strip")
 
-    # A crash between committing a record and sending its notice.
+    # A crash between committing a record and sending its strip.
     sends = []
     original = Outlet.send
 
@@ -431,16 +542,16 @@ def test_a_restart_resumes_where_it_left_off_and_announces_what_it_had_not(
 
     monkeypatch.setattr(Outlet, "send", lost)
     hub.start_job(a.id, "w1")
-    wait_for(lambda: sends, "a notice that never went")
+    wait_for(lambda: sends, "a strip that never went")
     first.stop.set()
     first.thread.join(10)
     assert isinstance(first.error, ConnectionError)
     monkeypatch.setattr(Outlet, "send", original)
     state = first.outlet.state()
-    assert state["seq"] > state["sent"]  # written, never announced
+    assert state["strip_seq"] > state["sent"]  # written, never sent
 
     # While no outlet runs, rapd3 goes on.
-    b = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    b = queue(hub, add_dataset(hub, "b"))
     hub.start_job(b.id, "w2")
 
     second = running()
@@ -452,37 +563,38 @@ def test_a_restart_resumes_where_it_left_off_and_announces_what_it_had_not(
         ),
         "both jobs running",
     )
-    wait_for(lambda: all_sent(outlet, bus), "every notice")
+    wait_for(lambda: all_sent(outlet, bus), "every strip")
     second.halt()
 
-    sent = notices(bus)
+    sent = sent_strips(bus)
     seqs = [n["seq"] for n in sent]
     assert seqs == sorted(seqs)
     # Every sequence given went out at least once: none lost.
-    assert set(seqs) == set(range(1, outlet.state()["seq"] + 1))
+    assert set(seqs) == set(range(1, outlet.state()["strip_seq"] + 1))
     assert outlet.state()["since"] == state["since"]  # still writing from its first start
 
 
 def test_a_restart_with_nothing_new_sends_nothing_again(hub, running, bus):
     first = running()
-    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
-    wait_for(lambda: all_sent(first.outlet, bus), "the notice")
+    queue(hub)
+    wait_for(lambda: all_sent(first.outlet, bus), "the strip")
     first.halt()
-    count = len(notices(bus))
+    count = len(sent_strips(bus))
     second = running()
     time.sleep(1)
     second.halt()
-    assert len(notices(bus)) == count
+    assert len(sent_strips(bus)) == count
 
 
 # Writing twice
 
 
-def test_a_change_handled_twice_writes_nothing_and_announces_nothing(hub, make_outlet, bus):
+def test_a_change_handled_twice_writes_nothing_and_sends_nothing(hub, make_outlet, bus):
     outlet = make_outlet()
     outlet.prepare()
+    dataset_id = add_dataset(hub)
     with outlet.open() as stream:
-        job = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+        job = queue(hub, dataset_id)
         change = wait_for(stream.try_next, "the change")
         first = outlet.handle(change)
         record = records(outlet, "job")[0]
@@ -490,18 +602,19 @@ def test_a_change_handled_twice_writes_nothing_and_announces_nothing(hub, make_o
     assert len(first) == 1 and again == []
     assert records(outlet, "job") == [record]  # same seq, same written
     assert str(record["_id"]) == job.id
-    assert [n["seq"] for n in notices(bus)] == [record["seq"]]
+    assert sent_strips(bus) == first and first[0]["seq"] == 1
 
 
-def test_a_notice_announced_twice_is_the_same_notice(hub, running, make_outlet, bus):
+def test_a_strip_sent_twice_is_the_same_strip(hub, running, make_outlet, bus):
+    dataset_id = add_dataset(hub)
     one = running()
-    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
-    wait_for(lambda: all_sent(one.outlet, bus), "the notice")
+    queue(hub, dataset_id)
+    wait_for(lambda: all_sent(one.outlet, bus), "the strip")
     one.halt()
     outlet = make_outlet()
     outlet.target["outlet"].update_one({"_id": "state"}, {"$set": {"sent": 0}})
     again = outlet.announce()
-    first, second = notices(bus)
+    first, second = sent_strips(bus)
     assert first == second == again[0]
 
 
@@ -512,9 +625,9 @@ def test_the_stream_keeps_about_its_cap(redis_server, tmp_path):
     redis_bus = RedisBus(redis_server.url, prefix=f"rapd3:t{uuid.uuid4().hex[:8]}:", retry_s=5)
     local = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
     for i in range(1000):
-        redis_bus.add(STREAM, NOTICE, {"seq": i}, sender="outlet", maxlen=10)
+        redis_bus.add(STREAM, STRIP, {"seq": i}, sender="outlet", maxlen=10)
     for i in range(30):
-        local.add(STREAM, NOTICE, {"seq": i}, sender="outlet", maxlen=10)
+        local.add(STREAM, STRIP, {"seq": i}, sender="outlet", maxlen=10)
         local.add("other", "x", {}, sender="t")
     assert len(redis_bus.entries(STREAM)) < 200  # Redis trims about, a node at a time
     kept = [m.body["seq"] for m in local.entries(STREAM)]
@@ -525,23 +638,25 @@ def test_the_outlet_caps_its_stream(hub, running, bus, redis_server):
     one = running(stream_max=1)
     for _ in range(150):
         hub.note("test.note")  # not watched
-    for _ in range(120):
-        hub.queue_job(pipeline="stub-reduce", requester=PERSON)
-    wait_for(lambda: one.outlet.state()["sent"] == 120, "every notice", timeout=60)
+    for i in range(120):
+        queue(hub, add_dataset(hub, str(i)))
+    wait_for(lambda: one.outlet.target.strips.count_documents({"state": "queued"}) == 120, "all")
+    wait_for(lambda: all_sent(one.outlet, bus), "every strip")
     one.halt()
-    assert len(notices(bus)) < 120
+    assert len(sent_strips(bus)) < 120
 
 
 # The heartbeat
 
 
 def test_the_heartbeat_says_how_far_behind_and_what_was_sent(hub, running, bus):
+    dataset_id = add_dataset(hub)
     one = running(beat_s=0.1)
-    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
-    wait_for(lambda: all_sent(one.outlet, bus), "the notice")
+    queue(hub, dataset_id)
+    wait_for(lambda: all_sent(one.outlet, bus), "the strip")
     beat = wait_for(
         lambda: (b := json.loads(bus.get_key(BEAT) or "{}")).get("sent") == 1 and b,
-        "a heartbeat after the notice",
+        "a heartbeat after the strip",
     )
     one.halt()
     assert beat["seq"] == beat["sent"] == 1 and beat["behind_s"] < 60
@@ -595,8 +710,8 @@ def test_rapd3_outlet_runs_until_stopped(hub, redis_server, tmp_path, mongo_data
     thread.start()
     bus = RedisBus(redis_server.url, prefix=f"rapd3:{site}:", retry_s=5)
     beat = wait_for(lambda: bus.get_key(BEAT), "a heartbeat")
-    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
-    wait_for(lambda: notices(bus), "a notice")
+    queue(hub)
+    wait_for(lambda: sent_strips(bus), "a strip")
     stop.set()
     thread.join(15)
     assert done == [0] and json.loads(beat)["since"]

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/APS-24ID/rapd3/outlet/strip-1.schema.json",
+  "title": "rapd3 outlet: strip, version 1",
+  "description": "PROPOSAL, pending remote's developers. One line on a dataset, ready to show (ADR 0019): the newest successful reduction of a run, or characterisation of a snapshot. Kept in the outlet database's `strips` collection, updated in place, its ids ObjectIds there and 24-hex strings here. Each time it changes it is sent whole, as the JSON body of an `outlet.strip` message on the stream `<prefix>outlet`, at least once: replace the strip held, unless its seq is higher. On a gap in seq, read the strips past the last one handled. Fields may be added within a version; a reader ignores fields it does not know.",
+  "x-rapd3-collection": "strips",
+  "x-rapd3-page": "/datasets/{_id}",
+  "type": "object",
+  "required": ["_id", "v", "seq", "written", "series_unique_id", "session_id", "group", "state", "pipeline", "result_id", "show", "fit", "results", "processing"],
+  "properties": {
+    "_id": {"$ref": "dataset-1.schema.json#/$defs/id", "description": "rapd3's dataset id"},
+    "v": {"const": 1},
+    "seq": {"type": "integer", "minimum": 1, "description": "rises by one with every strip written, apart from the other kinds' sequence"},
+    "written": {"$ref": "dataset-1.schema.json#/$defs/time", "description": "when the outlet last wrote this strip"},
+    "series_unique_id": {"type": ["string", "null"], "description": "the detector's unique id for the series: the id to match data by; null if the signal had none"},
+    "session_id": {"type": ["string", "null"]},
+    "group": {"type": ["string", "null"]},
+    "state": {
+      "enum": ["collecting", "complete", "aborted", "queued", "running", "succeeded", "negative", "failed", "lost", "cancelled"],
+      "description": "the shown result's, always succeeded; with no success yet, the newest job's state; with no job, the dataset's (collecting, complete or aborted)"
+    },
+    "pipeline": {"type": ["string", "null"], "description": "of the shown result or job"},
+    "result_id": {
+      "oneOf": [{"$ref": "dataset-1.schema.json#/$defs/id"}, {"type": "null"}],
+      "description": "the shown result, or the newest job's negative one: page /results/{result_id}"
+    },
+    "show": {
+      "description": "what to show, rounded for display; null when there is only the state",
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/step"}, {"$ref": "#/$defs/message"}, {"$ref": "#/$defs/reduce-1"}, {"$ref": "#/$defs/characterise-1"}]
+    },
+    "fit": {
+      "description": "R-values after refinement, of the newest ligand fit made from the shown reduction",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["r_work", "r_free"],
+          "properties": {"r_work": {"$ref": "result-summary-1.schema.json#/$defs/number"}, "r_free": {"$ref": "result-summary-1.schema.json#/$defs/number"}}
+        }
+      ]
+    },
+    "results": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "how many results answer the same question, negative ones and the one shown included; above 1, there are more to see in rapd3"
+    },
+    "processing": {"type": "boolean", "description": "a job of the same question is queued or running; with a success shown, it may replace it"}
+  },
+  "$defs": {
+    "step": {
+      "description": "a running job, once a step has finished",
+      "type": "object",
+      "required": ["after"],
+      "additionalProperties": false,
+      "properties": {"after": {"type": "string", "description": "the last step that finished"}}
+    },
+    "message": {
+      "description": "why the newest job was negative, failed, lost or cancelled",
+      "type": "object",
+      "required": ["message"],
+      "additionalProperties": false,
+      "properties": {"message": {"type": ["string", "null"]}}
+    },
+    "reduce-1": {
+      "type": "object",
+      "required": ["summary", "space_group", "cell", "d_high", "completeness", "multiplicity", "i_over_sigma", "cc_half", "r_meas", "isa"],
+      "properties": {
+        "summary": {"const": "reduce/1"},
+        "space_group": {"type": ["string", "null"]},
+        "cell": {
+          "oneOf": [{"type": "null"}, {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "number"}}],
+          "description": "a, b, c in Å, alpha, beta, gamma in degrees"
+        },
+        "d_high": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "Å"},
+        "completeness": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "percent, overall"},
+        "multiplicity": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "overall"},
+        "i_over_sigma": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "overall"},
+        "cc_half": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "overall"},
+        "r_meas": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "overall, a fraction"},
+        "isa": {"$ref": "result-summary-1.schema.json#/$defs/number"}
+      },
+      "description": "the shown reduction's main figures, rounded"
+    },
+    "characterise-1": {
+      "type": "object",
+      "required": ["summary", "lattice", "cell", "indexed", "d_estimate", "strategy"],
+      "properties": {
+        "summary": {"const": "characterise/1"},
+        "lattice": {"type": ["string", "null"], "description": "e.g. tP"},
+        "cell": {
+          "oneOf": [{"type": "null"}, {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "number"}}],
+          "description": "a, b, c in Å, alpha, beta, gamma in degrees"
+        },
+        "indexed": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "the fraction of spots indexed"},
+        "d_estimate": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "Å, from the spots"},
+        "strategy": {"type": "null", "description": "always null for now: rapd3 plans none from a snapshot yet"}
+      },
+      "description": "the shown snapshot's lattice, rounded"
+    }
+  }
+}

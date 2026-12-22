@@ -141,12 +141,12 @@ The process that follows rapd3's record and writes the records that systems outs
 _Avoid_: Export, exporter, sync, mirror, publisher
 
 **Outlet record**:
-A record the outlet writes for systems outside rapd3: a dataset, a job with its progress and outcome, or a result summary, in a versioned shape those systems know. It can be written again from rapd3's record.
+A record the outlet writes for systems outside rapd3: a dataset, a job with its progress and outcome, a result summary or a strip, in a versioned shape those systems know. It can be written again from rapd3's record.
 _Avoid_: Shared record, export, copy
 
-**Notice**:
-The outlet's message, on a stream of its own, that an outlet record has been written. It is sent only once the record exists, and is the only stream an outside system served by an outlet reads.
-_Avoid_: Signal, event, notification
+**Strip**:
+The outlet record of one line on a dataset, ready to show: its newest successful result, or how far its processing has got. The outlet sends it whole, on a stream of its own, each time it changes, and only once it is written.
+_Avoid_: Notice, card, badge, summary line
 
 **Record version**:
 The number on each outlet record that names the shape it is written in. Systems read the versions they know.

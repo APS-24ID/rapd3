@@ -1,19 +1,20 @@
 """The outlet: rapd3's record, followed by change stream, written for systems outside
-rapd3 as records of their own, each announced by a notice (ADR 0016).
+rapd3 as records of their own (ADR 0016). One kind, the strip, is a line on each
+dataset ready to show, and is sent on a Redis stream whenever it changes (ADR 0019).
 
 For each change to a dataset, job or result, one transaction reads rapd3's documents,
 writes every outlet record the change touches whose content differs from what the
 outlet holds, gives each a sequence number from a counter in the outlet's state
 document, and saves the change stream's resume token there. Every such transaction
 writes that one document, so sequence numbers rise in commit order. A record whose
-content is unchanged is not written again and gets no notice, so seeing a change
-twice does no harm.
+content is unchanged is not written again, so seeing a change twice does no harm.
+Strips have a sequence of their own, with no numbers missing but those of strips
+written again before they were sent, so a gap in the stream means something was missed.
 
-After the commit, each record written gets a notice on the outlet's stream, and the
-state's `sent` moves to the last one. After a restart, every record past `sent` is
-announced again: notices are sent at least once, and a reader ignores a sequence it
-has seen. A record updated in place keeps only its latest sequence, so a reader that
-finds a gap reads the records past the last sequence it handled.
+After the commit, each strip written is sent whole on the outlet's stream, and the
+state's `sent` moves to it. After a restart, every strip past `sent` is sent again:
+strips are sent at least once, and a reader ignores a sequence it has seen. A reader
+that finds a gap reads the strips past the last sequence it handled.
 
 The outlet writes from when it was first started (`since` in its state), with no
 backfill of what rapd3 did before.
@@ -32,13 +33,20 @@ from pymongo.errors import DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
-from rapd3.outlet.records import KINDS, dataset_record, job_record, show, summary_record
+from rapd3.outlet.records import (
+    KINDS,
+    VERSION,
+    dataset_record,
+    job_record,
+    strip_record,
+    summary_record,
+)
 
 log = logging.getLogger(__name__)
 
-STREAM = "outlet"  # the notices, under the installation's prefix
+STREAM = "outlet"  # the strips, under the installation's prefix
 BEAT = "outlet:hb"  # the heartbeat key, under the installation's prefix
-NOTICE = "outlet.notice"
+STRIP = "outlet.strip"
 STATE = "outlet"  # the collection of the outlet's state document
 STREAM_MAX = 100_000
 BEAT_S = 10.0  # how often the heartbeat is set
@@ -61,23 +69,9 @@ def _plain(value: Any) -> Any:
     return str(value) if isinstance(value, ObjectId) else value
 
 
-def notice(kind: str, record: dict) -> dict:
-    """What a notice says of a record: enough to filter it, and to show where a job
-    stands and its result's main figures, without reading it. A result summary's state
-    is its outcome."""
-    return {
-        "seq": record["seq"],
-        "kind": kind,
-        "v": record["v"],
-        "id": _plain(record["_id"]),
-        "dataset_id": _plain(record["_id"] if kind == "dataset" else record.get("dataset_id")),
-        "series_unique_id": record.get("series_unique_id"),
-        "session_id": record.get("session_id"),
-        "group": record.get("group"),
-        "pipeline": record.get("pipeline"),
-        "state": record["outcome"] if kind == "result_summary" else record["state"],
-        "show": show(kind, record),
-    }
+def message(strip: dict) -> dict:
+    """A strip as it is sent: the record itself, its ids as strings."""
+    return {name: _plain(value) for name, value in strip.items()}
 
 
 def _content(doc: dict) -> dict:
@@ -86,7 +80,7 @@ def _content(doc: dict) -> dict:
 
 class Outlet:
     """Follows rapd3's database `source` and writes the outlet's database `target`,
-    both on the replica set `client` reaches; notices and the heartbeat go to `bus`."""
+    both on the replica set `client` reaches; strips and the heartbeat go to `bus`."""
 
     def __init__(
         self,
@@ -127,7 +121,7 @@ class Outlet:
             records.create_index([("series_unique_id", ASCENDING)])
             records.create_index([("session_id", ASCENDING), ("seq", ASCENDING)])
             records.create_index([("group", ASCENDING), ("seq", ASCENDING)])
-            if info["collection"] != "datasets":
+            if info["collection"] not in ("datasets", "strips"):  # theirs is `_id`
                 records.create_index([("dataset_id", ASCENDING)])
 
     def _watch(self, token):
@@ -139,7 +133,7 @@ class Outlet:
 
     def open(self):
         """The change stream, from where the outlet left off; the first time, from now.
-        Records past the last notice sent are announced first."""
+        Strips past the last one sent are announced first."""
         state = self.state()
         if state is None:
             stream = self._watch(None)
@@ -148,6 +142,7 @@ class Outlet:
                 "since": self.clock(),
                 "resume_token": stream.resume_token,
                 "seq": 0,
+                "strip_seq": 0,
                 "sent": 0,
             }
             try:
@@ -183,20 +178,20 @@ class Outlet:
 
     def handle(self, change: dict) -> list[dict]:
         """One change: its records written in one transaction with the resume token,
-        then announced. Returns the notices sent."""
+        then its strip sent. Returns the strips sent."""
         coll = change["ns"]["coll"]
         key = change["documentKey"]["_id"]
         at = _iso(change.get("wallTime")) or self.clock()
         token = change["_id"]
         with self.client.start_session() as session:
-            notices = session.with_transaction(
+            strips = session.with_transaction(
                 lambda s: self._apply(s, coll, key, at, token),
                 read_concern=ReadConcern("snapshot"),
                 write_concern=WriteConcern("majority", j=True),
             )
         self._token_kept = token
-        self.send(notices)
-        return notices
+        self.send(strips)
+        return strips
 
     def _apply(self, s, coll: str, key, at: str, token) -> list[dict]:
         src = self.source
@@ -208,24 +203,28 @@ class Outlet:
                 ("result_summary", r["_id"])
                 for r in src.results.find({"dataset_id": key}, {"_id": 1}, session=s)
             ]
+            dataset_id = key
         elif coll == "jobs":
-            touched = [("job", key)]
+            job = src.jobs.find_one({"_id": key}, {"dataset_id": 1}, session=s) or {}
+            touched, dataset_id = [("job", key)], job.get("dataset_id")
         else:
-            result = src.results.find_one({"_id": key}, {"job_id": 1}, session=s)
-            touched = [("result_summary", key)]
+            result = src.results.find_one({"_id": key}, {"job_id": 1, "dataset_id": 1}, session=s)
+            touched, dataset_id = [("result_summary", key)], (result or {}).get("dataset_id")
             if result is not None:
                 touched.append(("job", result["job_id"]))
-        notices = []
+        if dataset_id is not None:
+            touched.append(("strip", dataset_id))
+        strips = []
         for kind, record_id in touched:
             record = self._record(s, kind, record_id, at)
             if record is not None:
                 written = self._write(s, kind, record)
-                if written is not None:
-                    notices.append(written)
+                if written is not None and kind == "strip":
+                    strips.append(message(written))
         self.target[STATE].update_one(
             {"_id": "state"}, {"$set": {"resume_token": token}}, session=s
         )
-        return notices
+        return strips
 
     def _record(self, s, kind: str, record_id, at: str) -> dict | None:
         src = self.source
@@ -236,6 +235,16 @@ class Outlet:
         if kind == "dataset":
             dataset = one("datasets", record_id)
             return None if dataset is None else dataset_record(dataset)
+        if kind == "strip":
+            dataset = one("datasets", record_id)
+            if dataset is None:
+                return None
+            theirs = {"dataset_id": record_id}
+            return strip_record(
+                dataset,
+                list(src.jobs.find(theirs, session=s)),
+                list(src.results.find(theirs, session=s)),
+            )
         if kind == "job":
             job = one("jobs", record_id)
             if job is None:
@@ -257,51 +266,48 @@ class Outlet:
 
     def _write(self, s, kind: str, record: dict) -> dict | None:
         """Upsert the record on its id with the next sequence, unless the outlet already
-        holds the same content; returns its notice, if written."""
+        holds the same content; returns it as written, if it was."""
         records = self.target[KINDS[kind]["collection"]]
         held = records.find_one({"_id": record["_id"]}, session=s)
         if held is not None and _content(held) == record:
             return None
+        counter = "strip_seq" if kind == "strip" else "seq"
         state = self.target[STATE].find_one_and_update(
             {"_id": "state"},
-            {"$inc": {"seq": 1}},
+            {"$inc": {counter: 1}},
             return_document=ReturnDocument.AFTER,
             session=s,
         )
-        written = {"seq": state["seq"], "written": self.clock()}
+        written = {"seq": state[counter], "written": self.clock()}
         doc = {"_id": record["_id"], "v": record["v"], **written} | record
         records.replace_one({"_id": record["_id"]}, doc, upsert=True, session=s)
-        return notice(kind, doc)
+        return doc
 
-    # Notices
+    # Sending
 
-    def send(self, notices: list[dict]) -> None:
-        for said in notices:
+    def send(self, strips: list[dict]) -> None:
+        for strip in strips:
             self.bus.add(
                 STREAM,
-                NOTICE,
-                said,
+                STRIP,
+                strip,
                 sender="outlet",
-                v=1,
-                msg_id=f"outlet-{said['seq']}",
+                v=VERSION,
+                msg_id=f"outlet-{strip['seq']}",
                 maxlen=self.stream_max,
             )
-        if notices:
-            self.target[STATE].update_one({"_id": "state"}, {"$max": {"sent": notices[-1]["seq"]}})
+        if strips:
+            self.target[STATE].update_one({"_id": "state"}, {"$max": {"sent": strips[-1]["seq"]}})
 
     def announce(self) -> list[dict]:
-        """Every record past the last notice sent, announced in sequence."""
+        """Every strip past the last one sent, sent in sequence."""
         state = self.state()
         if state is None:
             return []
-        found = [
-            notice(kind, doc)
-            for kind, info in KINDS.items()
-            for doc in self.target[info["collection"]].find({"seq": {"$gt": state["sent"]}})
-        ]
-        found.sort(key=lambda n: n["seq"])
+        past = self.target[KINDS["strip"]["collection"]].find({"seq": {"$gt": state["sent"]}})
+        found = [message(strip) for strip in past.sort("seq", ASCENDING)]
         if found:
-            log.info("outlet: announcing %d records past %d", len(found), state["sent"])
+            log.info("outlet: sending %d strips past %d", len(found), state["sent"])
         self.send(found)
         return found
 
@@ -324,7 +330,7 @@ class Outlet:
         beat = {
             "at": self.clock(),
             "behind_s": round(self.behind_s, 3),
-            "seq": state.get("seq", 0),
+            "seq": state.get("strip_seq", 0),  # the last strip written, and sent
             "sent": state.get("sent", 0),
             "since": state.get("since"),
         }
