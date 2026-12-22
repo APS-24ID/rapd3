@@ -96,6 +96,7 @@ class NewJob(BaseModel):
         description='files besides images: {"as", "kind": "result", "job_id", "role"} '
         'or {"as", "kind": "project_file", "project_id", "name"}',
     )
+    supersedes: str | None = Field(None, description="the wrong result this job corrects")
 
 
 class Join(BaseModel):
@@ -170,10 +171,13 @@ class ResultFigures(Out):
     negative_reason: str | None = None
     negative_message: str | None = None
     lattice: str | None = Field(None, description="a characterisation's Bravais lattice, e.g. tP")
+    supersedes: str | None = Field(None, description="the wrong result this one corrects")
+    superseded_by: str | None = Field(None, description="the result that corrects this one")
 
 
 class JobOut(Out):
     job_id: str
+    supersedes: str | None = Field(None, description="the wrong result it is run to correct")
     dataset_id: str | None = None
     question: str
     pipeline: str
@@ -299,6 +303,7 @@ JOB_FIELDS = (
     "result_id",
     "inputs",
     "waiting",
+    "supersedes",
 )
 
 
@@ -306,7 +311,7 @@ def job_dict(j: Job) -> dict:
     return {"job_id": j.id} | {k: getattr(j, k) for k in JOB_FIELDS}
 
 
-def result_figures(r) -> dict | None:
+def result_figures(r, superseded_by: str | None = None) -> dict | None:
     """A result's key figures, as a list or a row shows them; the whole document is
     at `/results/{result_id}`."""
     if r is None:
@@ -327,6 +332,8 @@ def result_figures(r) -> dict | None:
         "negative_reason": r.negative_reason,
         "negative_message": (summary.get("negative") or {}).get("message"),
         "lattice": ((summary.get("lattice") or {}).get("lattice") or {}).get("lattice"),
+        "supersedes": r.document.get("supersedes"),
+        "superseded_by": superseded_by,
     }
 
 
@@ -604,7 +611,9 @@ def make_app(
             "jobs": [
                 job_dict(j)
                 | {
-                    "result": result_figures(got["results"].get(j.result_id)),
+                    "result": result_figures(
+                        got["results"].get(j.result_id), got["superseded"].get(j.result_id)
+                    ),
                     "used_by": used_by.get(j.id, []),
                 }
                 for j in got["jobs"]
@@ -648,7 +657,7 @@ def make_app(
         got = found(hub.result_context, result_id)
         entry = got["ledger"]
         return {
-            "result": result_figures(got["result"]),
+            "result": result_figures(got["result"], got["superseded_by"]),
             "job": job_dict(got["job"]) if got["job"] else None,
             "dataset": dataset_dict(got["dataset"]) if got["dataset"] else None,
             "ledger": (

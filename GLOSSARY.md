@@ -63,7 +63,7 @@ The free-R flags a project's model was refined against, kept with the project so
 _Avoid_: Test set, free flags file
 
 **Supersede**:
-What a newer result does to an older one it corrects. Both stay, and the older is never edited.
+What a newer result does to an older, wrong one it corrects. Both stay, and the older is never edited, but readers leave it out. Running a job again does not by itself supersede its earlier result.
 _Avoid_: Replace, overwrite, update
 
 ### Running work

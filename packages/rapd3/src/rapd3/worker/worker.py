@@ -244,6 +244,8 @@ class Worker:
             "settings": offer.get("settings") or {},
         }
         artefacts = (offer.get("inputs") or {}).get("artefacts") or []
+        if offer.get("supersedes"):
+            job["supersedes"] = offer["supersedes"]
         if artefacts:
             job["inputs"] = self._inputs(artefacts, workdir.parent / f"{workdir.name}.inputs")
         if dataset:

@@ -99,6 +99,8 @@ describe('the dataset page', () => {
         negative_reason: null,
         negative_message: null,
         lattice: null,
+        supersedes: null,
+        superseded_by: null,
       },
     });
     hub.reads = [{ data: processing([finished, job({ job_id: FIT_ID, pipeline: 'dimple-refine' })]), seq: 9 }];
@@ -135,6 +137,8 @@ describe('the dataset page', () => {
         negative_reason: 'could_not_index',
         negative_message: 'Could not index: 4% of 1,210 spots indexed',
         lattice: null,
+        supersedes: null,
+        superseded_by: null,
       },
     });
     const failed = job({ job_id: FIT_ID, pipeline: 'dimple-refine', state: 'failed', reason: 'cell 6% from the model’s' });

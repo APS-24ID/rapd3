@@ -547,6 +547,7 @@ class Dispatcher:
                 "inputs": {"dataset": dataset, "artefacts": artefacts},
                 "time_limit_s": job.time_limit_s,
                 "priority": job.priority,
+                "supersedes": job.supersedes,
             },
             sender=SENDER,
         )

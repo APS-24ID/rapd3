@@ -125,7 +125,9 @@ class Job(Record):
     """One job, always in exactly one stated condition (`JOB_STATES`)."""
 
     collection: ClassVar[str] = "jobs"
-    ids: ClassVar[frozenset[str]] = frozenset({"id", "dataset_id", "waits_for", "result_id"})
+    ids: ClassVar[frozenset[str]] = frozenset(
+        {"id", "dataset_id", "waits_for", "result_id", "supersedes"}
+    )
 
     id: str
     dataset_id: str | None = None
@@ -153,6 +155,8 @@ class Job(Record):
     # "job_id", "role"} or {"as", "kind": "project_file", "project_id", "name"}]
     inputs: list | None = None
     result_id: str | None = None
+    # the result this job is run to correct: its own result supersedes that one
+    supersedes: str | None = None
 
 
 @dataclass(kw_only=True)
