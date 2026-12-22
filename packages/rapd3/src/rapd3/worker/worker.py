@@ -37,6 +37,10 @@ from rapd3.worker.probe import capabilities
 log = logging.getLogger(__name__)
 
 RESULTS = "results"
+# A job the worker stops because it is stopping itself: not the job's failure, so the
+# hub queues it again rather than ending it (the hub's INTERRUPTED).
+INTERRUPTED = "interrupted"
+STOPPING = "the worker is stopping"
 
 
 class Worker:
@@ -280,7 +284,7 @@ class Worker:
                 start_new_session=True,
                 env=program_env(),
             )
-        sent, cancelled = 0, None
+        sent, cancelled, interrupted = 0, None, False
         while child.poll() is None:
             sent = self._progress(workdir, ids, sent)
             for message in self.bus.read(self.name, self.name, [self.control], block_s=0.2):
@@ -288,12 +292,15 @@ class Worker:
                     cancelled = message.body.get("reason") or "cancelled"
                 self.bus.ack(self.name, self.control, message.entry_id)
             if cancelled or stop.is_set():
-                cancelled = cancelled or "the worker is stopping"
+                interrupted = not cancelled
                 self._stop(child)
         self._progress(workdir, ids, sent)
         last_step = self._last_step(workdir)
         if cancelled:
             return ids | {"outcome": "cancelled", "step": last_step, "reason": cancelled}
+        if interrupted:
+            # Nothing wrong with the job: the hub queues it again, for this or another worker.
+            return ids | {"outcome": INTERRUPTED, "step": last_step, "reason": STOPPING}
         result, failure = workdir / "result.json", workdir / "failure.json"
         if result.exists():
             document = json.loads(result.read_text())
