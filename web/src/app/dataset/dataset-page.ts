@@ -161,6 +161,9 @@ import { PartialFigures } from './partial-figures';
               }
 
               @if (job.result; as r) {
+                @if (r.superseded_by) {
+                  <p class="note problem">This result was wrong. <a [routerLink]="['/results', r.superseded_by]">Another</a> corrects it.</p>
+                }
                 @if (r.outcome === 'negative') {
                   <p class="note">{{ r.negative_message ?? r.negative_reason }}</p>
                 } @else if (r.lattice) {

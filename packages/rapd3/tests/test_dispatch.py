@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from rapd3.contract.verify import verify
-from rapd3.hub import FINAL, Hub, open_store
+from rapd3.hub import FINAL, Hub, JobStateError, NotFound, open_store
 from rapd3.hub.dispatch import Dispatcher
 from rapd3.worker import Worker
 
@@ -148,6 +148,54 @@ def test_a_negative_answer_and_a_failure_come_back(place, running, nxmx):
         "index",
         "the index step crashed",
     )
+
+
+def test_a_job_run_to_correct_a_result_supersedes_it(place, running, nxmx):
+    hub, bus, results, dispatcher, _ = place
+    hub.add_worker("w1")
+    running(_worker(bus, results))
+    wrong = _queue(hub, nxmx)
+    _until(dispatcher, lambda: _state(hub, wrong) == "succeeded")
+    old = hub.job(wrong.id).result_id
+
+    def correct(**settings):
+        return hub.queue_job(
+            pipeline="stub-reduce",
+            dataset_id=wrong.dataset_id,
+            requester=PERSON,
+            settings=settings,
+            supersedes=old,
+        )
+
+    failed = correct(mode="failed")  # no result, so nothing is corrected
+    _until(dispatcher, lambda: _state(hub, failed) == "failed")
+    assert hub.result_context(old)["superseded_by"] is None
+    right = correct(mode="negative")
+    twice = correct()
+    _until(dispatcher, lambda: _state(hub, right) in FINAL and _state(hub, twice) in FINAL)
+    new = hub.job(right.id).result_id
+    assert _state(hub, right) == "negative" and hub.result(new)["supersedes"] == old
+    assert hub.result_context(old)["superseded_by"] == new
+    assert hub.dataset_processing(wrong.dataset_id)["superseded"] == {old: new}
+    # Both stay, and a result is corrected once.
+    assert hub.result(old)["supersedes"] is None
+    assert _state(hub, twice) == "failed" and "already superseded" in hub.job(twice.id).reason
+    with pytest.raises(JobStateError, match="already superseded"):
+        correct()
+
+
+def test_a_job_corrects_only_a_result_on_its_dataset(place, running, nxmx, tmp_path):
+    hub, bus, results, dispatcher, _ = place
+    hub.add_worker("w1")
+    running(_worker(bus, results))
+    done = _queue(hub, nxmx)
+    _until(dispatcher, lambda: _state(hub, done) == "succeeded")
+    other, _ = hub.add_dataset(storage="local", key="/data/other.h5", first=1, last=5)
+    ask = {"pipeline": "stub-reduce", "dataset_id": other.id, "requester": PERSON}
+    with pytest.raises(JobStateError, match="on dataset"):
+        hub.queue_job(**ask, supersedes=hub.job(done.id).result_id)
+    with pytest.raises(NotFound):
+        hub.queue_job(**ask, supersedes="0" * 24)
 
 
 def test_a_running_job_is_cancelled_and_its_programs_stopped(place, running, nxmx):

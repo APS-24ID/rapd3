@@ -157,6 +157,7 @@ function queued(event: HubEvent): ProcessingJob {
     partial: null,
     waiting: null,
     result_id: null,
+    supersedes: (b['supersedes'] as string | undefined) ?? null,
     inputs: null,
     result: null,
     used_by: [],

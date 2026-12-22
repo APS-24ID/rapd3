@@ -116,6 +116,7 @@ def summary_record(result: dict, job: dict | None, dataset: dict | None) -> dict
         "pipeline": (job or {}).get("pipeline"),
         "summary": name,
         "outcome": result["outcome"],
+        "supersedes": document.get("supersedes"),
         "negative": (
             {"reason": negative.get("reason"), "message": negative.get("message")}
             if negative
@@ -236,8 +237,11 @@ def dataset_summary_record(dataset: dict, jobs: list[dict], results: list[dict])
     The newest success stays until a newer one replaces it: a later job that is
     running, or that fails, does not. With no success yet it is the newest job, and
     with no job, the dataset. A run's summary is its reduction, with the R-values of a
-    ligand fit made from that reduction.
+    ligand fit made from that reduction. A result that another supersedes was wrong: it
+    is neither shown nor counted.
     """
+    wrong = {(r.get("document") or {}).get("supersedes") for r in results} - {None}
+    results = [r for r in results if str(r["_id"]) not in wrong]
     question = SUMMARY_QUESTION.get(dataset.get("kind") or "run")
     asked = sorted(
         (j for j in jobs if j["question"] == question), key=lambda j: (j["queued_at"], j["_id"])

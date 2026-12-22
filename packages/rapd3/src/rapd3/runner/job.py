@@ -286,7 +286,7 @@ def run_job(
             "inputs": recorded,
             "input_hash": "0" * 64,
         },
-        "supersedes": None,
+        "supersedes": job.get("supersedes"),
     }
     document = seal(_normalise(document))
     problems = check_result(document, held, all_files=True)

@@ -118,6 +118,14 @@ INDEXES: dict[type[Record], list[tuple[list[tuple[str, int]], dict]]] = {
         ([("record_hash", ASCENDING)], {"unique": True}),
         ([("job_id", ASCENDING)], {}),
         ([("dataset_id", ASCENDING)], {}),
+        # A result corrects one other, and is corrected once
+        (
+            [("document.supersedes", ASCENDING)],
+            {
+                "unique": True,
+                "partialFilterExpression": {"document.supersedes": {"$type": "string"}},
+            },
+        ),
     ],
     # A dataset's or a job's events in log order (`GET /events?dataset_id=`), without
     # walking the whole log

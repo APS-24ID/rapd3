@@ -65,6 +65,8 @@ describe('the dataset page’s state', () => {
       negative_reason: null,
       negative_message: null,
       lattice: null,
+      supersedes: null,
+      superseded_by: null,
     });
     expect(s.jobs[0].result?.space_group).toBe('I 2 3');
   });

@@ -56,6 +56,15 @@ describe('the result page', () => {
     expect(tiles.some((t) => t?.includes('Rmeas'))).toBe(false);
   });
 
+  it('says when a result was wrong, and which one corrects it', async () => {
+    const context = resultContext();
+    context.result.superseded_by = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const { page } = await open(hubWith(resultDocument(), context));
+    const said = page.querySelector('[role="alert"]') as HTMLElement;
+    expect(said.textContent).toContain('This result was wrong');
+    expect(said.querySelector('a')?.getAttribute('href')).toBe('/results/aaaaaaaaaaaaaaaaaaaaaaaa');
+  });
+
   it('shows the overall, inner and outer shells, and each shell by resolution, from the summary', async () => {
     const { rows, part } = await open(hubWith());
     const three = rows('Overall, inner and outer shells');

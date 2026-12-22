@@ -605,6 +605,11 @@ export interface components {
         JobOut: {
             /** Job Id */
             job_id: string;
+            /**
+             * Supersedes
+             * @description the wrong result it is run to correct
+             */
+            supersedes: string | null;
             /** Dataset Id */
             dataset_id: string | null;
             /** Question */
@@ -771,6 +776,11 @@ export interface components {
             inputs?: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Supersedes
+             * @description the wrong result this job corrects
+             */
+            supersedes?: string | null;
         };
         /** OnHub */
         OnHub: {
@@ -819,6 +829,11 @@ export interface components {
         ProcessingJob: {
             /** Job Id */
             job_id: string;
+            /**
+             * Supersedes
+             * @description the wrong result it is run to correct
+             */
+            supersedes: string | null;
             /** Dataset Id */
             dataset_id: string | null;
             /** Question */
@@ -997,6 +1012,16 @@ export interface components {
              * @description a characterisation's Bravais lattice, e.g. tP
              */
             lattice: string | null;
+            /**
+             * Supersedes
+             * @description the wrong result this one corrects
+             */
+            supersedes: string | null;
+            /**
+             * Superseded By
+             * @description the result that corrects this one
+             */
+            superseded_by: string | null;
         };
         /** ValidationError */
         ValidationError: {

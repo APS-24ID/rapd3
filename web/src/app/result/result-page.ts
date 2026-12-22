@@ -83,6 +83,12 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
       @if (error(); as e) {
         <p class="note problem" role="alert">{{ e }}</p>
       }
+      @if (context()?.result?.superseded_by; as by) {
+        <p class="note problem" role="alert">This result was wrong. <a [routerLink]="['/results', by]">Another</a> corrects it.</p>
+      }
+      @if (context()?.result?.supersedes; as wrong) {
+        <p class="note">This result corrects <a [routerLink]="['/results', wrong]">an earlier one</a> that was wrong.</p>
+      }
       @if (doc(); as r) {
         <div class="hd">
           <h1>{{ title() }}</h1>

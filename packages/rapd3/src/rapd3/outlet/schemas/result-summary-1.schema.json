@@ -6,7 +6,7 @@
   "x-rapd3-collection": "result_summaries",
   "x-rapd3-page": "/results/{_id}",
   "type": "object",
-  "required": ["_id", "v", "seq", "written", "created", "job_id", "dataset_id", "series_unique_id", "session_id", "group", "pipeline", "summary", "outcome", "negative", "figures"],
+  "required": ["_id", "v", "seq", "written", "created", "job_id", "dataset_id", "series_unique_id", "session_id", "group", "pipeline", "summary", "outcome", "supersedes", "negative", "figures"],
   "properties": {
     "_id": {"$ref": "dataset-1.schema.json#/$defs/id", "description": "rapd3's result id"},
     "v": {"const": 1},
@@ -21,6 +21,7 @@
     "pipeline": {"type": ["string", "null"]},
     "summary": {"type": "string", "pattern": "^[a-z-]+/[0-9]+$"},
     "outcome": {"enum": ["succeeded", "negative"]},
+    "supersedes": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/id"}, {"type": "null"}], "description": "the id of the wrong result this one corrects: leave that one out"},
     "negative": {
       "oneOf": [
         {"type": "null"},

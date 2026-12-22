@@ -422,6 +422,19 @@ def test_the_newest_success_stays_until_a_newer_one_replaces_it():
     assert line["results"] == 3
 
 
+def test_a_result_that_another_supersedes_is_neither_shown_nor_counted():
+    h = History()
+    wrong = h.reduced(1.47)
+    assert h.summary()["state"] == "succeeded"
+    negative = {"reason": "no_signal", "message": "No measurable signal."}
+    right = h.result(h.job("running"), {"negative": negative}, "negative")
+    assert h.summary()["result_id"] == wrong["_id"]  # only a later negative one
+    right["document"]["supersedes"] = str(wrong["_id"])
+    line = h.summary()
+    assert (line["state"], line["result_id"]) == ("negative", right["_id"])
+    assert line["show"] == {"message": "No measurable signal."} and line["results"] == 1
+
+
 def test_a_ligand_fit_adds_its_r_values_to_the_reduction_it_was_made_from():
     h = History()
     first = h.reduced(1.8)

@@ -21,6 +21,8 @@ _Amended 2026-12-06:_ what is hashed, made definite after a review of the phase 
 
 _Amended 2026-12-13:_ when the contract was built, the maintainer decided that the record hash also covers the **display blocks**. A result is written once, so hashing its blocks costs nothing, and without them a page could be shown altered tables or plots under a hash that still checks. The hash is taken over the whole stored document except `record_hash` and `annotations`, so it covers the result's ids, question, summary version and `supersedes` as well.
 
+_Amended 2026-12-22:_ how a result comes to supersede another. A job is queued with `supersedes`, naming a wrong result on the same dataset that answers the same question; its own result, success or negative, carries that id under its record hash. A result is superseded once. If the job gives no result, nothing is superseded. A reader leaves a superseded result out: the outlet neither shows it in a dataset's summary nor counts it (ADR 0019), and rapd3's pages show it with a link to the one that corrects it.
+
 ## Why
 
 Provenance listed beside a result shows how it was made, but not that the result, or anything it was built on, is unchanged since. A record hash that covers its inputs' hashes shows both: changing any earlier result breaks every hash after it. The ledger adds what the hashes cannot: that no result was removed, reordered or slipped in later. An anchor published outside the hub extends that to the hub's own operator.

@@ -314,7 +314,17 @@ class Hub:
             )
             ids = [j.result_id for j in jobs if j.result_id]
             results = {r.id: r for r in tx.find(Result, {"id": {"$in": ids}})} if ids else {}
-            return {"dataset": dataset, "jobs": jobs, "results": results}
+            superseded = {
+                r.document["supersedes"]: r.id
+                for r in results.values()
+                if r.document.get("supersedes")
+            }
+            return {
+                "dataset": dataset,
+                "jobs": jobs,
+                "results": results,
+                "superseded": superseded,
+            }
 
         return self._read(body)
 
@@ -552,6 +562,7 @@ class Hub:
         waits_for: str | None = None,
         time_limit_s: float = DEFAULT_TIME_LIMIT_S,
         inputs: list[dict] | None = None,
+        supersedes: str | None = None,
     ) -> Job:
         """A job, its settings and inputs checked against the pipeline's before it is queued.
 
@@ -559,6 +570,8 @@ class Hub:
         what it needs: `{"as", "kind": "result", "job_id", "role"}` or `{"as", "kind":
         "project_file", "project_id", "name"}`. A result input from a job not yet
         finished makes this job wait for it; the job's dataset is then that job's.
+        `supersedes` is a wrong result this job is run to correct (ADR 0007): one on the
+        same dataset, answering the same question, that nothing has corrected yet.
         """
         declared = self.find_pipeline(pipeline)
         settings = dict(settings or {})
@@ -575,6 +588,8 @@ class Hub:
             )
             if dataset is not None and tx.get(Dataset, dataset) is None:
                 raise NotFound(f"no dataset {dataset}")
+            if supersedes is not None:
+                self._check_superseded(tx, supersedes, dataset, declared.question)
             if waits is not None:
                 before = tx.get(Job, waits)
                 if before is None:
@@ -596,12 +611,30 @@ class Hub:
                 time_limit_s=time_limit_s,
                 queued_at=self.clock(),
                 inputs=checked or None,
+                supersedes=supersedes,
             )
             tx.add(job)
-            self._event(tx, "job.queued", job=job, priority=priority, waits_for=waits)
+            said = {"supersedes": supersedes} if supersedes else {}
+            self._event(tx, "job.queued", job=job, priority=priority, waits_for=waits, **said)
             return job
 
         return self._write(body)
+
+    def _check_superseded(
+        self, tx: Tx, result_id: str, dataset_id: str | None, question: str
+    ) -> None:
+        """Whether a job on this dataset and question may correct that result."""
+        wrong = tx.get(Result, result_id)
+        if wrong is None:
+            raise NotFound(f"no result {result_id}")
+        if wrong.dataset_id != dataset_id or wrong.question != question:
+            raise JobStateError(
+                f"result {result_id} answers {wrong.question} on dataset {wrong.dataset_id}, "
+                f"not {question} on {dataset_id}"
+            )
+        by = tx.find_one(Result, {"document.supersedes": result_id})
+        if by is not None:
+            raise JobStateError(f"result {result_id} is already superseded, by {by.id}")
 
     def _check_inputs(
         self,
@@ -1134,7 +1167,14 @@ class Hub:
             job = tx.get(Job, result.job_id)
             dataset = tx.get(Dataset, result.dataset_id) if result.dataset_id else None
             entry = tx.find_one(LedgerEntry, {"record_hash": result.record_hash})
-            return {"result": result, "job": job, "dataset": dataset, "ledger": entry}
+            by = tx.find_one(Result, {"document.supersedes": result.id})
+            return {
+                "result": result,
+                "job": job,
+                "dataset": dataset,
+                "ledger": entry,
+                "superseded_by": by.id if by else None,
+            }
 
         return self._read(body)
 
@@ -1212,6 +1252,12 @@ class Hub:
             problems.append(f"the result answers {document.get('question')}, not {job.question}")
         if tx.exists(Result, {"record_hash": document.get("record_hash")}):
             problems.append("a result with this record hash is already recorded")
+        if document.get("supersedes") != job.supersedes:
+            problems.append(
+                f"the result supersedes {document.get('supersedes')}, the job {job.supersedes}"
+            )
+        elif job.supersedes and tx.exists(Result, {"document.supersedes": job.supersedes}):
+            problems.append(f"result {job.supersedes} is already superseded")
         said = document.get("provenance", {}).get("execution", {}).get("outcome")
         if said != outcome:
             problems.append(f"the result's provenance says {said}, the report {outcome}")
