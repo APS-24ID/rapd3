@@ -47,6 +47,9 @@ log = logging.getLogger(__name__)
 JOB_STATES = ("queued", "running", "succeeded", "negative", "failed", "lost", "cancelled")
 FINAL = frozenset(JOB_STATES[2:])
 ANSWERS = frozenset({"succeeded", "negative"})
+# A worker's report on a job it stopped because it was stopping itself: dispatch
+# queues the job again (the worker's INTERRUPTED).
+INTERRUPTED = "interrupted"
 DEFAULT_TIME_LIMIT_S = 3600.0
 
 T = TypeVar("T")

@@ -162,6 +162,35 @@ def test_a_running_job_is_cancelled_and_its_programs_stopped(place, running, nxm
     assert _state(hub, job) == "cancelled" and time.monotonic() - started < 8
 
 
+def test_a_job_its_worker_stops_for_is_queued_again_not_cancelled(place, running, nxmx):
+    # A worker stopping (a restart, a shutdown) is no fault of the job's.
+    hub, bus, results, dispatcher, _ = place
+    hub.add_worker("w1")
+    serving = running(_worker(bus, results))
+    job = _queue(hub, nxmx, mode="slow")
+    _until(dispatcher, lambda: (results / job.dataset_id / f"{job.id}.1" / "slow.log").exists())
+    serving.stop.set()
+    _until(dispatcher, lambda: hub.job(job.id).attempt == 2)
+    serving.thread.join(20)
+    again = hub.job(job.id)
+    assert (again.state, again.attempt, again.worker) == ("queued", 2, None)
+    lost = [e for e in hub.events_after(job_id=job.id) if e["kind"] == "job.lost"]
+    assert lost[-1]["requeued"] and "the worker is stopping" in lost[-1]["reason"]
+
+
+def test_an_interrupted_attempt_is_queued_again_even_past_its_retries(place, nxmx):
+    hub, bus, _, dispatcher, _ = place
+    dispatcher.retries = 0
+    hub.add_worker("w1")
+    job = _queue(hub, nxmx)
+    hub.start_job(job.id, "w1")
+    report = {"job_id": job.id, "attempt": 1, "outcome": "interrupted", "reason": "stopping"}
+    dispatcher._finished("w1", report)
+    assert (hub.job(job.id).state, hub.job(job.id).attempt) == ("queued", 2)
+    dispatcher._finished("w1", report)  # the same report again changes nothing
+    assert (hub.job(job.id).state, hub.job(job.id).attempt) == ("queued", 2)
+
+
 def test_a_cancel_left_for_an_earlier_attempt_does_not_stop_the_running_one(place, running, nxmx):
     # The hub answers each repeated report of a lost attempt with a cancel; one can
     # still be waiting when the worker starts the next attempt of the same job.
