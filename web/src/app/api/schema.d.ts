@@ -530,10 +530,10 @@ export interface components {
             /** Locations */
             locations: components["schemas"]["LocationOut"][];
             /**
-             * Series Id
+             * Series Unique Id
              * @description the detector's unique id for the series
              */
-            series_id: string | null;
+            series_unique_id: string | null;
             /**
              * Sample Id
              * @description the sample, as the sender named it

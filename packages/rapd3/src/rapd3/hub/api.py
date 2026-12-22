@@ -140,7 +140,9 @@ class DatasetOut(Out):
     first: int | None = None
     last: int | None = None
     locations: list[LocationOut]
-    series_id: str | None = Field(None, description="the detector's unique id for the series")
+    series_unique_id: str | None = Field(
+        None, description="the detector's unique id for the series"
+    )
     sample_id: str | None = Field(None, description="the sample, as the sender named it")
     wedges: list[WedgeOut] | None = Field(
         None, description="each wedge's rotation as collected, in the file's order (ADR 0018)"
@@ -268,7 +270,7 @@ def dataset_dict(d: Dataset) -> dict:
             {"storage": loc.storage, "key": loc.key, "original": loc.original, "added": loc.added}
             for loc in d.locations
         ],
-        "series_id": (d.meta or {}).get("series_id"),
+        "series_unique_id": (d.meta or {}).get("series_unique_id"),
         "sample_id": (d.meta or {}).get("sample_id"),
         "wedges": (d.meta or {}).get("wedges"),
     }

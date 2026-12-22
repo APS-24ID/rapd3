@@ -34,7 +34,7 @@ FIELD_KEYS = (
     "frames_written",
     "expected_start",
     "reason",
-    "series_id",
+    "series_unique_id",
     "point",
     "wedge_start",
     "wedge_width",
@@ -165,8 +165,10 @@ def _series(table: dict, fields_table: dict) -> SeriesConfig:
     unknown = set(table) - {"actions", "system", "search", "search_for_s"}
     if unknown:
         raise ConfigError(f"[series] has unknown keys {sorted(unknown)}")
-    if actions and "series_id" not in fields_table:
-        raise ConfigError("[series] actions need [fields] series_id, to tell the series apart")
+    if actions and "series_unique_id" not in fields_table:
+        raise ConfigError(
+            "[series] actions need [fields] series_unique_id, to tell the series apart"
+        )
     return SeriesConfig(
         actions=frozenset(actions),
         system=str(table.get("system", "detector")),

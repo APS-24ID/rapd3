@@ -32,7 +32,7 @@ from pymongo.errors import DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
-from rapd3.outlet.records import KINDS, dataset_record, job_record, summary_record
+from rapd3.outlet.records import KINDS, dataset_record, job_record, show, summary_record
 
 log = logging.getLogger(__name__)
 
@@ -62,16 +62,21 @@ def _plain(value: Any) -> Any:
 
 
 def notice(kind: str, record: dict) -> dict:
-    """What a notice says of a record: enough to filter it without reading it."""
+    """What a notice says of a record: enough to filter it, and to show where a job
+    stands and its result's main figures, without reading it. A result summary's state
+    is its outcome."""
     return {
         "seq": record["seq"],
         "kind": kind,
         "v": record["v"],
         "id": _plain(record["_id"]),
         "dataset_id": _plain(record["_id"] if kind == "dataset" else record.get("dataset_id")),
-        "series_id": record.get("series_id"),
+        "series_unique_id": record.get("series_unique_id"),
         "session_id": record.get("session_id"),
         "group": record.get("group"),
+        "pipeline": record.get("pipeline"),
+        "state": record["outcome"] if kind == "result_summary" else record["state"],
+        "show": show(kind, record),
     }
 
 
@@ -119,7 +124,7 @@ class Outlet:
         for info in KINDS.values():
             records = self.target[info["collection"]]
             records.create_index([("seq", ASCENDING)], unique=True)
-            records.create_index([("series_id", ASCENDING)])
+            records.create_index([("series_unique_id", ASCENDING)])
             records.create_index([("session_id", ASCENDING), ("seq", ASCENDING)])
             records.create_index([("group", ASCENDING), ("seq", ASCENDING)])
             if info["collection"] != "datasets":

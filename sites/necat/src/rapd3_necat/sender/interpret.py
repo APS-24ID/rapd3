@@ -163,13 +163,13 @@ class Waiting:
     stream: str
     entry_id: str
     signal: dict[str, Any]
-    series_id: str
+    series_unique_id: str
     search: str  # the glob to look in
     until: datetime  # given up after this
 
     def as_dict(self) -> dict[str, Any]:
         return {
-            "series_id": self.series_id,
+            "series_unique_id": self.series_unique_id,
             "search": self.search,
             "until": self.until.isoformat(),
             "signal": self.signal,
@@ -181,7 +181,7 @@ class Waiting:
             stream=stream,
             entry_id=entry_id,
             signal=data["signal"],
-            series_id=data["series_id"],
+            series_unique_id=data["series_unique_id"],
             search=data["search"],
             until=datetime.fromisoformat(data["until"]),
         )
@@ -220,10 +220,10 @@ def series_id_in(path: str) -> str | None:
     return found
 
 
-def find_master(search: str, series_id: str) -> str | None:
+def find_master(search: str, series_unique_id: str) -> str | None:
     """The file matching `search` that holds this series, newest first."""
     paths = sorted(glob.glob(search), key=_mtime, reverse=True)
-    return next((p for p in paths if series_id_in(p) == series_id), None)
+    return next((p for p in paths if series_id_in(p) == series_unique_id), None)
 
 
 def _mtime(path: str) -> float:
@@ -289,7 +289,7 @@ def interpret(
     raw_kind = stream.kind or get("kind")
     series = raw_kind is not None and str(raw_kind) in config.series.actions
     if series:
-        previous, current = get("series_id", earlier), get("series_id", own)
+        previous, current = get("series_unique_id", earlier), get("series_unique_id", own)
         if previous is not None and current is not None and str(previous) != str(current):
             # The next point is armed, so the previous one has ended.
             return _signal(
@@ -347,8 +347,8 @@ def _signal(
         return reading
     body: dict[str, Any] = {"state": state, "kind": kind, "storage": config.storage_name}
     record_id = get("record_id")
-    detector_series = get("series_id")
-    series_id = detector_series if series else None  # what a point is known by
+    detector_series = get("series_unique_id")
+    series_unique_id = detector_series if series else None  # what a point is known by
 
     master = get("master_file")
     search = None
@@ -356,10 +356,10 @@ def _signal(
     if series:
         # One name per series, which a template cannot give: the beamline's own,
         # else a search of the record's directory once the series is closed.
-        if master is None and state in CLOSED and series_id and config.series.search:
+        if master is None and state in CLOSED and series_unique_id and config.series.search:
             search, template_problem = master_from_template(config.series.search, values)
             if search is not None:
-                master = find_master(search, str(series_id))
+                master = find_master(search, str(series_unique_id))
     elif master is None and config.master_file_template:
         master, template_problem = master_from_template(config.master_file_template, values)
     if master is None:
@@ -367,14 +367,14 @@ def _signal(
             # Its file is named only once it is written; the hub learns of the
             # series when it ends.
             reading.no_signal = (
-                f"master file of series {series_id} not known until written"
-                if series_id is not None
+                f"master file of series {series_unique_id} not known until written"
+                if series_unique_id is not None
                 else "no series id"
             )
             return reading
         quiet = state == "withdrawn" or (series and (state == "anticipated" or search))
         if not quiet:
-            missing = "no series id" if series and series_id is None else "no master file"
+            missing = "no series id" if series and series_unique_id is None else "no master file"
             reading.problems.append(template_problem or missing)
     else:
         relative, problem = _relative(str(master), config.storage_root)
@@ -397,8 +397,8 @@ def _signal(
 
     body["sender_ref"] = str(record_id) if record_id is not None else f"{stream.name}/{entry_id}"
     body["beamline"] = stream.beamline
-    if series and series_id is not None:
-        body["source_ids"] = {config.series.system: str(series_id)}
+    if series and series_unique_id is not None:
+        body["source_ids"] = {config.series.system: str(series_unique_id)}
     elif record_id is not None and not (series and state == "anticipated"):
         # A record's anticipation is fulfilled by its first series, whose id it
         # cannot know, so it is matched by sender_ref alone.
@@ -406,7 +406,7 @@ def _signal(
     if detector_series is not None:
         # Sent for every kind, whatever the dataset is known by: outside systems
         # identify the data by it.
-        body["series_id"] = str(detector_series)
+        body["series_unique_id"] = str(detector_series)
 
     for key in ("run_number", "puck", "sample_position", "session_id", "sample_id"):
         value = get(key)
@@ -448,11 +448,11 @@ def _signal(
             stream=stream.name,
             entry_id=entry_id,
             signal=signal,
-            series_id=str(series_id),
+            series_unique_id=str(series_unique_id),
             search=search,
             until=now + timedelta(seconds=config.series.search_for_s),
         )
-        reading.no_signal = f"waiting for the master file of series {series_id}"
+        reading.no_signal = f"waiting for the master file of series {series_unique_id}"
         return reading
     reading.signal = signal
     return reading

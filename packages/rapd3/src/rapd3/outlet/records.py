@@ -42,7 +42,7 @@ def _whose(dataset: dict | None) -> dict:
     series id, by which outside systems identify the data, its session and its group."""
     meta = (dataset or {}).get("meta") or {}
     return {
-        "series_id": meta.get("series_id"),
+        "series_unique_id": meta.get("series_unique_id"),
         "session_id": meta.get("session_id"),
         "group": meta.get("group_name"),
     }
@@ -69,7 +69,7 @@ def dataset_record(dataset: dict) -> dict:
 
 
 def job_record(job: dict, dataset: dict | None, result: dict | None, changed: str | None) -> dict:
-    """`changed`: when the job's current step began, as the outlet saw it."""
+    """`changed`: when the job's last finished step was reported, as the outlet saw it."""
     message = job.get("reason")
     if job.get("state") == "negative" and result is not None:
         negative = (result.get("document") or {}).get("summary", {}).get("negative") or {}
@@ -147,9 +147,15 @@ def _shell(shell: Any) -> dict | None:
     return {name: shell.get(field) for name, field in SHELL.items()}
 
 
+CELL = ("a", "b", "c", "alpha", "beta", "gamma")
+
+
+def _cell(cell: Any) -> dict | None:
+    return {k: _get(cell, k, "value") for k in CELL} if cell else None
+
+
 def reduce_1(summary: dict) -> dict:
     cs = summary.get("cell_symmetry") or {}
-    cell = cs.get("cell") or {}
     group = cs.get("space_group")
     stats = summary.get("statistics") or {}
     processing = summary.get("processing") or {}
@@ -157,11 +163,7 @@ def reduce_1(summary: dict) -> dict:
     images = processing.get("images_used")
     return {
         "space_group": {"number": group["number"], "symbol": group["symbol"]} if group else None,
-        "cell": (
-            {k: _get(cell, k, "value") for k in ("a", "b", "c", "alpha", "beta", "gamma")}
-            if cell
-            else None
-        ),
+        "cell": _cell(cs.get("cell")),
         "d_high": _get(summary, "resolution", "d_high"),
         "d_low": _get(stats, "overall", "d_res_low"),
         "overall": _shell(stats.get("overall")),
@@ -192,4 +194,92 @@ def _before_after(value: Any) -> dict | None:
     return {"before": value.get("before"), "after": value.get("after")}
 
 
-FIGURES = {"reduce/1": reduce_1, "fit-ligand/1": fit_ligand_1}
+def characterise_1(summary: dict) -> dict:
+    """The lattice is the highest symmetry the cell fits, in its conventional setting."""
+    lattice = summary.get("lattice") or {}
+    images = summary.get("images") or []
+    return {
+        "lattice": _get(lattice, "lattice", "lattice"),
+        "cell": _cell(_get(lattice, "lattice", "cell")),
+        "indexed_fraction": lattice.get("indexed_fraction"),
+        "d_estimate": _get(summary, "resolution_estimate", "d"),
+        "mosaicity": summary.get("mosaicity"),
+        "angles_from": summary.get("angles_from"),
+        "images": [
+            {k: image.get(k) for k in ("image", "omega", "width", "spots", "indexed")}
+            for image in images
+        ],
+    }
+
+
+FIGURES = {
+    "reduce/1": reduce_1,
+    "fit-ligand/1": fit_ligand_1,
+    "characterise/1": characterise_1,
+}
+
+
+# What a notice shows of its record at once, before the record is read: a few figures,
+# rounded for display. The record holds them all, unrounded.
+
+
+def show(kind: str, record: dict) -> dict | None:
+    if kind == "job":
+        if record["state"] in ("negative", "failed", "lost", "cancelled"):
+            return {"message": record["outcome"]["message"]}
+        progress = record["progress"]
+        return {"after": progress["step"]} if record["state"] == "running" and progress else None
+    if kind == "result_summary":
+        said = {"summary": record["summary"]}
+        if record["negative"]:
+            return said | {"message": record["negative"]["message"]}
+        return said | SHOWN.get(record["summary"], lambda _f: {})(record["figures"])
+    return None
+
+
+def _round(value: Any, digits: int) -> Any:
+    return None if value is None else round(value, digits)
+
+
+def _show_cell(cell: dict | None) -> list | None:
+    return [_round(cell[k], 2) for k in CELL] if cell else None
+
+
+def _show_reduce_1(figures: dict) -> dict:
+    overall = figures["overall"] or {}
+    return {
+        "space_group": _get(figures, "space_group", "symbol"),
+        "cell": _show_cell(figures["cell"]),
+        "d_high": _round(figures["d_high"], 2),
+        "completeness": _round(overall.get("completeness"), 1),
+        "multiplicity": _round(overall.get("multiplicity"), 1),
+        "i_over_sigma": _round(overall.get("i_over_sigma"), 1),
+        "cc_half": _round(overall.get("cc_half"), 3),
+        "r_meas": _round(overall.get("r_meas"), 3),
+        "isa": _round(figures["isa"], 1),
+    }
+
+
+def _show_fit_ligand_1(figures: dict) -> dict:
+    return {
+        "r_work": _round(_get(figures, "r_work", "after"), 3),
+        "r_free": _round(_get(figures, "r_free", "after"), 3),
+        "d_high": _round(figures["d_high"], 2),
+    }
+
+
+def _show_characterise_1(figures: dict) -> dict:
+    return {
+        "lattice": figures["lattice"],
+        "cell": _show_cell(figures["cell"]),
+        "indexed": _round(figures["indexed_fraction"], 3),
+        "d_estimate": _round(figures["d_estimate"], 2),
+        "strategy": None,  # rapd3 plans none from a snapshot yet (ADR 0018)
+    }
+
+
+SHOWN = {
+    "reduce/1": _show_reduce_1,
+    "fit-ligand/1": _show_fit_ligand_1,
+    "characterise/1": _show_characterise_1,
+}

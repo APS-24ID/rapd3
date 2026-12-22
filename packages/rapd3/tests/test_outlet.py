@@ -23,6 +23,8 @@ from rapd3.hub.api import make_app
 from rapd3.outlet import BEAT, KINDS, NOTICE, STREAM, Outlet
 from rapd3.outlet.command import main_outlet
 from rapd3.outlet.health import reading
+from rapd3.outlet.outlet import notice
+from rapd3.outlet.records import summary_record
 from rapd3.runner.job import run_job
 
 PERSON = {"kind": "person", "id": "u1"}
@@ -166,7 +168,7 @@ def signal(state, **extra):
         "sender_ref": "r1",
         "beamline": "X",
         "source_ids": {"collector": "record-17"},
-        "series_id": "01SERIES",
+        "series_unique_id": "01SERIES",
         "session_id": "s-42",
         "group_name": "smithlab",
         "run_number": 1,
@@ -252,9 +254,21 @@ def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
     last = {(n["kind"], n["id"]): n["seq"] for n in sent}
     assert last == held
     assert {n["group"] for n in sent} == {"smithlab"}
+    # Each says where its record stands; the job's go from queued to its end.
+    said = {k: [(n["pipeline"], n["state"]) for n in sent if n["kind"] == k] for k in KINDS}
+    assert said["dataset"][0] == (None, "collecting")
+    assert said["dataset"][-1] == (None, "complete")
+    assert said["job"][0][0] == "stub-reduce" and said["job"][-1] == ("stub-reduce", "succeeded")
+    assert set(said["result_summary"]) == {("stub-reduce", "succeeded")}
+    # The result can be shown from its notice alone; the job's own notices point to it.
+    shown = [n["show"] for n in sent if n["kind"] == "result_summary"][-1]
+    assert (shown["summary"], shown["space_group"]) == ("reduce/1", "P 21 21 21")
+    assert shown["cell"][0] == 40 and shown["d_high"] == 1.8
+    assert all(n["show"] is None for n in sent if n["kind"] == "dataset")
+    assert [n["show"] for n in sent if n["kind"] == "job"][-1] is None
     # The detector's series id, by which remote knows the data, is on every one.
-    assert {n["series_id"] for n in sent} == {"01SERIES"}
-    assert {r["series_id"] for k in KINDS for r in records(outlet, k)} == {"01SERIES"}
+    assert {n["series_unique_id"] for n in sent} == {"01SERIES"}
+    assert {r["series_unique_id"] for k in KINDS for r in records(outlet, k)} == {"01SERIES"}
     assert {n["dataset_id"] for n in sent} == {str(dataset_id)}
 
 
@@ -280,10 +294,74 @@ def test_a_negative_job_carries_its_message_and_figures_reached(hub, running, nx
     (jb,) = records(outlet, "job")
     check("job", jb)
     assert jb["outcome"]["message"] == "No lattice."
+    for kind, record in (("job", jb), ("result_summary", summary)):
+        assert notice(kind, record)["show"]["message"] == "No lattice."
     # No signal: the dataset's beamline identifiers are null, and still valid.
     (ds,) = records(outlet, "dataset")
     check("dataset", ds)
-    assert ds["session_id"] is None and ds["group"] is None and ds["series_id"] is None
+    assert ds["session_id"] is None and ds["group"] is None and ds["series_unique_id"] is None
+
+
+def _characterised(summary: dict, outcome: str = "succeeded") -> dict:
+    result = {
+        "_id": ObjectId(),
+        "job_id": ObjectId(),
+        "dataset_id": ObjectId(),
+        "created": "2026-12-22T12:00:00.000+00:00",
+        "question": "characterise",
+        "outcome": outcome,
+        "document": {"summary_version": "characterise/1", "summary": summary},
+    }
+    record = summary_record(result, {"pipeline": "mxi-characterise"}, None)
+    return record | {"seq": 1, "written": "2026-12-22T12:00:01.000+00:00"}
+
+
+def _valid_notice(said: dict) -> dict:
+    schemas, registry = _schemas()
+    jsonschema.Draft202012Validator(schemas["notice-1"], registry=registry).validate(said)
+    return said["show"]
+
+
+def test_a_snapshots_lattice_is_in_its_record_and_its_notice():
+    def cell(a, b, c, *angles):
+        names = ("a", "b", "c", "alpha", "beta", "gamma")
+        return {k: {"value": v, "su": None} for k, v in zip(names, (a, b, c, *angles), strict=True)}
+
+    images = [
+        {"image": 1, "omega": 290.0, "width": 1.0, "spots": 1030, "indexed": 1028},
+        {"image": 2, "omega": 380.0, "width": 1.0, "spots": 923, "indexed": None},
+    ]
+    record = _characterised(
+        {
+            "images": images,
+            "lattice": {
+                "cell": cell(57.7039, 57.6643, 149.8001, 89.88, 89.96, 90.03),
+                "lattice": {"lattice": "tP", "cell": cell(57.684, 57.684, 149.8, 90, 90, 90)},
+                "indexed_fraction": 0.99812,
+            },
+            "resolution_estimate": {"d": 1.984, "method": "spot extent"},
+            "angles_from": "signal",
+        }
+    )
+    check("result_summary", record)
+    assert record["figures"]["images"] == images and record["figures"]["cell"]["a"] == 57.684
+    assert _valid_notice(notice("result_summary", record)) == {
+        "summary": "characterise/1",
+        "lattice": "tP",
+        "cell": [57.68, 57.68, 149.8, 90, 90, 90],
+        "indexed": 0.998,
+        "d_estimate": 1.98,
+        "strategy": None,
+    }
+
+
+def test_a_snapshot_with_no_diffraction_shows_its_message():
+    negative = {"reason": "no_diffraction", "message": "No spots."}
+    record = _characterised({"images": [], "negative": negative}, "negative")
+    check("result_summary", record)
+    assert record["figures"]["lattice"] is None and record["figures"]["images"] == []
+    shown = _valid_notice(notice("result_summary", record))
+    assert shown == {"summary": "characterise/1", "message": "No spots."}
 
 
 # Job progress, updated in place
