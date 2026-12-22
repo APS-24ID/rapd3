@@ -84,9 +84,14 @@ class Mxi:
             return f"mxi {self.version} is older than {'.'.join(map(str, MINIMUM))}"
         return None
 
-    def _step(self, step: str, args: list[str], output: str) -> Path:
+    def _step(self, step: str, args: list[str], output: str, *, log: str | None = None) -> Path:
+        """One step. Its log is mxi_<step>.log, or for an output other than the
+        step's own, mxi_<step>.<output's stem>.log, so steps run per wedge keep each."""
         command = [self.executable, step, *args, "-j", str(self.threads)]
-        call = self.runner.run(command, log_name=f"mxi_{step}.log", version=self.version)
+        name = f"mxi_{step}.log"
+        if log and log != OUTPUTS.get(step):
+            name = f"mxi_{step}.{Path(log).stem}.log"
+        call = self.runner.run(command, log_name=name, version=self.version)
         if not call.ok:
             text = Path(call.log).read_text(errors="replace")
             raise MxiError(step, failure_reason(text) or "no reason given", call.returncode)
@@ -97,23 +102,41 @@ class Mxi:
 
     # The steps, in `mxi process`'s order.
 
-    def import_(self, master: Path, first: int, last: int) -> Path:
-        return self._step(
-            "import", [str(master), "--image-range", f"{first},{last}"], OUTPUTS["import"]
-        )
+    def import_(
+        self, master: Path, first: int, last: int, *, output: str = OUTPUTS["import"]
+    ) -> Path:
+        """An .rflx, or with an .expt `output` the experiment list as JSON, which a
+        pipeline may edit (as `mxi-characterise` sets each wedge's angles)."""
+        args = [str(master), "--image-range", f"{first},{last}"]
+        if output != OUTPUTS["import"]:
+            args += ["-o", output]
+        return self._step("import", args, output)
 
-    def find(self, imported: Path, *, gpu: bool) -> Path:
-        return self._step("find", [imported.name, *(["--gpu"] if gpu else [])], OUTPUTS["find"])
+    def find(self, imported: Path, *, gpu: bool, output: str = OUTPUTS["find"]) -> Path:
+        args = [imported.name, *(["--gpu"] if gpu else [])]
+        if output != OUTPUTS["find"]:
+            args += ["-o", output]
+        return self._step("find", args, output, log=output)
 
     def index(
-        self, strong: Path, *, cell: list[float] | None = None, space_group: str | None = None
+        self,
+        strong: Path,
+        *,
+        cell: list[float] | None = None,
+        space_group: str | None = None,
+        max_cell: float | None = None,
+        output: str = OUTPUTS["index"],
     ) -> Path:
         args = [strong.name]
+        if max_cell is not None:
+            args += ["--max-cell", f"{max_cell:g}"]
         if cell:
             args += ["--unit-cell", ",".join(f"{v:g}" for v in cell)]
             if space_group:
                 args += ["--space-group", space_group]
-        return self._step("index", args, OUTPUTS["index"])
+        if output != OUTPUTS["index"]:
+            args += ["-o", output]
+        return self._step("index", args, output, log=output)
 
     def refine(self, indexed: Path) -> Path:
         return self._step("refine", [indexed.name], OUTPUTS["refine"])
