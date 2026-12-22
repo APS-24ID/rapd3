@@ -442,8 +442,11 @@ class SentinelCluster:
                 f"{listen}bind 127.0.0.1\ndir {conf.parent}\n"
                 f"logfile {conf.parent / 'sentinel.log'}\n"
                 f"sentinel monitor {MASTER} 127.0.0.1 {first.port} 2\n"
-                f"sentinel down-after-milliseconds {MASTER} 500\n"
-                f"sentinel failover-timeout {MASTER} 4000\n"
+                # Long enough that a busy machine's slow answer is not taken for a
+                # dead master: at 500 ms a second failover could follow the first,
+                # losing what had been written in between.
+                f"sentinel down-after-milliseconds {MASTER} 3000\n"
+                f"sentinel failover-timeout {MASTER} 8000\n"
                 f"sentinel parallel-syncs {MASTER} 2\n"
             )
             process = subprocess.Popen(
