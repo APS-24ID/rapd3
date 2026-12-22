@@ -196,7 +196,7 @@ describe('the result page', () => {
     expect(page.querySelector('.cell')?.textContent).toContain('tetragonal primitive');
     const tiles = [...page.querySelectorAll('.kf > div')].map((d) => d.textContent?.trim());
     expect(tiles[0]).toContain('tP');
-    expect(tiles[1]).toContain('100%');
+    expect(tiles[1]).toContain('99.8%');
     expect(tiles[1]).toContain('image 1');
     expect(tiles[2]).toContain('2.0 Å');
     expect(tiles[3]).toContain('1,953');

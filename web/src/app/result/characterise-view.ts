@@ -152,8 +152,9 @@ export class CharacteriseView {
   protected readonly num = fixed;
   protected readonly n = count;
 
+  /** One decimal, so 99.8% is not shown as 100%. */
   protected pct(f: number): string {
-    return `${Math.round(f * 100)}%`;
+    return `${fixed(f * 100, 1)}%`;
   }
 
   protected cellText(a: LatticeChoice): string {
