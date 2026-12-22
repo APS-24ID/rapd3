@@ -25,7 +25,7 @@
     "started_at": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/time"}, {"type": "null"}]},
     "ended_at": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/time"}, {"type": "null"}]},
     "progress": {
-      "description": "the current step and when it began; null before the first step",
+      "description": "the last step that finished, and when; null before the first",
       "oneOf": [
         {"type": "null"},
         {

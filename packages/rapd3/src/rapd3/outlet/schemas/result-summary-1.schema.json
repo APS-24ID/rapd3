@@ -41,6 +41,10 @@
     {
       "if": {"properties": {"summary": {"const": "fit-ligand/1"}}},
       "then": {"properties": {"figures": {"$ref": "#/$defs/fit-ligand-1"}}}
+    },
+    {
+      "if": {"properties": {"summary": {"const": "characterise/1"}}},
+      "then": {"properties": {"figures": {"$ref": "#/$defs/characterise-1"}}}
     }
   ],
   "$defs": {
@@ -122,6 +126,32 @@
               "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}}
             }
           ]
+        }
+      }
+    },
+    "characterise-1": {
+      "type": "object",
+      "required": ["lattice", "cell", "indexed_fraction", "d_estimate", "mosaicity", "angles_from", "images"],
+      "properties": {
+        "lattice": {"type": ["string", "null"], "description": "the highest-symmetry Bravais lattice the cell fits, e.g. tP"},
+        "cell": {"$ref": "#/$defs/reduce-1/properties/cell", "description": "in that lattice's conventional setting"},
+        "indexed_fraction": {"$ref": "#/$defs/number", "description": "of the spots of the image the lattice is from"},
+        "d_estimate": {"$ref": "#/$defs/number", "description": "Å, from the spots"},
+        "mosaicity": {"$ref": "#/$defs/number", "description": "degrees"},
+        "angles_from": {"enum": ["signal", "master", null], "description": "whether the images' angles are the collection's or the master file's, which may be wrong for a pair"},
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["image", "omega", "width", "spots", "indexed"],
+            "properties": {
+              "image": {"type": "integer", "minimum": 1},
+              "omega": {"type": "number", "description": "degrees, at its start"},
+              "width": {"type": "number", "description": "degrees"},
+              "spots": {"type": "integer"},
+              "indexed": {"type": ["integer", "null"]}
+            }
+          }
         }
       }
     },

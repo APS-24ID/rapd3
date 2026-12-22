@@ -32,7 +32,7 @@ from pymongo.errors import DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
-from rapd3.outlet.records import KINDS, dataset_record, job_record, summary_record
+from rapd3.outlet.records import KINDS, dataset_record, job_record, show, summary_record
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +63,8 @@ def _plain(value: Any) -> Any:
 
 def notice(kind: str, record: dict) -> dict:
     """What a notice says of a record: enough to filter it, and to show where a job
-    stands, without reading it. A result summary's state is its outcome."""
+    stands and its result's main figures, without reading it. A result summary's state
+    is its outcome."""
     return {
         "seq": record["seq"],
         "kind": kind,
@@ -75,6 +76,7 @@ def notice(kind: str, record: dict) -> dict:
         "group": record.get("group"),
         "pipeline": record.get("pipeline"),
         "state": record["outcome"] if kind == "result_summary" else record["state"],
+        "show": show(kind, record),
     }
 
 
