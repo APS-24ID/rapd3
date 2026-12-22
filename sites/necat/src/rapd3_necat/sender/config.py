@@ -72,6 +72,27 @@ class SeriesConfig:
 
 
 @dataclass(frozen=True)
+class FilesConfig:
+    """The statuses of the entry that says what became of a series' files.
+
+    The beamline writes one for each series some time after its scan ends, naming its
+    master file. A collection's `complete` is held for it, for up to `wait_s`; after
+    that, or if the beamline gives the files up as late, it is sent as it would be
+    without one. With no `ready` status nothing is held.
+    """
+
+    ready: str | None = None
+    timeout: str | None = None
+    error: str | None = None
+    wait_s: float = 180.0
+
+    def outcome(self, status: object) -> str | None:
+        """`ready`, `timeout` or `error`, or None for any other status."""
+        names = {self.ready: "ready", self.timeout: "timeout", self.error: "error"}
+        return None if status is None else names.get(str(status))
+
+
+@dataclass(frozen=True)
 class Rapd3Target:
     """rapd3's Redis, where the sender adds its signals (decision 39): one server, or
     Sentinels and the master's name, `redis+sentinel://S1,S2,S3/MASTER/0`."""
@@ -119,6 +140,7 @@ class SenderConfig:
     states: dict[str, str] = field(default_factory=dict)
     kinds: dict[str, str] = field(default_factory=dict)
     series: SeriesConfig = field(default_factory=SeriesConfig)
+    files: FilesConfig = field(default_factory=FilesConfig)
     rapd3: Rapd3Target | None = None  # where signals go; without it the sender only logs
 
     def password(self) -> str | None:
@@ -174,6 +196,28 @@ def _series(table: dict, fields_table: dict) -> SeriesConfig:
         system=str(table.get("system", "detector")),
         search=table.get("search"),
         search_for_s=float(table.get("search_for_s", 120)),
+    )
+
+
+def _files(table: dict, fields_table: dict) -> FilesConfig:
+    unknown = set(table) - {"ready", "timeout", "error", "wait_s"}
+    if unknown:
+        raise ConfigError(f"[files] has unknown keys {sorted(unknown)}")
+    if not table:
+        return FilesConfig()
+    if not table.get("ready"):
+        raise ConfigError("[files] needs ready, the status that names a series' master file")
+    missing = {"state", "series_unique_id", "master_file"} - set(fields_table)
+    if missing:
+        raise ConfigError(f"[files] needs [fields] {', '.join(sorted(missing))}")
+    names = [table[k] for k in ("ready", "timeout", "error") if table.get(k)]
+    if len(set(names)) != len(names):
+        raise ConfigError("[files] ready, timeout and error must be different statuses")
+    return FilesConfig(
+        ready=table["ready"],
+        timeout=table.get("timeout"),
+        error=table.get("error"),
+        wait_s=float(table.get("wait_s", 180)),
     )
 
 
@@ -255,6 +299,7 @@ def parse(site: dict) -> SenderConfig:
     series = _series(site.get("series", {}), fields_table)
     return SenderConfig(
         series=series,
+        files=_files(site.get("files", {}), fields_table),
         rapd3=target,
         beamline=default_beamline,
         redis_url=url,

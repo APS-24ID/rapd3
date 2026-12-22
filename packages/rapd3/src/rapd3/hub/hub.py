@@ -406,7 +406,7 @@ class Hub:
                 tx.add(dataset)
                 self._dataset_event(tx, dataset, state)
                 return f"new dataset {dataset.id}, {dataset.state}"
-            return self._advance(tx, dataset, state, meta)
+            return self._advance(tx, dataset, state, meta, storage, key)
 
         return self._write(write)
 
@@ -417,9 +417,12 @@ class Hub:
                 return found
         return tx.find_one(Dataset, _at(storage, key, original=True))
 
-    def _advance(self, tx: Tx, dataset: Dataset, state: str, meta: dict) -> str:
+    def _advance(
+        self, tx: Tx, dataset: Dataset, state: str, meta: dict, storage: str, key: str
+    ) -> str:
         """A later signal for a dataset the hub holds: the state moves on, or the
-        signal is dropped as behind it (section 3.3)."""
+        signal is dropped as behind it (section 3.3). The file a closing signal names
+        replaces the one expected before it was written."""
         now, was = dataset.state, dataset.meta or {}
         if now == "complete":
             if state == "aborted":
@@ -432,6 +435,19 @@ class Hub:
         stale = (meta.get("frames_written") or 0) <= (was.get("frames_written") or 0)
         if state == "progress" and stale:
             return f"dropped: progress for dataset {dataset.id} is stale"
+        original = next(loc for loc in dataset.locations if loc.original)
+        moved = (original.storage, original.key) != (storage, key)
+        if state in ("complete", "aborted") and moved:
+            holder = tx.find_one(Dataset, _at(storage, key))
+            if holder is None:
+                dataset.locations = [
+                    Location(storage=storage, key=key, original=True, added=self.clock())
+                    if loc.original
+                    else loc
+                    for loc in dataset.locations
+                ]
+            elif holder.id != dataset.id:
+                log.warning("dataset %s: its file is dataset %s's", dataset.id, holder.id)
         dataset.meta = was | meta
         dataset.state = signals.DATASET_STATE[state]
         self._dataset_event(tx, dataset, state, corrected=now == "aborted" or None)

@@ -84,8 +84,9 @@ Anything else goes in `extras` until a consumer needs it.
 
 A job whose crystal says no is `negative`; software trouble is `failed`, with no summary.
 
-- `negative.reason` is one of `no_diffraction`, `too_few_spots`, `could_not_index`, `could_not_integrate`, `too_few_reflections`, `scaling_failed`, `merge_failed`.
+- `negative.reason` is one of `no_diffraction`, `too_few_spots`, `could_not_index`, `could_not_integrate`, `too_few_reflections`, `scaling_failed`, `no_signal`, `merge_failed`.
 - `negative.message` is a sentence for a person.
+- `no_signal` (added 2026-12-22): the data scaled, but CC½ in the lowest-resolution shell is below the limit that cuts the resolution (0.3 unless set), so no resolution would pass; or, where there is no CC½, the mean I/σ(I) is below 1. The summary keeps its statistics and gives no resolution.
 - The summary is filled as far as the job got: a dataset that indexed but would not integrate still has its cell.
 - A new reason is a new optional value. A reader that meets a reason it does not know shows it as "other" with the message.
 

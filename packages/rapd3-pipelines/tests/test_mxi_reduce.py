@@ -316,6 +316,44 @@ def test_no_spots_is_no_diffraction(fake_mxi, master, tmp_path):
     assert done.document["summary"]["negative"]["reason"] == "no_diffraction"
 
 
+def _with(inner, overall=9.0) -> dict:
+    return {"statistics": {"inner": {"cc_half": inner}, "overall": {"mean_i_over_sigma": overall}}}
+
+
+@pytest.mark.parametrize(
+    ("inner", "overall", "said"),
+    [
+        (0.946, 4.9, None),
+        (0.3, 0.5, None),  # CC½ decides where there is one
+        (0.29, 9.0, "CC½ is 0.29"),
+        (-0.0044, -0.22, "CC½ is 0.00"),  # a real dataset with almost no diffraction
+        (None, 1.0, None),
+        (None, 0.4, "I/σ(I) is 0.4"),
+        (None, None, None),
+    ],
+)
+def test_data_with_no_signal_even_at_low_resolution_are_told_apart(inner, overall, said):
+    message = s.no_signal(_with(inner, overall), 0.3)
+    assert message is None if said is None else said in message
+
+
+def test_the_recorded_run_has_signal_and_the_limit_is_the_settings(steps):
+    summary = summarise(steps)
+    assert s.no_signal(summary, 0.3) is None
+    assert s.no_signal(summary, 0.9999) is not None
+
+
+def test_scaled_data_with_no_signal_are_a_negative_result(fake_mxi, master, tmp_path):
+    done = run_job(MxiReduce, _job(master, cc_half_limit=0.99999), tmp_path / "w")
+    assert done.outcome == "negative", done.problems
+    summary = done.document["summary"]
+    assert summary["negative"]["reason"] == "no_signal"
+    assert "lowest-resolution shell" in summary["negative"]["message"]
+    assert summary["statistics"]["inner"]["cc_half"] is not None  # the figures that say so
+    assert summary.get("resolution") is None
+    assert [f["role"] for f in done.document["files"]] == ["log"]
+
+
 def test_a_crash_is_a_failure_not_an_answer(fake_mxi, master, tmp_path):
     fake_mxi.setenv("FAKE_MXI_CRASH", "integrate")
     done = run_job(MxiReduce, _job(master), tmp_path / "w")

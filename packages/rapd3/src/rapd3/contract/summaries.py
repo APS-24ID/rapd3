@@ -74,6 +74,7 @@ class Reduce1(Summary):
             "could_not_integrate",
             "too_few_reflections",
             "scaling_failed",
+            "no_signal",
             "merge_failed",
         }
     )

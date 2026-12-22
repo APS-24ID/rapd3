@@ -1,6 +1,6 @@
 # A multipoint record is one dataset per point, ended by the next point's arming
 
-*Decided by the maintainer on 2026-12-21, after looking at five multipoint collections in the sender's log and their files.*
+*Decided by the maintainer on 2026-12-21, after looking at five multipoint collections in the sender's log and their files. Amended 2026-12-22 by ADR 0020: a point is complete when its files are announced, under the name given then; its files are looked for only if they are not.*
 
 Some collection software can collect several points on one crystal under one request. Each point is a full rotation sweep of its own, with the request's frame count and the same start and range, written by the detector as its own series with its own master file. rapd3 treats each point as its own **dataset** of kind `run`:
 

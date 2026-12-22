@@ -62,7 +62,7 @@ Paths are relative to the named storage location, so a worker that mounts it els
 | `complete` | All frames are written and the file is closed | `frames_written`, `modified` |
 | `aborted` | Collection stopped early and the file was closed short | `frames_written`, `modified`, `reason?` |
 
-For one dataset the order is `started`, any number of `progress`, then one of `complete` or `aborted`. Only the last is required: a sender may go straight to `complete`, as phase 1's senders will. Files deleted or moved after collection are not signalled; that is about storage, which rapd3 does not watch.
+For one dataset the order is `started`, any number of `progress`, then one of `complete` or `aborted`. Files named with the last replace those named earlier (ADR 0020). Only the last is required: a sender may go straight to `complete`, as phase 1's senders will. Files deleted or moved after collection are not signalled; that is about storage, which rapd3 does not watch.
 
 **Anticipated and withdrawn (decided 2026-12-02).** Before collection, a sender may say what is coming:
 

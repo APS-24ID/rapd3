@@ -105,6 +105,17 @@ system = "detector"
 search = "{directory}/{sample_name}_*.nxs"
 search_for_s = 120
 
+# The entry, some time after a scan ends, that says what became of a series' files:
+# written, with the master file's path; late; or failed, with a reason (ADR 0020).
+# A collection's `complete` waits for it, for at most wait_s, and then, or if they
+# are late, is sent with the file name made or searched for as above. Leave this
+# section out if the beamline writes no such entry.
+[files]
+ready = "files_ready"
+timeout = "files_timeout"
+error = "files_error"
+wait_s = 180
+
 # rapd3's Redis, where signals are sent (decision 39). Leave this section out and
 # the sender only logs. The user is made by an administrator, on every server, from
 # `rapd3 redis --site necat --sender rapd3-sender-a`. The url is one server,
