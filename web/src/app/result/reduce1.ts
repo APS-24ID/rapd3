@@ -131,5 +131,6 @@ export const NEGATIVE_REASONS: Record<string, string> = {
   could_not_integrate: 'Could not integrate',
   too_few_reflections: 'Too few reflections',
   scaling_failed: 'Scaling failed',
+  no_signal: 'No measurable signal',
   merge_failed: 'Merging failed',
 };
