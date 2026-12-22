@@ -62,7 +62,8 @@ def _plain(value: Any) -> Any:
 
 
 def notice(kind: str, record: dict) -> dict:
-    """What a notice says of a record: enough to filter it without reading it."""
+    """What a notice says of a record: enough to filter it, and to show where a job
+    stands, without reading it. A result summary's state is its outcome."""
     return {
         "seq": record["seq"],
         "kind": kind,
@@ -72,6 +73,8 @@ def notice(kind: str, record: dict) -> dict:
         "series_id": record.get("series_id"),
         "session_id": record.get("session_id"),
         "group": record.get("group"),
+        "pipeline": record.get("pipeline"),
+        "state": record["outcome"] if kind == "result_summary" else record["state"],
     }
 
 

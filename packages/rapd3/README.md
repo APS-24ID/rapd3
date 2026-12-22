@@ -476,7 +476,8 @@ rapd3 outlet --data ~/.local/share/rapd3 --redis redis://rapd3-outlet@HOST:6379/
   handled. Their `msg_id` is `outlet-<seq>`.
 - It writes from when it was first started, with no backfill.
 - Every record and notice carries `series_id`, the detector's unique id for the
-  series, by which a reader matches rapd3's records to the data it knows.
+  series, by which a reader matches rapd3's records to the data it knows. A
+  notice also carries the record's `pipeline` and `state`.
 - Its heartbeat, `<prefix>outlet:hb`, says how far behind rapd3's newest change
   it is and the last sequence written and sent. `/api/v1/health` shows it under
   `outlet`, with a warning when it has been silent for a minute or is more than

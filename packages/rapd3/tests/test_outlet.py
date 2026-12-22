@@ -252,6 +252,12 @@ def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
     last = {(n["kind"], n["id"]): n["seq"] for n in sent}
     assert last == held
     assert {n["group"] for n in sent} == {"smithlab"}
+    # Each says where its record stands; the job's go from queued to its end.
+    said = {k: [(n["pipeline"], n["state"]) for n in sent if n["kind"] == k] for k in KINDS}
+    assert said["dataset"][0] == (None, "collecting")
+    assert said["dataset"][-1] == (None, "complete")
+    assert said["job"][0][0] == "stub-reduce" and said["job"][-1] == ("stub-reduce", "succeeded")
+    assert set(said["result_summary"]) == {("stub-reduce", "succeeded")}
     # The detector's series id, by which remote knows the data, is on every one.
     assert {n["series_id"] for n in sent} == {"01SERIES"}
     assert {r["series_id"] for k in KINDS for r in records(outlet, k)} == {"01SERIES"}
