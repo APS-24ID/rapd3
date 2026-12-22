@@ -4,7 +4,7 @@ The record shapes (`records.py`, `schemas/`) are a proposal, pending remote's
 developers.
 """
 
-from rapd3.outlet.outlet import BEAT, STREAM, STRIP, Outlet
+from rapd3.outlet.outlet import BEAT, STREAM, SUMMARY, Outlet
 from rapd3.outlet.records import KINDS, VERSION
 
-__all__ = ["BEAT", "KINDS", "STREAM", "STRIP", "VERSION", "Outlet"]
+__all__ = ["BEAT", "KINDS", "STREAM", "SUMMARY", "VERSION", "Outlet"]

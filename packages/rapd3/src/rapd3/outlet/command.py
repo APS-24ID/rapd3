@@ -21,7 +21,7 @@ def add_parser(commands) -> None:
         "outlet",
         help="write rapd3's record for systems outside rapd3",
         description="Follow rapd3's database and write dataset, job, result-summary "
-        "and strip records into a database of their own, and send each strip on a Redis stream "
+        "and dataset-summary records, and send each dataset summary on a Redis stream "
         "(ADRs 0016 and 0019). The records' shapes are a proposal, pending remote's developers.",
     )
     _data(outlet)
@@ -40,9 +40,15 @@ def add_parser(commands) -> None:
         help=f"the outlet's own database, on the same replica set (default: {DEFAULT_TARGET})",
     )
     outlet.add_argument(
+        "--summaries-database",
+        metavar="NAME",
+        help="keep the dataset summaries (collection rapd3_summaries) in this database of "
+        "the same replica set, such as their reader's own; default: the outlet's",
+    )
+    outlet.add_argument(
         "--redis",
         metavar="URL",
-        help="where strips and the heartbeat go, as for `rapd3 start --redis`, the "
+        help="where summaries and the heartbeat go, as for `rapd3 start --redis`, the "
         "outlet's own user; default: the local message layer in --data",
     )
     _redis_tls_options(outlet)
@@ -51,7 +57,7 @@ def add_parser(commands) -> None:
         "--stream-max",
         type=int,
         default=STREAM_MAX,
-        help=f"about how many strips the stream keeps (default: {STREAM_MAX})",
+        help=f"about how many summaries the stream keeps (default: {STREAM_MAX})",
     )
     outlet.add_argument("--no-log-file", action="store_true", help="log to stderr alone")
     outlet.set_defaults(func=main_outlet)
@@ -74,9 +80,13 @@ def main_outlet(args: argparse.Namespace, stop: threading.Event | None = None) -
     place = Place(args.data)
     _logging(None if args.no_log_file else place.data / "logs" / "outlet.log")
     url, source = _database(args)
-    if source == args.outlet_database:
-        print("rapd3 outlet: --outlet-database must not be rapd3's own", file=sys.stderr)
-        return 2
+    for option, given in (
+        ("--outlet-database", args.outlet_database),
+        ("--summaries-database", args.summaries_database),
+    ):
+        if given == source:
+            print(f"rapd3 outlet: {option} must not be rapd3's own", file=sys.stderr)
+            return 2
     try:
         bus = place.bus(args)
         client = client_for(url)
@@ -90,7 +100,14 @@ def main_outlet(args: argparse.Namespace, stop: threading.Event | None = None) -
         without_password(url),
         args.outlet_database,
     )
-    outlet = Outlet(client, source, args.outlet_database, bus, stream_max=args.stream_max)
+    outlet = Outlet(
+        client,
+        source,
+        args.outlet_database,
+        bus,
+        summaries=args.summaries_database,
+        stream_max=args.stream_max,
+    )
     try:
         while not stop.is_set():
             try:
