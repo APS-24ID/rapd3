@@ -122,6 +122,28 @@ def test_a_signal_the_hub_cannot_act_on_is_refused_with_its_reason(hub):
     assert hub.datasets() == [] and hub.anticipations() == []
 
 
+def test_a_snapshot_keeps_its_wedges_and_bad_wedges_are_refused(hub):
+    wedges = [{"start": 290.0, "width": 1.0, "images": 1}, {"start": 380, "width": 1, "images": 1}]
+    hub.receive_signal(
+        signal("complete", kind="snapshot", wedges=wedges, exposure=0.05, transmission=25.0),
+        sender=SENDER,
+    )
+    (dataset,) = hub.datasets()
+    assert dataset.kind == "snapshot" and dataset.meta["wedges"] == wedges
+    assert dataset.meta["exposure"] == 0.05 and dataset.meta["transmission"] == 25.0
+    for bad, reason in [
+        ([], "wedges is not a list of wedges"),
+        ([{"start": 0, "width": 1}], "wedge 0 is not {start, width, images}"),
+        ([{"start": 0, "width": 0, "images": 1}], "wedge 0 needs a start, a width above 0"),
+        ([{"start": 0, "width": 1, "images": 1.5}], "wedge 0 needs"),
+        ([{"start": "0", "width": 1, "images": 1}], "wedge 0 needs"),
+    ]:
+        assert hub.receive_signal(
+            signal("complete", ref="r2", wedges=bad), sender=SENDER
+        ).startswith(f"refused: {reason}")
+    assert len(hub.datasets()) == 1
+
+
 def test_a_complete_dataset_starts_its_standard_reduction_once(hub, nxmx):
     start_planner(hub, options={"reduce-when-complete": {"pipeline": "stub-reduce"}})
     hub.receive_signal(signal("started"), sender=SENDER)

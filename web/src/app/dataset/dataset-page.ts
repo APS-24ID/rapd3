@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import type { HubEvent, ProcessingJob } from '../api/client';
+import type { Dataset, HubEvent, ProcessingJob } from '../api/client';
 import { between, clock, dateTime, fileName, fixed, images, seconds } from '../format';
 import { HUB, LiveMark, OPEN_STREAM } from '../hub';
 import type { EventStream } from '../live/stream';
@@ -25,7 +25,9 @@ import {
   apply,
   fromRead,
   stepsOf,
+  related,
   waitsForLabel,
+  wedgesText,
   withFigures,
 } from './dataset-state';
 import { PartialFigures } from './partial-figures';
@@ -49,6 +51,14 @@ import { PartialFigures } from './partial-figures';
           <h1>{{ title() }}</h1>
           <r-state [state]="s.dataset.state" />
         </div>
+        @if (s.dataset.kind === 'snapshot') {
+          <p style="margin: 2px 0 4px">
+            <b>Snapshot</b>
+            @if (s.dataset.wedges?.length) {
+              · {{ wedges(s.dataset.wedges!) }}
+            }
+          </p>
+        }
         <p class="sub">
           @if (s.dataset.first != null) {
             images {{ range(s.dataset.first, s.dataset.last) }} ·
@@ -59,6 +69,24 @@ import { PartialFigures } from './partial-figures';
           }
           · <span class="mono">{{ s.dataset.dataset_id }}</span>
         </p>
+
+        @if (relatives(); as rel) {
+          <section class="card" [attr.aria-label]="rel.title">
+            <h2>{{ rel.title }}</h2>
+            @if (rel.datasets.length) {
+              <ul class="plain">
+                @for (d of rel.datasets; track d.dataset_id) {
+                  <li>
+                    <a [routerLink]="['/datasets', d.dataset_id]">{{ nameOf(d) }}</a>
+                    <span class="sub"> · {{ when(d.created) }}</span>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="sub">{{ rel.none }}</p>
+            }
+          </section>
+        }
 
         @if (s.jobs.length === 0) {
           <section class="card"><p class="sub">No processing yet.</p></section>
@@ -135,6 +163,10 @@ import { PartialFigures } from './partial-figures';
               @if (job.result; as r) {
                 @if (r.outcome === 'negative') {
                   <p class="note">{{ r.negative_message ?? r.negative_reason }}</p>
+                } @else if (r.lattice) {
+                  <div class="kf">
+                    <div><b>{{ r.lattice }}</b><span>lattice</span></div>
+                  </div>
                 } @else if (r.space_group || r.d_high != null) {
                   <div class="kf">
                     @if (r.space_group) {
@@ -198,6 +230,8 @@ export class DatasetPage {
   private reading = 0;
 
   protected readonly state = signal<DatasetState | null>(null);
+  /** A snapshot's later runs of its sample, or a run's earlier snapshots (ADR 0018). */
+  protected readonly relatives = signal<{ title: string; none: string; datasets: Dataset[] } | null>(null);
   protected readonly error = signal<string | null>(null);
   /** Ticks each second while a job runs, for the time on its current step. */
   protected readonly now = signal(Date.now());
@@ -213,6 +247,8 @@ export class DatasetPage {
   protected readonly range = images;
   protected readonly secs = seconds;
   protected readonly num = fixed;
+  protected readonly wedges = wedgesText;
+  protected readonly nameOf = (d: Dataset) => fileName(masterKey(d)) || d.dataset_id;
 
   constructor() {
     effect(() => {
@@ -269,6 +305,7 @@ export class DatasetPage {
     const mine = ++this.reading;
     this.stop();
     this.state.set(null);
+    this.relatives.set(null);
     try {
       // the state, and the events before it, which give the steps already done
       const [{ data, seq }, past] = await Promise.all([
@@ -278,6 +315,7 @@ export class DatasetPage {
       if (mine !== this.reading) return;
       this.state.set(fromRead(data, seq, past));
       this.error.set(null);
+      void this.tasks.run(() => this.readRelatives(data.dataset, mine));
       this.stream = this.openStream({
         after: seq,
         datasetId: id,
@@ -288,6 +326,18 @@ export class DatasetPage {
     } catch (error) {
       if (mine !== this.reading) return;
       this.error.set(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private async readRelatives(dataset: Dataset, mine: number): Promise<void> {
+    const ask = related(dataset);
+    if (!ask) return;
+    try {
+      const { data } = await this.hub.datasets(ask.query);
+      if (mine !== this.reading) return;
+      this.relatives.set({ title: ask.title, none: ask.none, datasets: ask.pick(data.datasets) });
+    } catch {
+      // the links stay unshown; the dataset itself is there
     }
   }
 

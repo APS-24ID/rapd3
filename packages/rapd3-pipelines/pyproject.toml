@@ -32,4 +32,5 @@ rapd3 = { workspace = true }
 
 [project.entry-points."rapd3.pipelines"]
 mxi-reduce = "rapd3_pipelines.mxi_reduce:MxiReduce"
+mxi-characterise = "rapd3_pipelines.mxi_characterise:MxiCharacterise"
 dimple-refine = "rapd3_pipelines.dimple_refine:DimpleRefine"

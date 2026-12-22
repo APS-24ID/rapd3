@@ -40,10 +40,21 @@ class JobRequest:
 
 
 class View:
-    """What a rule may read: jobs, and a project's files. Plain dicts, read-only."""
+    """What a rule may read: datasets, jobs, and a project's files. Plain dicts, read-only."""
 
     def __init__(self, hub):
         self._hub = hub
+
+    def dataset(self, dataset_id: str) -> dict | None:
+        """The dataset as the API gives it, with the meta its sender gave."""
+        from rapd3.hub.api import dataset_dict
+        from rapd3.hub.hub import NotFound
+
+        try:
+            found = self._hub.dataset(dataset_id)
+        except NotFound:
+            return None
+        return dataset_dict(found) | {"meta": dict(found.meta or {})}
 
     def job(self, job_id: str) -> dict | None:
         from rapd3.hub.api import job_dict

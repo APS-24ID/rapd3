@@ -37,6 +37,8 @@ h3 { font-size: 13px; margin: 14px 0 6px; color: var(--mute); text-transform: up
   background: var(--panel);
 }
 .chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip.tag { color: var(--mute); font-weight: 500; margin-left: 6px; }
+.chip.tag::before { display: none; }
 .ok { color: var(--ok); } .run { color: var(--run); } .warn { color: var(--warn); }
 .bad { color: var(--bad); } .q { color: var(--q); }
 .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -76,3 +78,5 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
   .steps b { width: 84px; }
   .steps .w { width: 76px; }
 }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain li { padding: 3px 0; }

@@ -1,6 +1,8 @@
-"""The DIMPLE rule on recorded events and records, without a hub (ADR 0004)."""
+"""The DIMPLE and characterise rules on recorded events and records, without a hub (ADR 0004)."""
 
 from rapd3.planner import JobRequest
+from rapd3.planner.characterise import CharacteriseWhenComplete
+from rapd3.planner.characterise import Options as CharacteriseOptions
 from rapd3.planner.dimple import DimpleAfterReduce, Options
 
 PROJECT = "6b1f80000000000000000aaa"
@@ -28,6 +30,9 @@ class Records:
 
     def jobs_for(self, dataset_id):
         return self.jobs
+
+    def dataset(self, dataset_id):
+        return {"dataset_id": dataset_id, "meta": getattr(self, "meta", {})}
 
 
 def _file(name, kind, goes_with=None, added="2026-12-14T00:00"):
@@ -70,3 +75,40 @@ def test_nothing_is_proposed_unless_a_standard_reduction_meets_a_model():
     assert propose(records=Records([_file("a.cif", "model")], jobs=[asked])) == []
     elsewhere = {"pipeline": "dimple-refine", "inputs": [{"as": "merged", "job_id": "j0"}]}
     assert len(propose(records=Records([_file("a.cif", "model")], jobs=[elsewhere]))) == 1
+
+
+SNAPSHOT = {
+    "seq": 9,
+    "kind": "dataset.complete",
+    "dataset_id": "d2",
+    "dataset_kind": "snapshot",
+    "via": "signal",
+}
+WEDGES = [{"start": 290.0, "width": 1.0, "images": 1}, {"start": 380.0, "width": 1.0, "images": 1}]
+
+
+def characterise(event=SNAPSHOT, records=None, **options):
+    return CharacteriseWhenComplete().propose(
+        event, records or Records(), CharacteriseOptions(**options)
+    )
+
+
+def test_a_signalled_snapshot_is_characterised_with_its_wedges():
+    records = Records()
+    records.meta = {"wedges": WEDGES, "exposure": 0.05, "transmission": 25.0, "beamline": "C"}
+    (request,) = characterise(records=records, settings={"gpu": False})
+    assert request == JobRequest(
+        pipeline="mxi-characterise",
+        settings={"wedges": WEDGES, "exposure": 0.05, "transmission": 25.0, "gpu": False},
+        dataset_id="d2",
+        standard=True,
+    )
+    (bare,) = characterise()  # no wedges: the pipeline reads the master's angles
+    assert bare.settings == {}
+
+
+def test_nothing_is_characterised_but_a_signalled_snapshot_without_a_standard_job():
+    assert characterise(SNAPSHOT | {"dataset_kind": "run"}) == []
+    assert characterise(SNAPSHOT | {"via": "added"}) == []
+    assert characterise(records=Records(jobs=[{"standard": True}])) == []
+    assert len(characterise(records=Records(jobs=[{"standard": False}]))) == 1

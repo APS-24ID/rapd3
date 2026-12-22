@@ -18,7 +18,16 @@ export class FakeHub implements HubClient {
   asked: string[] = [];
   failWith?: Error;
 
-  async datasets(query: { before?: string } = {}) {
+  /** A sample's datasets of a kind, by `${sample_id}/${kind}`. */
+  samples = new Map<string, Read<DatasetPage>>();
+
+  async datasets(query: { before?: string; sample_id?: string; kind?: string } = {}) {
+    if (query.sample_id) {
+      this.asked.push(`datasets sample=${query.sample_id} kind=${query.kind}`);
+      const found = this.samples.get(`${query.sample_id}/${query.kind}`);
+      if (!found) throw new Error(`no datasets of sample ${query.sample_id}`);
+      return found;
+    }
     this.asked.push(`datasets before=${query.before ?? ''}`);
     if (this.failWith) throw this.failWith;
     const page = this.pages.get(query.before ?? '');

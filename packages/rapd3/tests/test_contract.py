@@ -19,7 +19,7 @@ from rapd3.contract.roles import (
     check_unmerged,
     missing_roles,
 )
-from rapd3.contract.summaries import FitLigand1, Reduce1, validate_summary
+from rapd3.contract.summaries import Characterise1, FitLigand1, Reduce1, validate_summary
 from rapd3.contract.verify import verify
 
 # Summaries
@@ -84,6 +84,30 @@ def test_bad_reduce_summaries_are_refused(cd, change, message):
     change(data)
     with pytest.raises(ValidationError, match=message):
         validate_summary("reduce/1", data)
+
+
+def test_characterise_summary(cd):
+    s = validate_summary("characterise/1", cd.CHARACTERISE_SUMMARY)
+    assert Characterise1.name() == "characterise/1"
+    assert s.lattice.lattice.lattice == "tP" and s.mosaicity is None
+    assert s.to_json()["images"][1]["indexed"] is None
+    bad = copy.deepcopy(cd.CHARACTERISE_SUMMARY)
+    del bad["lattice"]
+    with pytest.raises(ValidationError, match="a successful summary has lattice"):
+        validate_summary("characterise/1", bad)
+    negative = {
+        "images": bad["images"],
+        "negative": {"reason": "could_not_index", "message": "no lattice"},
+    }
+    assert validate_summary("characterise/1", negative).lattice is None
+    bad = copy.deepcopy(cd.CHARACTERISE_SUMMARY)
+    bad["lattice"]["lattice"]["lattice"] = "tC"
+    with pytest.raises(ValidationError):
+        validate_summary("characterise/1", bad)
+    bad = copy.deepcopy(cd.CHARACTERISE_SUMMARY)
+    bad["angles_from"] = "guess"
+    with pytest.raises(ValidationError):
+        validate_summary("characterise/1", bad)
 
 
 def test_fit_ligand_summary(cd):

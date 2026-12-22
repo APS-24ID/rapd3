@@ -1239,7 +1239,18 @@ def _figures(summary: dict, step: str | None = None) -> str:
     For a step before scaling, what that step found: spots and the fraction
     indexed after indexing, the mosaicity after integration.
     A `fit-ligand` summary gives R and R-free after refinement and the largest blob.
+    A `characterise` summary gives the lattice, its cell and the fraction indexed.
     """
+    if lattice := summary.get("lattice"):
+        c = lattice["cell"]
+        parts = [
+            lattice["lattice"]["lattice"],
+            " ".join(f"{c[k]['value']:.1f}" for k in ("a", "b", "c")),
+            f"{lattice['indexed_fraction']:.0%} indexed",
+        ]
+        if estimate := summary.get("resolution_estimate"):
+            parts.append(f"spots to {estimate['d']:.1f} Å")
+        return ", ".join(parts)
     if (ref := summary.get("refinement")) and (ref.get("r_free") or {}).get("after") is not None:
         parts = [f"R {ref['r_work']['after']:.3f}, R-free {ref['r_free']['after']:.3f}"]
         if ref.get("d_high"):

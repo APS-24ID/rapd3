@@ -30,6 +30,9 @@ KEPT = (
     "group_name",
     "reason",
     "point",  # which point of a multipoint record a series is, from 0 (ADR 0017)
+    "wedges",  # the rotation of each wedge, as collected (ADR 0018)
+    "exposure",  # seconds an image
+    "transmission",  # percent
 )
 ANTICIPATED_FOR_S = 30 * 60  # an anticipated dataset with no `started` expires (3.1)
 
@@ -43,6 +46,8 @@ def problem(body: dict) -> str | None:
         return "no sender_ref or source_ids to know the dataset by"
     if state == "withdrawn":
         return None
+    if "wedges" in body and (wrong := wedges_problem(body["wedges"])):
+        return wrong
     kind = body.get("kind")
     if kind not in KINDS:
         # Refused even when only anticipated, or it would expire as if withdrawn.
@@ -64,3 +69,19 @@ def source_of(body: dict) -> tuple[str | None, str | None]:
     system = sorted(ids)[0]
     beamline = body.get("beamline") or ""
     return f"{beamline}:{system}", str(ids[system])
+
+
+def wedges_problem(wedges) -> str | None:
+    """Why `wedges` is not a list of `{start, width, images}` in the file's order, or None.
+
+    `start` and `width` are degrees of the scan axis's rotation, `images` how many
+    consecutive images of the master file the wedge holds (ADR 0018)."""
+    if not isinstance(wedges, list) or not wedges:
+        return "wedges is not a list of wedges"
+    for i, w in enumerate(wedges):
+        if not isinstance(w, dict) or set(w) != {"start", "width", "images"}:
+            return f"wedge {i} is not {{start, width, images}}"
+        numbers = all(isinstance(w[k], (int, float)) and not isinstance(w[k], bool) for k in w)
+        if not numbers or isinstance(w["images"], float) or w["images"] < 1 or w["width"] <= 0:
+            return f"wedge {i} needs a start, a width above 0 and at least one image"
+    return None

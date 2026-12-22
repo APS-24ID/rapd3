@@ -18,7 +18,7 @@ A **result** is what a finished job produced: its summary, display blocks, files
 
 ## 2. Which summaries phase 1 defines
 
-Only `reduce/1` (mxi) and `fit-ligand/1` (DIMPLE). The other four questions, `characterise`, `assess`, `combine` and `solve`, keep their one-line sketches in D 5.1 and get their shape when their first pipeline is built, under the rules here. Shapes written now would be guesses that the first real pipeline would break. `combine/1` will reuse `reduce/1`'s `Statistics`, `Resolution` and `CellSymmetry` unchanged and add the members, their standing and the clusters (ADR 0005), so merged data from one dataset and from a group compare in one table.
+Only `reduce/1` (mxi) and `fit-ligand/1` (DIMPLE). Phase 2 adds `characterise/1` (mxi, on snapshots): each image's angle and spots, the lattice with its alternatives, a resolution estimate from the spots and, later, a strategy (ADR 0018). The other three questions, `assess`, `combine` and `solve`, keep their one-line sketches in D 5.1 and get their shape when their first pipeline is built, under the rules here. Shapes written now would be guesses that the first real pipeline would break. `combine/1` will reuse `reduce/1`'s `Statistics`, `Resolution` and `CellSymmetry` unchanged and add the members, their standing and the clusters (ADR 0005), so merged data from one dataset and from a group compare in one table.
 
 ## 3. `reduce/1`
 

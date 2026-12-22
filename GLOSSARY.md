@@ -159,8 +159,16 @@ _Avoid_: Key, uuid, result id (for any record)
 ### Data
 
 **Snapshot**:
-One or two images taken to judge a crystal before collecting a run.
+One or two images taken to judge a crystal before collecting a run. At NE-CAT a pair is two 1° images 90° apart, written as one series. Its standard job answers `characterise` (ADR 0018).
 _Avoid_: Screening image, test shot
+
+**Wedge**:
+Consecutive images of one dataset taken in one turn of the goniometer: where the turn started, each image's width, and how many images. A snapshot pair is two wedges of one image each; a run is one wedge. The sender gives them, because the master file can't be trusted to (ADR 0018).
+_Avoid_: Sweep (that is a run), slice, chunk
+
+**Lattice**:
+The Bravais lattice a crystal's cell fits, such as `tP`, as a snapshot can show it. It is not a space group, which needs the intensities of a run.
+_Avoid_: Symmetry, space group (for a lattice)
 
 **Run**:
 One continuous sweep of images collected from one crystal.

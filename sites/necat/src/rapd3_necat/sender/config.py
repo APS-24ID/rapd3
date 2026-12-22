@@ -36,6 +36,11 @@ FIELD_KEYS = (
     "reason",
     "series_id",
     "point",
+    "wedge_start",
+    "wedge_width",
+    "wedge_offset",
+    "exposure",
+    "transmission",
 )
 
 

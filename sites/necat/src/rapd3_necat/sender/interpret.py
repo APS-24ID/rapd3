@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import glob
 import json
+import math
 import os
 import uuid
 from collections import OrderedDict
@@ -95,6 +96,38 @@ def _int(value: Any) -> Any:
 class _Blank(dict):
     def __missing__(self, key: str) -> str:
         raise KeyError(key)
+
+
+def _float(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _wedges(start: Any, width: Any, offset: Any, frames: Any) -> list[dict[str, Any]] | None:
+    """The collection's wedges, in the file's order (ADR 0018): one of `frames`
+    images from `start`, or with an `offset` a pair, the second half of the images
+    that far from the first. A pair with no frame count is one image each; a single
+    wedge with none is one image, as a snapshot of one image sends no count."""
+    start, width, offset = _float(start), _float(width), _float(offset)
+    if start is None or width is None or width <= 0:
+        return None
+    try:
+        count = int(str(frames)) if frames is not None else None
+    except ValueError:
+        return None
+    if offset is None:
+        return [{"start": start, "width": width, "images": count or 1}]
+    count = count or 2
+    if count % 2:
+        return None  # not a pair of equal wedges
+    half = count // 2
+    return [
+        {"start": start, "width": width, "images": half},
+        {"start": start + offset, "width": width, "images": half},
+    ]
 
 
 def master_from_template(template: str, values: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -388,6 +421,14 @@ def _signal(
             body[key] = _int(value)
     if state in CLOSED and "frames_written" not in body:
         reading.problems.append("no frames written")
+    start, width, offset = get("wedge_start"), get("wedge_width"), get("wedge_offset")
+    wedges = _wedges(start, width, offset, body.get("expected_frames"))
+    if wedges:
+        body["wedges"] = wedges
+    for key in ("exposure", "transmission"):
+        value = _float(get(key))
+        if value is not None:
+            body[key] = value
 
     signal = {
         "type": SIGNAL_TYPE,

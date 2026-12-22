@@ -51,7 +51,12 @@ import { LIST_KINDS, PAGE_SIZE, applyToList, masterKey } from './datasets-state'
                   @for (d of list; track d.dataset_id) {
                     <tr>
                       <td class="mono">{{ when(d.created) }}</td>
-                      <td><a [routerLink]="['/datasets', d.dataset_id]">{{ name(d) }}</a></td>
+                      <td>
+                        <a [routerLink]="['/datasets', d.dataset_id]">{{ name(d) }}</a>
+                        @if (d.kind === 'snapshot') {
+                          <span class="chip tag">snapshot</span>
+                        }
+                      </td>
                       <td class="n">{{ range(d.first, d.last) }}</td>
                       <td><r-state [state]="d.state" /></td>
                       <td class="hs sub">{{ d.source ?? '' }}</td>

@@ -48,6 +48,9 @@ export interface DatasetQuery {
   state?: string;
   beamline?: string;
   session_id?: string;
+  /** with kind, a sample's snapshots or runs (ADR 0018) */
+  sample_id?: string;
+  kind?: string;
   since?: string;
   before?: string;
   limit?: number;
