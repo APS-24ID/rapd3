@@ -182,6 +182,7 @@ def reduce_1(summary: dict) -> dict:
             {k: mosaicity.get(k) for k in ("value", "unit", "definition")} if mosaicity else None
         ),
         "wilson_b": processing.get("wilson_b"),
+        "indexed_fraction": processing.get("fraction_indexed"),
         "images_used": {"first": images["first"], "last": images["last"]} if images else None,
     }
 
@@ -330,6 +331,7 @@ def _show_reduce_1(figures: dict) -> dict:
         "cc_half": _round(overall.get("cc_half"), 3),
         "r_meas": _round(overall.get("r_meas"), 3),
         "isa": _round(figures["isa"], 1),
+        "indexed": _round(figures["indexed_fraction"], 3),
     }
 
 

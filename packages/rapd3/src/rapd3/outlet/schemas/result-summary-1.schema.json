@@ -72,7 +72,7 @@
     },
     "reduce-1": {
       "type": "object",
-      "required": ["space_group", "cell", "d_high", "d_low", "overall", "outer", "isa", "mosaicity", "wilson_b", "images_used"],
+      "required": ["space_group", "cell", "d_high", "d_low", "overall", "outer", "isa", "mosaicity", "wilson_b", "indexed_fraction", "images_used"],
       "properties": {
         "space_group": {
           "oneOf": [
@@ -118,6 +118,7 @@
           ]
         },
         "wilson_b": {"$ref": "#/$defs/number", "description": "Å²"},
+        "indexed_fraction": {"$ref": "#/$defs/number", "description": "of the spots found"},
         "images_used": {
           "oneOf": [
             {"type": "null"},

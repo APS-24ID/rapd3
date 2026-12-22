@@ -63,7 +63,7 @@
     },
     "reduce-1": {
       "type": "object",
-      "required": ["summary", "space_group", "cell", "d_high", "completeness", "multiplicity", "i_over_sigma", "cc_half", "r_meas", "isa"],
+      "required": ["summary", "space_group", "cell", "d_high", "completeness", "multiplicity", "i_over_sigma", "cc_half", "r_meas", "isa", "indexed"],
       "properties": {
         "summary": {"const": "reduce/1"},
         "space_group": {"type": ["string", "null"]},
@@ -77,7 +77,8 @@
         "i_over_sigma": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "overall"},
         "cc_half": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "overall"},
         "r_meas": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "overall, a fraction"},
-        "isa": {"$ref": "result-summary-1.schema.json#/$defs/number"}
+        "isa": {"$ref": "result-summary-1.schema.json#/$defs/number"},
+        "indexed": {"$ref": "result-summary-1.schema.json#/$defs/number", "description": "the fraction of spots indexed"}
       },
       "description": "the shown reduction's main figures, rounded"
     },

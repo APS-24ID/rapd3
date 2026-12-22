@@ -422,10 +422,17 @@ def test_the_newest_success_stays_until_a_newer_one_replaces_it():
     assert line["results"] == 3
 
 
+def test_a_runs_summary_gives_the_fraction_of_spots_indexed():
+    h = History()
+    h.result(h.job("running"), {"processing": {"fraction_indexed": 0.98765}})
+    assert h.summary()["show"]["indexed"] == 0.988
+
+
 def test_a_result_that_another_supersedes_is_neither_shown_nor_counted():
     h = History()
     wrong = h.reduced(1.47)
     assert h.summary()["state"] == "succeeded"
+    assert h.summary()["show"]["indexed"] is None  # not given by this one
     negative = {"reason": "no_signal", "message": "No measurable signal."}
     right = h.result(h.job("running"), {"negative": negative}, "negative")
     assert h.summary()["result_id"] == wrong["_id"]  # only a later negative one
