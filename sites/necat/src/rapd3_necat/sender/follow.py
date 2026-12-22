@@ -40,11 +40,16 @@ from redis.sentinel import Sentinel
 from rapd3_necat.sender.config import SenderConfig, StreamConfig
 from rapd3_necat.sender.entrylog import EntryLog
 from rapd3_necat.sender.interpret import (
+    FilesEntry,
+    Reading,
     Waiting,
     entry_values,
+    files_entry,
     find_master,
     interpret,
+    lookup,
     record_id_of,
+    settle,
     with_master,
 )
 from rapd3_necat.sender.records import RecordMemory
@@ -53,6 +58,8 @@ log = logging.getLogger(__name__)
 
 MAX_BACKOFF_S = 60.0
 SEEN_LIMIT = 200_000  # entry ids remembered to recognise a redelivery
+
+ANNOUNCED_LIMIT = 1000  # series whose files were announced before their end was seen
 
 REDELIVERED = "already logged; delivered again (after a failover or a crash before XACK)"
 
@@ -81,6 +88,22 @@ def connect(config: SenderConfig) -> redis.Redis:
     return sentinel.master_for(config.service, **options)
 
 
+def _put(record: dict[str, Any], reading: Reading) -> None:
+    """What was made of an entry, as its line in the log holds it."""
+    if reading.carried:
+        record["carried"] = reading.carried
+    if reading.signal is not None:
+        record["signal"] = reading.signal
+    if reading.no_signal is not None:
+        record["no_signal"] = reading.no_signal
+    if reading.problems:
+        record["problems"] = reading.problems
+    if reading.notes:
+        record["notes"] = reading.notes
+    if reading.waiting is not None:
+        record["waiting"] = reading.waiting.as_dict()
+
+
 class Follower:
     def __init__(
         self,
@@ -103,6 +126,9 @@ class Follower:
         self.target = target
         self.signals_sent = 0
         self.waiting: dict[str, Waiting] = {}  # by msg_id: signals held for their file
+        # Files announced for a series whose signal is not held: a point's, before the
+        # next one is armed.
+        self.announced: OrderedDict[str, FilesEntry] = OrderedDict()
 
     # Groups
 
@@ -194,8 +220,21 @@ class Follower:
         now = now or datetime.now(UTC)
         done = False
         for msg_id, held in list(self.waiting.items()):
-            master = find_master(held.search, held.series_unique_id)
             record: dict[str, Any] = {"stream": held.stream, "id": held.entry_id, "held": True}
+            if held.for_files:
+                if now <= held.until:
+                    continue
+                reading = settle(self.config, held, None, now)
+                if reading.waiting is not None:
+                    held = self.waiting[msg_id] = reading.waiting
+                else:
+                    _put(record, reading)
+                    self._send(record)
+                    self.log.write(record)
+                    del self.waiting[msg_id]
+                    done = True
+                    continue
+            master = find_master(held.search, held.series_unique_id) if held.search else None
             if master is not None:
                 signal = held.signal
                 problems = with_master(self.config, signal, master)
@@ -237,21 +276,41 @@ class Follower:
         reading = interpret(
             self.config, stream, entry_id, fields, datetime.now(UTC), earlier, started
         )
+        if reading.files is not None:
+            return self._files(record, reading)
         if record_id:
             self.memory.remember(record_id, reading.values, reading.state)
-        if reading.carried:
-            record["carried"] = reading.carried
-        if reading.signal is not None:
-            record["signal"] = reading.signal
-        if reading.no_signal is not None:
-            record["no_signal"] = reading.no_signal
-        if reading.problems:
-            record["problems"] = reading.problems
-        if reading.notes:
-            record["notes"] = reading.notes
-        if reading.waiting is not None:
-            record["waiting"] = reading.waiting.as_dict()
+        if reading.waiting is not None and reading.waiting.for_files:
+            files = self.announced.pop(reading.waiting.series_unique_id, None)
+            if files is not None:  # they were announced before the end was seen
+                done = settle(self.config, reading.waiting, files, datetime.now(UTC))
+                done.carried, done.problems = reading.carried, reading.problems + done.problems
+                reading = done
+        _put(record, reading)
         return record
+
+    def _files(self, record: dict[str, Any], reading: Reading) -> dict[str, Any]:
+        """An entry on a series' files: it settles the signal held for that series."""
+        files = reading.files
+        held = self._held_for(files.series_unique_id)
+        if held is None:
+            self._announce(files)
+            _put(record, reading)
+            return record
+        msg_id = held.signal["msg_id"]
+        del self.waiting[msg_id]
+        record["settles"] = msg_id
+        _put(record, settle(self.config, held, files, datetime.now(UTC)))
+        return record
+
+    def _held_for(self, series: str) -> Waiting | None:
+        return next((h for h in self.waiting.values() if h.series_unique_id == series), None)
+
+    def _announce(self, files: FilesEntry) -> None:
+        if files.series_unique_id:
+            self.announced[files.series_unique_id] = files
+            while len(self.announced) > ANNOUNCED_LIMIT:
+                self.announced.popitem(last=False)
 
     def _saw(self, stream: str, entry_id: str) -> None:
         self.seen[(stream, entry_id)] = None
@@ -279,21 +338,30 @@ class Follower:
                     ):
                         del self.waiting[key]
                 continue
+            self.waiting.pop(record.get("settles"), None)
             if "waiting" in record:
                 held = Waiting.from_dict(record["stream"], record["id"], record["waiting"])
                 self.waiting[held.signal["msg_id"]] = held
             self._saw(record["stream"], record["id"])
             if not fields:
                 continue
-            record_id = record_id_of(self.config, fields)
-            if not record_id:
-                continue
-            signal = record.get("signal")
-            state = signal["body"]["state"] if signal else None
             try:
                 values = entry_values(fields, self.config.payload)
             except ValueError:
                 continue
+            files = files_entry(self.config, values)
+            if files is not None:
+                if "settles" not in record:
+                    self._announce(files)
+                continue
+            record_id = record_id_of(self.config, fields)
+            if not record_id:
+                continue
+            # The entry's own status, not its signal's: that may be the end of a point
+            # whose record goes on.
+            stream, status = self.streams[record["stream"]], self.config.fields.get("state")
+            raw = lookup(values, status) if status else None
+            state = stream.state or self.config.states.get(str(raw))
             self.memory.remember(record_id, values, state)
 
     def drain_pending(self) -> None:

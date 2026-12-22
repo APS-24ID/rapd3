@@ -49,6 +49,7 @@ def example(tmp_path) -> dict:
 
     data = tomllib.loads(EXAMPLE.read_text())
     data["log"]["directory"] = str(tmp_path / "log")
+    data.pop("files")  # most tests' entries say nothing of the files; `with_files` does
     return data
 
 
@@ -1144,3 +1145,189 @@ def test_the_hub_makes_a_dataset_per_point_and_the_first_fulfils_the_anticipatio
     assert {d.meta["sender_ref"] for d in datasets} == {"mp01"}
     assert "anticipated_at" in datasets[0].meta and "anticipated_at" not in datasets[1].meta
     assert hub.anticipations() == []
+
+
+# The entry that says a series' files are written (ADR 0020).
+
+
+FILES = {"ready": "files_ready", "timeout": "files_timeout", "error": "files_error", "wait_s": 180}
+
+
+class Told:
+    """A sender told of files, its beamline's stream, and the signals it sent."""
+
+    def __init__(self, server, tmp_path):
+        from rapd3.bus import LocalBus
+
+        self.server, self.tmp_path = server, tmp_path
+        self.r = client(server)
+        self.bus = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+        self.start()
+
+    def start(self):
+        data = example(self.tmp_path)
+        data["files"] = FILES
+        data["reader"].update(block_ms=10, consumer="test")
+        config = parse(data)
+        self.f = Follower(
+            client(self.server), config, EntryLog(config.log_directory), target=self.bus
+        )
+        self.f.step()
+
+    def restart(self):
+        self.f.log.close()
+        records = logged(self.tmp_path)
+        self.start()
+        self.f.recall(records)
+
+    def say(self, *entries):
+        for e in entries:
+            self.r.xadd(STREAM, e)
+        self.f.step()
+
+    def ended(self) -> list[tuple]:
+        """The closing signals sent: state, series, file."""
+        return [
+            (m.body["state"], m.body["series_unique_id"], m.body["files"][0])
+            for m in self.bus.entries("signals")
+            if m.body["state"] in ("complete", "aborted")
+        ]
+
+
+@pytest.fixture
+def told(server, tmp_path):
+    made = Told(server, tmp_path)
+    yield made
+    made.f.log.close()
+
+
+RUN = (REQUESTED, flat("armed", series_unique_id="S1"), flat("running", series_unique_id="S1"))
+RUN_END = flat("success", series_unique_id="S1")
+
+
+def files(status, series="S1", make=flat, **extra):
+    return make(status, **{"series_unique_id": series, **extra})
+
+
+def test_a_run_is_complete_when_its_files_are_written_under_the_name_given(told):
+    told.say(*RUN, RUN_END)
+    assert told.ended() == [] and len(told.f.waiting) == 1
+    assert told.r.xpending(STREAM, "rapd3-sender")["pending"] == 0  # acknowledged while held
+    told.say(files("files_ready", master_file="/data/project_x/other_name.nxs"))
+    assert told.ended() == [("complete", "S1", "project_x/other_name.nxs")]
+    last = told.bus.entries("signals")[-1].body
+    assert last["expected_frames"] == 900 and last["source_ids"] == {"controls": "0123abcd"}
+    assert told.f.waiting == {} and len(told.f.memory) == 0  # the entry starts no new record
+
+
+def test_a_points_files_may_be_written_after_the_next_point_has_started(told):
+    told.say(
+        MP_REQUESTED,
+        point("armed", "S1", 0),
+        point("running", "S1"),
+        point("armed", "S2", 1),  # ends S1
+        point("running", "S2"),
+    )
+    assert told.ended() == []
+    told.say(files("files_ready", "S1", point0, master_file="/data/proj/xtal_9_p1.nxs"))
+    # S2 is still being collected: the entry on S1 does not end it.
+    assert told.ended() == [("complete", "S1", "proj/xtal_9_p1.nxs")] and not told.f.waiting
+    told.say(point("success", "S2"))
+    assert len(told.ended()) == 1
+    told.say(files("files_ready", "S2", point0, master_file="/data/proj/xtal_9_p2.nxs"))
+    assert told.ended()[1:] == [("complete", "S2", "proj/xtal_9_p2.nxs")]
+    points = [m.body.get("point") for m in told.bus.entries("signals")]
+    assert points == [None, 0, 1]
+
+
+def point0(status, **fields):
+    return point(status, fields.pop("series_unique_id"), **fields)
+
+
+def test_a_points_files_may_be_written_before_the_next_point_is_armed(told):
+    told.say(MP_REQUESTED, point("armed", "S1", 0), point("running", "S1"))
+    told.say(files("files_ready", "S1", point0, master_file="/data/proj/xtal_9_p1.nxs"))
+    assert told.ended() == []  # nothing yet says the point has ended
+    told.restart()
+    told.say(point("armed", "S2", 1))
+    assert told.ended() == [("complete", "S1", "proj/xtal_9_p1.nxs")] and not told.f.waiting
+
+
+def test_late_files_fall_back_on_the_expected_name_and_are_sent_once(told):
+    told.say(*RUN, RUN_END, files("files_timeout"))
+    assert told.ended() == [("complete", "S1", "project_x/xtal_7_master.h5")]
+    told.say(files("files_ready", master_file="/data/project_x/xtal_7_master.h5"))
+    assert len(told.ended()) == 1
+
+
+def test_files_never_heard_of_are_given_up_after_the_wait(told):
+    told.say(*RUN, RUN_END)
+    told.f.look_again(datetime.now(UTC) + timedelta(seconds=170))
+    assert told.ended() == []
+    told.f.look_again(datetime.now(UTC) + timedelta(seconds=190))
+    assert told.ended() == [("complete", "S1", "project_x/xtal_7_master.h5")]
+    assert not told.f.waiting
+    assert "not announced in time" in logged(told.tmp_path)[-1]["notes"][0]
+
+
+def test_a_points_files_never_heard_of_are_looked_for(told):
+    told.say(*mp_entries("/nowhere"))
+    told.f.look_again(datetime.now(UTC) + timedelta(seconds=190))
+    (held,) = told.f.waiting.values()
+    assert not held.for_files and held.search == "/nowhere/xtal_9_*.nxs"
+    told.say(files("files_ready", "S1", point0, master_file="/data/proj/late.nxs"))
+    assert told.ended() == [("complete", "S1", "proj/late.nxs")] and not told.f.waiting
+
+
+def test_files_that_failed_end_the_collection_aborted_with_the_reason(told):
+    data = example(told.tmp_path)
+    reason = data["fields"]["reason"]
+    told.say(*RUN, RUN_END, files("files_error", **{reason: "ERROR-missing"}))
+    (_, _, last) = told.bus.entries("signals")
+    assert last.body["state"] == "aborted"
+    assert last.body["reason"] == "files not written: ERROR-missing"
+
+
+def test_a_signal_held_for_its_files_is_held_again_after_a_restart(told):
+    told.say(*RUN, RUN_END)
+    told.restart()
+    assert [h.for_files for h in told.f.waiting.values()] == [True]
+    told.say(files("files_ready", master_file="/data/project_x/xtal_7.nxs"))
+    assert told.ended() == [("complete", "S1", "project_x/xtal_7.nxs")]
+    told.restart()
+    assert not told.f.waiting  # settled before this restart
+
+
+def test_a_restart_between_points_forgets_nothing_of_the_record(told):
+    told.say(MP_REQUESTED, point("armed", "S1", 0), point("running", "S1"), point("armed", "S2", 1))
+    told.restart()
+    told.say(point("running", "S2"), point("success", "S2"))
+    ready = "files_ready"
+    told.say(files(ready, "S2", point0, master_file="/data/proj/p2.nxs"))
+    told.say(files(ready, "S1", point0, master_file="/data/proj/p1.nxs"))
+    assert told.ended() == [("complete", "S2", "proj/p2.nxs"), ("complete", "S1", "proj/p1.nxs")]
+    assert told.bus.entries("signals")[1].body["expected_frames"] == 900
+
+
+def test_the_files_of_a_collection_that_gives_no_signal_give_none(told):
+    raster = {"action": "raster", "series_unique_id": "S9"}
+    told.say(flat("requested") | raster, flat("success") | raster)
+    told.say(flat("files_ready", master_file="/data/r.nxs") | raster)
+    assert told.bus.entries("signals") == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"files": {"timeout": "late"}}, "needs ready"),
+        ({"files": FILES | {"when": 1}}, "unknown keys"),
+        ({"files": FILES | {"error": "files_ready"}}, "different statuses"),
+    ],
+)
+def test_bad_files_settings_are_refused(tmp_path, change, message):
+    with pytest.raises(ConfigError, match=message):
+        parse(example(tmp_path) | change)
+
+
+def test_the_examples_files_settings_load():
+    assert load(EXAMPLE).files.outcome("files_ready") == "ready"

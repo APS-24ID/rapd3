@@ -122,6 +122,19 @@ def test_a_signal_the_hub_cannot_act_on_is_refused_with_its_reason(hub):
     assert hub.datasets() == [] and hub.anticipations() == []
 
 
+def test_the_file_named_when_a_collection_completes_replaces_the_one_expected(hub):
+    hub.receive_signal(signal("started"), sender=SENDER)
+    hub.receive_signal(signal("complete", files=["group/real_name.nxs"]), sender=SENDER)
+    (dataset,) = hub.datasets()
+    assert [(loc.key, loc.original) for loc in dataset.locations] == [("group/real_name.nxs", True)]
+    assert hub.events_after()[-1]["key"] == "group/real_name.nxs"
+    # Not if another dataset holds that file.
+    hub.receive_signal(signal("started", ref="r2", files=["group/b.nxs"]), sender=SENDER)
+    named = signal("complete", ref="r2", files=["group/real_name.nxs"])
+    hub.receive_signal(named, sender=SENDER)
+    assert {d.locations[0].key for d in hub.datasets()} == {"group/real_name.nxs", "group/b.nxs"}
+
+
 def test_a_dataset_keeps_the_detectors_series_id_beside_its_senders(hub):
     hub.receive_signal(signal("started", series_unique_id="01SERIES"), sender=SENDER)
     hub.receive_signal(signal("complete"), sender=SENDER)  # a later signal without it
