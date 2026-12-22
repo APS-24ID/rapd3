@@ -166,7 +166,7 @@ def signal(state, **extra):
         "sender_ref": "r1",
         "beamline": "X",
         "source_ids": {"collector": "record-17"},
-        "series_id": "01SERIES",
+        "series_unique_id": "01SERIES",
         "session_id": "s-42",
         "group_name": "smithlab",
         "run_number": 1,
@@ -259,8 +259,8 @@ def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
     assert said["job"][0][0] == "stub-reduce" and said["job"][-1] == ("stub-reduce", "succeeded")
     assert set(said["result_summary"]) == {("stub-reduce", "succeeded")}
     # The detector's series id, by which remote knows the data, is on every one.
-    assert {n["series_id"] for n in sent} == {"01SERIES"}
-    assert {r["series_id"] for k in KINDS for r in records(outlet, k)} == {"01SERIES"}
+    assert {n["series_unique_id"] for n in sent} == {"01SERIES"}
+    assert {r["series_unique_id"] for k in KINDS for r in records(outlet, k)} == {"01SERIES"}
     assert {n["dataset_id"] for n in sent} == {str(dataset_id)}
 
 
@@ -289,7 +289,7 @@ def test_a_negative_job_carries_its_message_and_figures_reached(hub, running, nx
     # No signal: the dataset's beamline identifiers are null, and still valid.
     (ds,) = records(outlet, "dataset")
     check("dataset", ds)
-    assert ds["session_id"] is None and ds["group"] is None and ds["series_id"] is None
+    assert ds["session_id"] is None and ds["group"] is None and ds["series_unique_id"] is None
 
 
 # Job progress, updated in place

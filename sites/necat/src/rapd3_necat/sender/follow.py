@@ -194,7 +194,7 @@ class Follower:
         now = now or datetime.now(UTC)
         done = False
         for msg_id, held in list(self.waiting.items()):
-            master = find_master(held.search, held.series_id)
+            master = find_master(held.search, held.series_unique_id)
             record: dict[str, Any] = {"stream": held.stream, "id": held.entry_id, "held": True}
             if master is not None:
                 signal = held.signal
@@ -205,7 +205,7 @@ class Follower:
                 self._send(record)
             elif now > held.until:
                 record["no_signal"] = (
-                    f"master file of series {held.series_id} not found in {held.search}"
+                    f"master file of series {held.series_unique_id} not found in {held.search}"
                 )
             else:
                 continue

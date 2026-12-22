@@ -42,7 +42,7 @@ def _whose(dataset: dict | None) -> dict:
     series id, by which outside systems identify the data, its session and its group."""
     meta = (dataset or {}).get("meta") or {}
     return {
-        "series_id": meta.get("series_id"),
+        "series_unique_id": meta.get("series_unique_id"),
         "session_id": meta.get("session_id"),
         "group": meta.get("group_name"),
     }

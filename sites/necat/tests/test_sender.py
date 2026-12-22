@@ -487,9 +487,9 @@ def test_a_collection_put_together_from_its_entries(server, tmp_path):
     assert body["kind"] == "run"
     assert body["source_ids"] == {"controls": "0123abcd"}
     # The detector's series id, first given on `armed`, goes with every later signal.
-    ids = [x["signal"]["body"].get("series_id") for x in records if "signal" in x]
+    ids = [x["signal"]["body"].get("series_unique_id") for x in records if "signal" in x]
     assert ids == [None, "SERIES1", "SERIES1"]
-    assert done["carried"] == ["series_id", "expected_frames"]
+    assert done["carried"] == ["series_unique_id", "expected_frames"]
     assert done["problems"] == ["no modification time", "no frames written"]
     assert len(f.memory) == 0  # forgotten once complete
 
@@ -687,7 +687,7 @@ def test_signals_are_sent_to_rapd3_and_the_hub_records_the_collection(
     Dispatcher(hub, bus, storages={"results": tmp_path}).tick()
     (dataset,) = hub.datasets()
     assert dataset.state == "complete" and dataset.source == "beamline-a:controls"
-    assert dataset.meta["series_id"] == "SERIES1"
+    assert dataset.meta["series_unique_id"] == "SERIES1"
     assert dataset.locations[0].key == "project_x/xtal_7_master.h5"
     assert "anticipated_at" in dataset.meta
     (job,) = hub.jobs()
@@ -964,8 +964,8 @@ def test_each_point_is_its_own_dataset_when_the_controls_name_its_file(tmp_path)
     assert "source_ids" not in anticipated  # its first series fulfils it, by sender_ref
     assert readings[0].problems == []
     # A point that ends when the next is armed keeps its own series id, not the next's.
-    assert all(b["series_id"] == b["source_ids"]["detector"] for b in bodies[3:])
-    assert "series_id" not in anticipated
+    assert all(b["series_unique_id"] == b["source_ids"]["detector"] for b in bodies[3:])
+    assert "series_unique_id" not in anticipated
     states = [(b["state"], b["source_ids"], b["files"], b["point"]) for b in bodies[3:]]
     assert states == [
         ("started", {"detector": "S1"}, ["proj/xtal_9_p1.nxs"], 0),
@@ -1021,7 +1021,9 @@ def test_without_a_file_name_a_point_is_found_by_its_series_id(tmp_path):
     assert readings[3].problems == ["no frames written"]
     last = readings[5]
     assert last.signal is None and last.no_signal == "waiting for the master file of series S2"
-    assert last.waiting.series_id == "S2" and last.waiting.search == f"{directory}/xtal_9_*.nxs"
+    assert (
+        last.waiting.series_unique_id == "S2" and last.waiting.search == f"{directory}/xtal_9_*.nxs"
+    )
     assert last.state == "complete"
 
 
@@ -1094,7 +1096,7 @@ def test_a_held_signal_is_held_again_after_a_restart(server, tmp_path):
     f.log.close()
     again = mp_follower(server, tmp_path)
     again.recall(logged(tmp_path))
-    assert [h.series_id for h in again.waiting.values()] == ["S1"]
+    assert [h.series_unique_id for h in again.waiting.values()] == ["S1"]
     master(tmp_path / "proj" / "xtal_9_q1.nxs", "S1")
     again.look_again()
     again.log.close()
@@ -1105,8 +1107,8 @@ def test_a_held_signal_is_held_again_after_a_restart(server, tmp_path):
 
 def test_series_actions_need_the_series_id_field(tmp_path):
     data = example(tmp_path)
-    del data["fields"]["series_id"]
-    with pytest.raises(ConfigError, match="series_id"):
+    del data["fields"]["series_unique_id"]
+    with pytest.raises(ConfigError, match="series_unique_id"):
         parse(data)
 
 

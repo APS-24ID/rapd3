@@ -18,7 +18,7 @@ export function dataset(over: Partial<Dataset> = {}): Dataset {
     created: '2026-12-20T10:58:00+00:00',
     source: 'example-sender',
     source_dataset_id: 'run-14',
-    series_id: null,
+    series_unique_id: null,
     kind: 'run',
     state: 'complete',
     first: 1,

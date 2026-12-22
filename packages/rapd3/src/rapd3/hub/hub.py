@@ -83,7 +83,7 @@ PROJECT_FILE_KINDS = frozenset({"model", "sequence", "free_set", "other"})
 
 
 # What a dataset's events carry of its meta.
-EVENT_META = ("beamline", "series_id", "expected_frames", "frames_written")
+EVENT_META = ("beamline", "series_unique_id", "expected_frames", "frames_written")
 _INPUT_KEYS = frozenset({"as", "kind", "job_id", "role", "project_id", "name"})
 
 

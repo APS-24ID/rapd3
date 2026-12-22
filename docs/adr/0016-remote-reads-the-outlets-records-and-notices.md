@@ -8,7 +8,7 @@ The outlet, a command in core rapd3 (`rapd3 outlet`) run as its own service besi
 - **job**: one per job on a dataset, naming its pipeline, holding its progress (current step, how far, when it changed), updated in place while it runs, and then its outcome (done, negative with its message, failed or lost);
 - **result summary**: one per finished result, with the figures a reader shows for that pipeline, naming its job and dataset.
 
-*Added 2026-12-22:* every record, and every notice, carries `series_id`, the unique id the detector gives each series and writes in its master file. It is how remote identifies data. It is kept apart from `source_dataset_id`, the id rapd3 matches signals by, which for most collections is the beamline's own record id. It is null for a dataset added without a signal, or whose signal gave none.
+*Added 2026-12-22:* every record, and every notice, carries `series_unique_id`, the unique id the detector gives each series, under the name the detector gives it in the master file, so that it has one name from the detector to remote. It is how remote identifies data. It is kept apart from `source_dataset_id`, the id rapd3 matches signals by, which for most collections is the beamline's own record id. It is null for a dataset added without a signal, or whose signal gave none.
 
 Files, sessions, projects, samples, people and provenance stay in rapd3. Records carry ids only; rapd3 publishes stable page addresses, such as `/datasets/{id}`, and a reader builds links to rapd3's website from a base address it is configured with.
 
