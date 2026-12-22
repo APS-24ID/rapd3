@@ -11,7 +11,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
+        /**
+         * Health
+         * @description The hub answers; and the outlet, if one has run: its heartbeat, how far
+         *     behind rapd3 it is, and a warning when it is silent or far behind. Processing
+         *     does not wait for the outlet, so `ok` is the hub's alone.
+         */
         get: operations["health_api_v1_health_get"];
         put?: never;
         post?: never;

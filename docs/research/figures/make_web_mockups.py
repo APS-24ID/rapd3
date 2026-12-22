@@ -184,7 +184,7 @@ def status(m):
         ],
     )
     body = f"""<p class="crumb">Staff</p><div class="hd"><h1>Beamline status</h1><span class="sub">Sunday 20 December · updated live</span></div>
-<div class="kf" style="margin-top:12px"><div><b>2 / 4</b><span>workers busy · {L('pool','pool',m)}</span></div><div><b>1</b><span>job waiting: run 14's DIMPLE, for its mxi</span></div><div><b>1</b><span>failed in 24 h</span></div><div><b>1</b><span>lost in 24 h</span></div></div>
+<div class="kf" style="margin-top:12px"><div><b>2 / 4</b><span>workers busy · {L('pool','pool',m)}</span></div><div><b>1</b><span>job waiting: run 14's DIMPLE, for its mxi</span></div><div><b>1</b><span>failed in 24 h</span></div><div><b>1</b><span>lost in 24 h</span></div><div><b>2 s</b><span>outlet behind rapd3 · notice 18,204 sent; warns when silent or 5 min behind</span></div></div>
 <div class="g2">{bl('Beamline C', 'day 2 of 3', 'Birchwood Lab · project insulin-cubic', c_rows)}{bl('Beamline E', 'day 1 of 2', 'Tarn Group · project kinase-fragments', e_rows)}</div>
 <section class="card"><h2>Needs attention (last 24 h)</h2>{attn}</section>"""
     return chrome(m, "status", "staff · R. Okoye", body)

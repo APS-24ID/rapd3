@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/APS-24ID/rapd3/outlet/result-summary-1.schema.json",
+  "title": "rapd3 outlet: result summary, version 1",
+  "description": "PROPOSAL, pending remote's developers. One per result rapd3 accepted: the figures a reader shows for it, by rapd3's summary name (such as reduce/1), so pipelines answering the same question share them. A negative result carries the figures its job reached, others null. Kept in the outlet database's `result_summaries` collection. Fields may be added within a version; a reader ignores fields it does not know, and figures of a summary it does not know.",
+  "x-rapd3-collection": "result_summaries",
+  "x-rapd3-page": "/results/{_id}",
+  "type": "object",
+  "required": ["_id", "v", "seq", "written", "created", "job_id", "dataset_id", "session_id", "group", "pipeline", "summary", "outcome", "negative", "figures"],
+  "properties": {
+    "_id": {"$ref": "dataset-1.schema.json#/$defs/id", "description": "rapd3's result id"},
+    "v": {"const": 1},
+    "seq": {"$ref": "dataset-1.schema.json#/$defs/seq"},
+    "written": {"$ref": "dataset-1.schema.json#/$defs/time"},
+    "created": {"$ref": "dataset-1.schema.json#/$defs/time"},
+    "job_id": {"$ref": "dataset-1.schema.json#/$defs/id"},
+    "dataset_id": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/id"}, {"type": "null"}]},
+    "session_id": {"type": ["string", "null"]},
+    "group": {"type": ["string", "null"]},
+    "pipeline": {"type": ["string", "null"]},
+    "summary": {"type": "string", "pattern": "^[a-z-]+/[0-9]+$"},
+    "outcome": {"enum": ["succeeded", "negative"]},
+    "negative": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["reason", "message"],
+          "properties": {"reason": {"type": "string"}, "message": {"type": "string"}}
+        }
+      ]
+    },
+    "figures": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"summary": {"const": "reduce/1"}}},
+      "then": {"properties": {"figures": {"$ref": "#/$defs/reduce-1"}}}
+    },
+    {
+      "if": {"properties": {"summary": {"const": "fit-ligand/1"}}},
+      "then": {"properties": {"figures": {"$ref": "#/$defs/fit-ligand-1"}}}
+    }
+  ],
+  "$defs": {
+    "number": {"type": ["number", "null"]},
+    "shell": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["completeness", "multiplicity", "i_over_sigma", "r_merge", "r_meas", "r_pim", "cc_half", "cc_anom", "unique"],
+          "properties": {
+            "completeness": {"$ref": "#/$defs/number", "description": "percent"},
+            "multiplicity": {"$ref": "#/$defs/number"},
+            "i_over_sigma": {"$ref": "#/$defs/number", "description": "mean I/σ(I) after merging"},
+            "r_merge": {"$ref": "#/$defs/number", "description": "fraction"},
+            "r_meas": {"$ref": "#/$defs/number", "description": "fraction"},
+            "r_pim": {"$ref": "#/$defs/number", "description": "fraction"},
+            "cc_half": {"$ref": "#/$defs/number"},
+            "cc_anom": {"$ref": "#/$defs/number"},
+            "unique": {"type": ["integer", "null"], "description": "unique reflections"}
+          }
+        }
+      ]
+    },
+    "reduce-1": {
+      "type": "object",
+      "required": ["space_group", "cell", "d_high", "d_low", "overall", "outer", "isa", "mosaicity", "wilson_b", "images_used"],
+      "properties": {
+        "space_group": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["number", "symbol"],
+              "properties": {"number": {"type": "integer", "minimum": 1, "maximum": 230}, "symbol": {"type": "string"}}
+            }
+          ]
+        },
+        "cell": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["a", "b", "c", "alpha", "beta", "gamma"],
+              "properties": {
+                "a": {"$ref": "#/$defs/number", "description": "Å"},
+                "b": {"$ref": "#/$defs/number", "description": "Å"},
+                "c": {"$ref": "#/$defs/number", "description": "Å"},
+                "alpha": {"$ref": "#/$defs/number", "description": "degrees"},
+                "beta": {"$ref": "#/$defs/number", "description": "degrees"},
+                "gamma": {"$ref": "#/$defs/number", "description": "degrees"}
+              }
+            }
+          ]
+        },
+        "d_high": {"$ref": "#/$defs/number", "description": "the resolution limit used, Å"},
+        "d_low": {"$ref": "#/$defs/number", "description": "Å"},
+        "overall": {"$ref": "#/$defs/shell"},
+        "outer": {"$ref": "#/$defs/shell"},
+        "isa": {"$ref": "#/$defs/number"},
+        "mosaicity": {
+          "description": "shown, never compared across programs: definition names its meaning",
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["value", "unit", "definition"],
+              "properties": {"value": {"type": "number"}, "unit": {"type": "string"}, "definition": {"type": "string"}}
+            }
+          ]
+        },
+        "wilson_b": {"$ref": "#/$defs/number", "description": "Å²"},
+        "images_used": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["first", "last"],
+              "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}}
+            }
+          ]
+        }
+      }
+    },
+    "before-after": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["before", "after"],
+          "properties": {"before": {"$ref": "#/$defs/number"}, "after": {"$ref": "#/$defs/number"}}
+        }
+      ]
+    },
+    "fit-ligand-1": {
+      "type": "object",
+      "required": ["r_work", "r_free", "d_high", "placement", "free_set"],
+      "properties": {
+        "r_work": {"$ref": "#/$defs/before-after"},
+        "r_free": {"$ref": "#/$defs/before-after"},
+        "d_high": {"$ref": "#/$defs/number", "description": "Å"},
+        "placement": {"enum": ["rigid_body", "molecular_replacement", null]},
+        "free_set": {"enum": ["reference", "fresh", null], "description": "with fresh, R-free is not matched to the model"}
+      }
+    }
+  }
+}

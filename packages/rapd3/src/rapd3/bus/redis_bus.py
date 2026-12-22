@@ -189,7 +189,9 @@ class RedisBus:
         sender: str,
         v: int = 1,
         msg_id: str | None = None,
+        maxlen: int | None = None,
     ) -> str:
+        """Add an entry; with `maxlen`, the stream is trimmed to about that many."""
         fields = {
             "type": type,
             "v": v,
@@ -198,7 +200,9 @@ class RedisBus:
             "from": sender,
             "body": json.dumps(body, sort_keys=True),
         }
-        return self.redis.xadd(self._name(stream), fields)
+        if maxlen is None:
+            return self.redis.xadd(self._name(stream), fields)
+        return self.redis.xadd(self._name(stream), fields, maxlen=maxlen, approximate=True)
 
     def read(
         self, group: str, consumer: str, streams: list[str], *, block_s: float = 0, count: int = 100

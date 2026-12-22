@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/APS-24ID/rapd3/outlet/job-1.schema.json",
+  "title": "rapd3 outlet: job, version 1",
+  "description": "PROPOSAL, pending remote's developers. One job on a dataset, updated in place while it runs, each change with a new seq and notice. Kept in the outlet database's `jobs` collection. Fields may be added within a version; a reader ignores fields it does not know.",
+  "x-rapd3-collection": "jobs",
+  "x-rapd3-page": "/datasets/{dataset_id}",
+  "type": "object",
+  "required": ["_id", "v", "seq", "written", "dataset_id", "session_id", "group", "pipeline", "question", "standard", "attempt", "state", "queued_at", "started_at", "ended_at", "progress", "outcome"],
+  "properties": {
+    "_id": {"$ref": "dataset-1.schema.json#/$defs/id", "description": "rapd3's job id"},
+    "v": {"const": 1},
+    "seq": {"$ref": "dataset-1.schema.json#/$defs/seq"},
+    "written": {"$ref": "dataset-1.schema.json#/$defs/time"},
+    "dataset_id": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/id"}, {"type": "null"}]},
+    "session_id": {"type": ["string", "null"], "description": "its dataset's"},
+    "group": {"type": ["string", "null"], "description": "its dataset's"},
+    "pipeline": {"type": "string", "description": "e.g. mxi-reduce"},
+    "question": {"type": "string", "description": "e.g. reduce"},
+    "standard": {"type": "boolean", "description": "a job rapd3 runs on every dataset"},
+    "attempt": {"type": "integer", "minimum": 1},
+    "state": {"enum": ["queued", "running", "succeeded", "negative", "failed", "lost", "cancelled"]},
+    "queued_at": {"$ref": "dataset-1.schema.json#/$defs/time"},
+    "started_at": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/time"}, {"type": "null"}]},
+    "ended_at": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/time"}, {"type": "null"}]},
+    "progress": {
+      "description": "the current step and when it began; null before the first step",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["step", "changed"],
+          "properties": {
+            "step": {"type": "string"},
+            "changed": {"$ref": "dataset-1.schema.json#/$defs/time"}
+          }
+        }
+      ]
+    },
+    "outcome": {
+      "type": "object",
+      "required": ["message", "result_id"],
+      "properties": {
+        "message": {"type": ["string", "null"], "description": "why it was negative, failed, lost or cancelled"},
+        "result_id": {"oneOf": [{"$ref": "dataset-1.schema.json#/$defs/id"}, {"type": "null"}], "description": "its result, once there is one: page /results/{result_id}"}
+      }
+    }
+  }
+}

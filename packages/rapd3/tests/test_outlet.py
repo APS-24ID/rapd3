@@ -1,0 +1,527 @@
+"""The outlet (ADR 0016): rapd3's record followed by change stream on a one-node replica
+set, written as records of its own, each announced on a Redis stream."""
+
+import json
+import threading
+import time
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import jsonschema
+import pytest
+from bson import ObjectId
+from fastapi.testclient import TestClient
+from pymongo import MongoClient
+from referencing import Registry, Resource
+
+from rapd3.bus import LocalBus
+from rapd3.bus.redis_bus import RedisBus
+from rapd3.cli import build_parser
+from rapd3.hub import Hub, open_store
+from rapd3.hub.api import make_app
+from rapd3.outlet import BEAT, KINDS, NOTICE, STREAM, Outlet
+from rapd3.outlet.command import main_outlet
+from rapd3.outlet.health import reading
+from rapd3.runner.job import run_job
+
+PERSON = {"kind": "person", "id": "u1"}
+SCHEMAS = Path(__file__).parents[1] / "src" / "rapd3" / "outlet" / "schemas"
+SCHEMA_OF = {
+    "dataset": "dataset-1",
+    "job": "job-1",
+    "result_summary": "result-summary-1",
+}
+
+
+def _schemas() -> tuple[dict, Registry]:
+    found = {
+        p.name.removesuffix(".schema.json"): json.loads(p.read_text())
+        for p in SCHEMAS.glob("*.json")
+    }
+    registry = Registry().with_resources(
+        (schema["$id"], Resource.from_contents(schema)) for schema in found.values()
+    )
+    return found, registry
+
+
+def _plain(value):
+    """A record as a reader sees it in JSON: object ids as their hex strings."""
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return value
+
+
+def check(kind: str, record: dict) -> None:
+    """The record is valid by its published schema, with exactly the fields it names."""
+    schemas, registry = _schemas()
+    schema = schemas[SCHEMA_OF[kind]]
+    jsonschema.Draft202012Validator(
+        schema, registry=registry, format_checker=jsonschema.FormatChecker()
+    ).validate(_plain(record))
+    assert set(record) == set(schema["properties"])
+
+
+@pytest.fixture
+def hub(stub):
+    def find(name):
+        if name != "stub-reduce":
+            raise LookupError(f"no pipeline {name!r}")
+        return stub
+
+    return Hub(open_store(), pipelines=find)
+
+
+@pytest.fixture
+def bus(redis_server):
+    return RedisBus(redis_server.url, prefix=f"rapd3:t{uuid.uuid4().hex[:8]}:", retry_s=5)
+
+
+@pytest.fixture
+def client(mongod):
+    with MongoClient(mongod.url, tz_aware=False) as made:
+        yield made
+
+
+@pytest.fixture
+def make_outlet(hub, bus, client):
+    def make(**options):
+        return Outlet(client, hub.store.name, f"{hub.store.name}_outlet", bus, **options)
+
+    return make
+
+
+class Running:
+    """An outlet following in a thread, until stopped."""
+
+    def __init__(self, outlet: Outlet):
+        self.outlet = outlet
+        self.stop = threading.Event()
+        self.error: BaseException | None = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        deadline = time.monotonic() + 10
+        while outlet.state() is None:  # its change stream is open
+            assert time.monotonic() < deadline, "the outlet did not start"
+            time.sleep(0.02)
+
+    def _run(self):
+        try:
+            self.outlet.run(self.stop)
+        except BaseException as error:  # noqa: BLE001 - kept for the test to see
+            self.error = error
+
+    def halt(self):
+        self.stop.set()
+        self.thread.join(10)
+        assert self.error is None, self.error
+
+
+@pytest.fixture
+def running(make_outlet):
+    started = []
+
+    def start(**options) -> Running:
+        started.append(Running(make_outlet(**options)))
+        return started[-1]
+
+    yield start
+    for one in started:
+        one.stop.set()
+        one.thread.join(10)
+
+
+def wait_for(test, what: str, timeout: float = 10.0):
+    deadline = time.monotonic() + timeout
+    while True:
+        found = test()
+        if found:
+            return found
+        assert time.monotonic() < deadline, f"no {what} after {timeout} s"
+        time.sleep(0.05)
+
+
+def records(outlet: Outlet, kind: str) -> list[dict]:
+    return list(outlet.target[KINDS[kind]["collection"]].find().sort("seq", 1))
+
+
+def notices(bus) -> list[dict]:
+    found = []
+    for message in bus.entries(STREAM):
+        assert message.type == NOTICE and message.msg_id == f"outlet-{message.body['seq']}"
+        found.append(message.body)
+    return found
+
+
+def signal(state, **extra):
+    body = {
+        "state": state,
+        "kind": "run",
+        "storage": "beamline-data",
+        "files": ["group/20261222/lysozyme_1_master.h5"],
+        "sender_ref": "r1",
+        "beamline": "X",
+        "source_ids": {"collector": "series-17"},
+        "session_id": "s-42",
+        "group_name": "smithlab",
+        "run_number": 1,
+        "puck": "P7",
+        "sample_position": 3,
+        "expected_frames": 5,
+    }
+    return body | extra
+
+
+def run_reduce(hub, job, nxmx, workdir, worker="w1"):
+    hub.start_job(job.id, worker)
+    offer = {
+        "job_id": job.id,
+        "requester": job.requester,
+        "settings": job.settings,
+        "dataset": {"dataset_id": job.dataset_id, "master": str(nxmx), "first": 1, "last": 5},
+    }
+    done = run_job(
+        hub.find_pipeline(job.pipeline), offer, workdir, storage="local", worker_id=worker
+    )
+    files = {p.name: p for p in workdir.iterdir()}
+    return hub.finish_job(
+        job.id, job.attempt, worker, done.outcome, document=done.document, files=files
+    )
+
+
+def all_sent(outlet: Outlet, bus) -> bool:
+    state = outlet.state()
+    return state["seq"] > 0 and state["sent"] == state["seq"] and len(notices(bus)) > 0
+
+
+# Records appearing
+
+
+def test_a_dataset_its_job_and_its_result_appear_as_records_with_notices(
+    hub, bus, running, nxmx, tmp_path
+):
+    one = running()
+    hub.receive_signal(signal("started"), sender="sender:X")
+    dataset_id = hub.store.db.datasets.find_one()["_id"]
+    hub.receive_signal(signal("complete", frames_written=5), sender="sender:X")
+    job = hub.queue_job(pipeline="stub-reduce", requester=PERSON, dataset_id=str(dataset_id))
+    workdir = tmp_path / "work"
+    done = run_reduce(hub, job, nxmx, workdir)
+    assert done.state == "succeeded"
+    outlet = one.outlet
+    wait_for(lambda: records(outlet, "result_summary"), "result summary")
+    wait_for(lambda: all_sent(outlet, bus), "notices of every record")
+    one.halt()
+
+    (ds,) = records(outlet, "dataset")
+    check("dataset", ds)
+    assert ds["_id"] == dataset_id and ds["state"] == "complete"
+    assert (ds["session_id"], ds["group"], ds["beamline"]) == ("s-42", "smithlab", "X")
+    assert (ds["source"], ds["source_dataset_id"]) == ("X:collector", "series-17")
+    assert (ds["storage"], ds["key"]) == ("beamline-data", "group/20261222/lysozyme_1_master.h5")
+    assert (ds["puck"], ds["sample_position"], ds["frames_written"]) == ("P7", 3, 5)
+
+    (jb,) = records(outlet, "job")
+    check("job", jb)
+    assert jb["_id"] == ObjectId(job.id) and jb["state"] == "succeeded"
+    assert (jb["session_id"], jb["group"], jb["pipeline"]) == ("s-42", "smithlab", "stub-reduce")
+    assert jb["outcome"]["result_id"] == ObjectId(done.result_id)
+
+    (summary,) = records(outlet, "result_summary")
+    check("result_summary", summary)
+    assert summary["_id"] == ObjectId(done.result_id) and summary["summary"] == "reduce/1"
+    figures = summary["figures"]
+    assert figures["space_group"] == {"number": 19, "symbol": "P 21 21 21"}
+    assert figures["cell"]["a"] == 40 and figures["d_high"] == 1.8 and figures["d_low"] == 40.0
+    assert figures["outer"]["cc_half"] == 0.998 and figures["outer"]["completeness"] == 99.5
+    assert figures["mosaicity"]["definition"] == "mxi.sigma_m"
+
+    # Every record's latest sequence was announced, after it was written, in order.
+    sent = notices(bus)
+    schemas, registry = _schemas()
+    for said in sent:
+        jsonschema.Draft202012Validator(schemas["notice-1"], registry=registry).validate(said)
+    seqs = [n["seq"] for n in sent]
+    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
+    held = {(k, str(r["_id"])): r["seq"] for k in KINDS for r in records(outlet, k)}
+    last = {(n["kind"], n["id"]): n["seq"] for n in sent}
+    assert last == held
+    assert {n["group"] for n in sent} == {"smithlab"}
+    assert {n["dataset_id"] for n in sent} == {str(dataset_id)}
+
+
+def test_a_negative_job_carries_its_message_and_figures_reached(hub, running, nxmx, tmp_path, bus):
+    one = running()
+    dataset, _ = hub.add_dataset(storage="local", key=str(nxmx), first=1, last=5)
+    job = hub.queue_job(
+        pipeline="stub-reduce",
+        requester=PERSON,
+        dataset_id=dataset.id,
+        settings={"mode": "negative"},
+    )
+    workdir = tmp_path / "work"
+    assert run_reduce(hub, job, nxmx, workdir).state == "negative"
+    outlet = one.outlet
+    (summary,) = wait_for(lambda: records(outlet, "result_summary"), "result summary")
+    wait_for(lambda: (records(outlet, "job") or [{}])[0].get("state") == "negative", "negative job")
+    one.halt()
+    check("result_summary", summary)
+    assert summary["outcome"] == "negative"
+    assert summary["negative"] == {"reason": "could_not_index", "message": "No lattice."}
+    assert summary["figures"]["space_group"] is None
+    (jb,) = records(outlet, "job")
+    check("job", jb)
+    assert jb["outcome"]["message"] == "No lattice."
+    # No signal: the dataset's beamline identifiers are null, and still valid.
+    (ds,) = records(outlet, "dataset")
+    check("dataset", ds)
+    assert ds["session_id"] is None and ds["group"] is None
+
+
+# Job progress, updated in place
+
+
+def test_a_jobs_progress_is_updated_in_place_with_a_new_sequence_each_step(hub, running, bus):
+    one = running()
+    outlet = one.outlet
+    job = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+
+    def job_record(**want):
+        def test():
+            found = records(outlet, "job")
+            if found and all(found[0].get(k) == v for k, v in want.items()):
+                return found[0]
+
+        return wait_for(test, f"job record with {want}")
+
+    queued = job_record(state="queued")
+    assert queued["progress"] is None
+    hub.start_job(job.id, "w1")
+    started = job_record(state="running")
+    hub.record_step(job.id, 1, "w1", "index", "started")
+    index = wait_for(lambda: (r := records(outlet, "job")) and r[0]["progress"] and r[0], "a step")
+    hub.record_step(job.id, 1, "w1", "index", "finished")  # the same step: no new notice
+    hub.record_step(job.id, 1, "w1", "scale", "started")
+    scale = wait_for(
+        lambda: (
+            (r := records(outlet, "job"))
+            and (r[0]["progress"] or {}).get("step") == "scale"
+            and r[0]
+        ),
+        "the next step",
+    )
+    wait_for(lambda: all_sent(outlet, bus), "every notice")
+    one.halt()
+
+    check("job", scale)
+    assert outlet.target.jobs.count_documents({}) == 1  # one record, changed in place
+    assert queued["seq"] < started["seq"] < index["seq"] < scale["seq"]
+    assert index["progress"]["step"] == "index"
+    assert scale["progress"]["changed"] >= index["progress"]["changed"]
+    sent = [n["seq"] for n in notices(bus) if n["kind"] == "job"]
+    assert sent == sorted(sent) and len(sent) == 4  # queued, running, index, scale
+    assert sent[-1] == scale["seq"]
+
+
+# Restarting
+
+
+def test_a_restart_resumes_where_it_left_off_and_announces_what_it_had_not(
+    hub, make_outlet, running, bus, monkeypatch
+):
+    first = running()
+    a = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    wait_for(lambda: all_sent(first.outlet, bus), "the first notice")
+
+    # A crash between committing a record and sending its notice.
+    sends = []
+    original = Outlet.send
+
+    def lost(self, said):
+        if said:
+            sends.append(said)
+            raise ConnectionError("the outlet stopped before sending")
+        return original(self, said)
+
+    monkeypatch.setattr(Outlet, "send", lost)
+    hub.start_job(a.id, "w1")
+    wait_for(lambda: sends, "a notice that never went")
+    first.stop.set()
+    first.thread.join(10)
+    assert isinstance(first.error, ConnectionError)
+    monkeypatch.setattr(Outlet, "send", original)
+    state = first.outlet.state()
+    assert state["seq"] > state["sent"]  # written, never announced
+
+    # While no outlet runs, rapd3 goes on.
+    b = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    hub.start_job(b.id, "w2")
+
+    second = running()
+    outlet = second.outlet
+    wait_for(
+        lambda: (
+            {str(r["_id"]) for r in records(outlet, "job") if r["state"] == "running"}
+            == {a.id, b.id}
+        ),
+        "both jobs running",
+    )
+    wait_for(lambda: all_sent(outlet, bus), "every notice")
+    second.halt()
+
+    sent = notices(bus)
+    seqs = [n["seq"] for n in sent]
+    assert seqs == sorted(seqs)
+    # Every sequence given went out at least once: none lost.
+    assert set(seqs) == set(range(1, outlet.state()["seq"] + 1))
+    assert outlet.state()["since"] == state["since"]  # still writing from its first start
+
+
+def test_a_restart_with_nothing_new_sends_nothing_again(hub, running, bus):
+    first = running()
+    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    wait_for(lambda: all_sent(first.outlet, bus), "the notice")
+    first.halt()
+    count = len(notices(bus))
+    second = running()
+    time.sleep(1)
+    second.halt()
+    assert len(notices(bus)) == count
+
+
+# Writing twice
+
+
+def test_a_change_handled_twice_writes_nothing_and_announces_nothing(hub, make_outlet, bus):
+    outlet = make_outlet()
+    outlet.prepare()
+    with outlet.open() as stream:
+        job = hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+        change = wait_for(stream.try_next, "the change")
+        first = outlet.handle(change)
+        record = records(outlet, "job")[0]
+        again = outlet.handle(change)
+    assert len(first) == 1 and again == []
+    assert records(outlet, "job") == [record]  # same seq, same written
+    assert str(record["_id"]) == job.id
+    assert [n["seq"] for n in notices(bus)] == [record["seq"]]
+
+
+def test_a_notice_announced_twice_is_the_same_notice(hub, running, make_outlet, bus):
+    one = running()
+    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    wait_for(lambda: all_sent(one.outlet, bus), "the notice")
+    one.halt()
+    outlet = make_outlet()
+    outlet.target["outlet"].update_one({"_id": "state"}, {"$set": {"sent": 0}})
+    again = outlet.announce()
+    first, second = notices(bus)
+    assert first == second == again[0]
+
+
+# The stream's cap
+
+
+def test_the_stream_keeps_about_its_cap(redis_server, tmp_path):
+    redis_bus = RedisBus(redis_server.url, prefix=f"rapd3:t{uuid.uuid4().hex[:8]}:", retry_s=5)
+    local = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+    for i in range(1000):
+        redis_bus.add(STREAM, NOTICE, {"seq": i}, sender="outlet", maxlen=10)
+    for i in range(30):
+        local.add(STREAM, NOTICE, {"seq": i}, sender="outlet", maxlen=10)
+        local.add("other", "x", {}, sender="t")
+    assert len(redis_bus.entries(STREAM)) < 200  # Redis trims about, a node at a time
+    kept = [m.body["seq"] for m in local.entries(STREAM)]
+    assert kept == list(range(20, 30)) and len(local.entries("other")) == 30
+
+
+def test_the_outlet_caps_its_stream(hub, running, bus, redis_server):
+    one = running(stream_max=1)
+    for _ in range(150):
+        hub.note("test.note")  # not watched
+    for _ in range(120):
+        hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    wait_for(lambda: one.outlet.state()["sent"] == 120, "every notice", timeout=60)
+    one.halt()
+    assert len(notices(bus)) < 120
+
+
+# The heartbeat
+
+
+def test_the_heartbeat_says_how_far_behind_and_what_was_sent(hub, running, bus):
+    one = running(beat_s=0.1)
+    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    wait_for(lambda: all_sent(one.outlet, bus), "the notice")
+    beat = wait_for(
+        lambda: (b := json.loads(bus.get_key(BEAT) or "{}")).get("sent") == 1 and b,
+        "a heartbeat after the notice",
+    )
+    one.halt()
+    assert beat["seq"] == beat["sent"] == 1 and beat["behind_s"] < 60
+    assert beat["since"] == one.outlet.state()["since"]
+    assert reading(json.dumps(beat))["ok"]
+
+
+def test_the_health_read_shows_the_outlet_and_warns():
+    at = datetime(2026, 12, 22, 12, tzinfo=UTC)
+    beat = {"at": at.isoformat(), "behind_s": 0.2, "seq": 9, "sent": 9, "since": "x"}
+    assert reading(None) is None  # no outlet switched on
+    fresh = reading(json.dumps(beat), at + timedelta(seconds=5))
+    assert fresh["ok"] and fresh["warning"] is None and fresh["age_s"] == 5
+    silent = reading(json.dumps(beat), at + timedelta(minutes=5))
+    assert not silent["ok"] and silent["warning"].startswith("silent")
+    behind = reading(json.dumps(beat | {"behind_s": 900}), at + timedelta(seconds=5))
+    assert not behind["ok"] and "behind" in behind["warning"]
+
+
+def test_the_hubs_health_carries_the_outlets_heartbeat(hub):
+    beat = {"at": datetime.now(UTC).isoformat(), "behind_s": 1.5, "seq": 3, "sent": 3}
+    app = make_app(hub, site=None, outlet_beat=lambda: json.dumps(beat))
+    health = TestClient(app).get("/api/v1/health").json()
+    assert health["ok"] and health["outlet"]["ok"] and health["outlet"]["behind_s"] == 1.5
+    none = TestClient(make_app(hub, site=None)).get("/api/v1/health").json()
+    assert none["outlet"] is None
+
+
+# The command
+
+
+def test_rapd3_outlet_runs_until_stopped(hub, redis_server, tmp_path, mongo_database):
+    site = f"t{uuid.uuid4().hex[:8]}"
+    args = build_parser().parse_args(
+        [
+            "outlet",
+            "--data",
+            str(tmp_path / "data"),
+            "--redis",
+            redis_server.url,
+            "--site",
+            site,
+            "--outlet-database",
+            f"{mongo_database}_outlet",
+            "--no-log-file",
+        ]
+    )
+    stop = threading.Event()
+    done = []
+    thread = threading.Thread(target=lambda: done.append(main_outlet(args, stop)), daemon=True)
+    thread.start()
+    bus = RedisBus(redis_server.url, prefix=f"rapd3:{site}:", retry_s=5)
+    beat = wait_for(lambda: bus.get_key(BEAT), "a heartbeat")
+    hub.queue_job(pipeline="stub-reduce", requester=PERSON)
+    wait_for(lambda: notices(bus), "a notice")
+    stop.set()
+    thread.join(15)
+    assert done == [0] and json.loads(beat)["since"]
+
+
+def test_the_outlet_refuses_rapd3s_own_database(tmp_path, mongo_database):
+    args = build_parser().parse_args(
+        ["outlet", "--data", str(tmp_path), "--outlet-database", mongo_database, "--no-log-file"]
+    )
+    assert main_outlet(args, threading.Event()) == 2

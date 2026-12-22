@@ -97,7 +97,9 @@ class LocalBus:
         sender: str,
         v: int = 1,
         msg_id: str | None = None,
+        maxlen: int | None = None,
     ) -> str:
+        """Add an entry; with `maxlen`, the stream is trimmed to that many."""
         with self._tx() as db:
             cursor = db.execute(
                 "INSERT INTO entries (stream, type, v, msg_id, at, sender, body) "
@@ -112,6 +114,12 @@ class LocalBus:
                     json.dumps(body, sort_keys=True),
                 ),
             )
+            if maxlen is not None:
+                db.execute(
+                    "DELETE FROM entries WHERE stream = ?1 AND id <= (SELECT id FROM entries "
+                    "WHERE stream = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)",
+                    (self._name(stream), maxlen),
+                )
             return str(cursor.lastrowid)
 
     def read(
