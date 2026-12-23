@@ -184,13 +184,7 @@ def add_connectors(api: APIRouter, hub, found) -> None:
     def put_records(kind: KINDS, many: ManyRecords, name: Ours) -> dict:
         """Many records of a kind at once, as at a start. Each stands by itself: one that
         is refused keeps none of the others from being taken."""
-        refused = {}
-        for source_id, values in many.records.items():
-            try:
-                found(hub.records.feed, name, kind, source_id, values)
-            except HTTPException as error:
-                refused[source_id] = str(error.detail)
-        return {"refused": refused}
+        return {"refused": found(hub.records.feed_many, name, kind, many.records)}
 
     @api.delete("/connector/records/{kind}/{source_id}", status_code=204, response_class=Response)
     def remove_record(kind: KINDS, source_id: str, name: Ours) -> Response:

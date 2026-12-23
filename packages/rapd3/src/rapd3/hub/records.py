@@ -25,7 +25,7 @@ from pymongo import ASCENDING, DESCENDING
 
 from rapd3.contract.result import first_error
 from rapd3.hub.connectors import Home, called, group_of
-from rapd3.hub.errors import BadSettings, Conflict, NotFound
+from rapd3.hub.errors import BadSettings, Conflict, HubError, NotFound
 from rapd3.hub.models import PEOPLE, Change, ChangeRequest, PeopleRecord
 from rapd3.hub.people import SENSE, fed_id
 from rapd3.hub.store import Tx
@@ -41,6 +41,9 @@ SOUGHT = {
     "user": ("user_name", "short_name", "email"),
     "group": ("group_name", "short_name", "institution"),
 }
+
+
+TOGETHER = 100  # how many of a feed's records are written in one transaction
 
 
 def _class(kind: str) -> type[PeopleRecord]:
@@ -284,6 +287,71 @@ class Records:
         """
         return self.hub._write(lambda tx: self.feed_in(tx, source, kind, source_id, values))
 
+    def feed_many(self, source: str, kind: str, records: dict[str, dict]) -> dict[str, str]:
+        """Many of a feed's records of one kind, by source id. Those already here as they
+        are given cost next to nothing, since a feed sends everything at each start. Gives
+        those refused, and why; each refusal is of that record alone."""
+        cls = _class(kind)
+
+        def differing(tx: Tx) -> list[str]:
+            ids = {fed_id(kind, source, i): i for i in records}
+            here = {r.id: r for r in tx.find(cls, {"id": {"$in": list(ids)}})}
+            home = self.hub.connectors.home(tx, kind)
+            return [
+                i
+                for record_id, i in ids.items()
+                if not self._is_so(here.get(record_id), source, i, records[i], home)
+            ]
+
+        def write(some: list[str]) -> None:
+            self.hub._write(
+                lambda tx: [self.feed_in(tx, source, kind, i, records[i]) and None for i in some]
+            )
+
+        refused = {}
+        left = self.hub._read(differing)
+        for start in range(0, len(left), TOGETHER):
+            some = left[start : start + TOGETHER]
+            try:
+                write(some)
+            except HubError:  # one of them: find which, and take the others
+                for source_id in some:
+                    try:
+                        write([source_id])
+                    except HubError as error:
+                        refused[source_id] = str(error)
+        return refused
+
+    def _is_so(self, record, source: str, source_id: str, values: dict, home) -> bool:
+        """Whether a feed's record is here already just as it is given."""
+        if record is None or record.retired:
+            return False
+        if (record.source, record.source_id) != (source, source_id):
+            return False
+        given = self._given(record.kind, source, values, home)
+        try:
+            checked = self._merged(record, given)
+        except BadSettings:
+            return False
+        return checked == record.values and record.fed == sorted(given)
+
+    def _given(self, kind: str, source: str, values: dict, home, ours: bool = False) -> dict:
+        """What a feed gives, by rapd3's ids, with no value for what its home left out."""
+        given = dict(values)
+        if home is not None and home.source == source:
+            given = dict.fromkeys(home.rules.fields) | given
+        links = {} if ours else _class(kind).fields_model.links
+        for name, linked in links.items():
+            if isinstance(given.get(name), list):
+                given[name] = [fed_id(linked, source, str(i)) for i in given[name]]
+            elif given.get(name):
+                given[name] = fed_id(linked, source, str(given[name]))
+        return given
+
+    def _merged(self, record: PeopleRecord, given: dict) -> dict:
+        merged = {k: v for k, v in (record.values | given).items() if v is not None}
+        return _checked(type(record), merged)
+
     def feed_in(
         self,
         tx: Tx,
@@ -301,17 +369,8 @@ class Records:
         rapd3's ids already. `more`: the fields sent join those the feed keeps.
         `whole`: this is all its home keeps of it, so a field left out has no value."""
         cls = _class(kind)
-        given = dict(values)
         home = self.hub.connectors.home(tx, kind) if whole else None
-        if home is not None and home.source == source:
-            given = dict.fromkeys(home.rules.fields) | given
-        for name, linked in cls.fields_model.links.items():
-            if ours:
-                break
-            if isinstance(given.get(name), list):
-                given[name] = [fed_id(linked, source, str(i)) for i in given[name]]
-            elif given.get(name):
-                given[name] = fed_id(linked, source, str(given[name]))
+        given = self._given(kind, source, values, home, ours)
         record_id = fed_id(kind, source, source_id)
         by = by or {"kind": "feed", "id": source}
         now = self.hub.clock()
@@ -333,8 +392,7 @@ class Records:
             return record
         if (record.source, record.source_id) != (source, source_id):
             raise Conflict(f"{kind} {record_id} is {record.source or 'rapd3'}'s, not {source}'s")
-        merged = {k: v for k, v in (record.values | given).items() if v is not None}
-        checked = _checked(cls, merged)
+        checked = self._merged(record, given)
         differ = _differences(record.values, checked)
         if differ:
             self._check_unique(tx, cls, checked, but=record.id, fed=True)

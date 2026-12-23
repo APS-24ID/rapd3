@@ -322,6 +322,11 @@ def test_many_records_at_once_each_stand_alone(world):
     assert list(done.json()["refused"]) == [bad] and "colour" in done.json()["refused"][bad]
     names = {p["project_name"] for p in world.ask.get("projects").json()["projects"]}
     assert names == {"lyso", "a"}
+    before = world.hub.events_after(0, 500)
+    again = {good: records[good], world.project: {"group_id": world.group, "project_name": "c"}}
+    assert world.home.put("records/project", json={"records": again}).json() == {"refused": {}}
+    news = world.hub.events_after(before[-1]["seq"], 500)
+    assert [e["record_id"] for e in news] == [world.project]  # only what differs is written
 
 
 def test_a_value_the_home_no_longer_gives_is_gone(world):
