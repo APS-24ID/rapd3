@@ -1,11 +1,15 @@
 /** Made-up records in the hub's shapes, for the pages' tests. */
 import type {
+  BeamSession,
   Dataset,
+  Group,
   HubEvent,
   Processing,
   ProcessingJob,
+  Project,
   ResultContext,
   ResultDocument,
+  Sample,
 } from '../app/api/client';
 
 export const DATASET_ID = '6b1f79d65d2ca3a965ae8167';
@@ -319,5 +323,91 @@ export function characteriseSummary(): Record<string, unknown> {
     angles_from: 'signal',
     negative: null,
     extras: {},
+  };
+}
+
+const KEPT = {
+  source: null,
+  fed: [],
+  retired: null,
+  created: '2026-12-20T09:00:00.000+00:00',
+  updated: '2026-12-20T09:00:00.000+00:00',
+};
+
+export function group(over: Partial<Group> = {}): Group {
+  return {
+    ...KEPT,
+    group_id: 'g1',
+    group_name: 'Example group',
+    short_name: null,
+    institution: null,
+    inst_short: null,
+    status: 'ACTIVE',
+    ...over,
+  };
+}
+
+export function session(over: Partial<BeamSession> = {}): BeamSession {
+  return {
+    ...KEPT,
+    session_id: 's1',
+    group_id: 'g1',
+    session_number: 42,
+    beamline: 'X',
+    start_time: '2026-12-20T15:00:00.000+00:00',
+    end_time: '2026-12-21T15:00:00.000+00:00',
+    status: 'CREATED',
+    proprietary: false,
+    filespace: null,
+    support_id: null,
+    ...over,
+  };
+}
+
+export function project(over: Partial<Project> = {}): Project {
+  return {
+    ...KEPT,
+    project_id: 'p1',
+    group_id: 'g1',
+    project_name: 'Lysozyme',
+    status: 'CREATED',
+    comments: null,
+    project_priority: null,
+    protein_seq: [],
+    pdbs: [],
+    ligand: null,
+    element: null,
+    spacegroup: null,
+    unit_cell: null,
+    min_res: null,
+    required_res: null,
+    collection_type: null,
+    structure_solution_type: null,
+    processingToggle: true,
+    structureSolutionToggle: true,
+    session_ids: [],
+    ...over,
+  };
+}
+
+export function sample(over: Partial<Sample> = {}): Sample {
+  return {
+    ...KEPT,
+    sample_id: 'x1',
+    group_id: 'g1',
+    project_id: 'p1',
+    sample_name: 'lyso-1',
+    puck_name: null,
+    puck_pos: null,
+    status: 'CREATED',
+    current: true,
+    conditions: null,
+    comments: [],
+    experiment_mode: null,
+    sample_priority: null,
+    session_ids: ['s1'],
+    ligand: null,
+    group_label: null,
+    ...over,
   };
 }
