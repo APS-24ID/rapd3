@@ -64,7 +64,7 @@ flowchart TB
   shared -- "MongoDB read" --> stats
   bus -- "XREADGROUP events" --> copier
   hub -- "HTTP: result files" --> copier
-  copier -- "file copy + SHA1SUMS" --> userdirs
+  copier -- "file copy + SHA256SUMS" --> userdirs
   shared -- "MongoDB read" --> remote
 
   linkStyle 0,2,3,4,5,6,13,15 stroke:#D85A30,stroke-width:2px

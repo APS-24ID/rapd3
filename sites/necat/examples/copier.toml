@@ -1,0 +1,40 @@
+# The copier's site file, with placeholder values (ADR 0012).
+# NE-CAT's real file is in the private rapd3-necat-config repository.
+
+[copier]
+enabled = false                  # nothing is copied until this is true
+state = "~/rapd3-copier"         # its own state, on a local disk: how far it has read, and each result
+questions = ["reduce", "fit-ligand"]   # results that answer these are copied; "characterise" for snapshots
+under = "rapd"                   # the folder in a run's folder that holds its results
+give_up_days = 30                # how long a result that cannot be copied is tried again
+# group = "rapd3-copier"         # its consumer group on rapd3's events stream
+# consumer = "my-host"           # default: this machine's name
+
+# The hub, which the results' files and records are read from.
+[hub]
+url = "https://hub.example.org:8000"
+# ca = "~/.config/rapd3/ca.pem"  # its certificate authority, if not one the system trusts
+# token_file = "~/.config/rapd3/copier-hub.token"   # mode 600, if the hub asks who is calling
+
+# rapd3's Redis, where the hub announces finished jobs: one server, or through Sentinel
+# "redis+sentinel://S1,S2,S3/MASTER/0" (rediss for TLS).
+[rapd3]
+url = "rediss://rapd3-redis.example.org:6379/0"
+site = "example"
+username = "rapd3-example-copier"
+password_file = "~/.config/rapd3/redis-rapd3-example-copier.password"   # mode 600
+# ca = "~/.config/rapd3/ca.pem"
+# cert = "~/.config/rapd3/copier.pem"   # its own certificate, for a Redis asking for one
+# key = "~/.config/rapd3/copier.key"
+# sentinel_password_file = "~/.config/rapd3/sentinel-password"
+
+# Each storage location datasets are in, under the name the sender gives it.
+# With these values, results on the dataset
+#   /data/some_lab/1234A/data/lysozyme/lyso_1.nxs
+# go in a folder each in
+#   /data/some_lab/1234A/process/lysozyme/lyso_1/rapd/
+[[storage]]
+name = "beamline-a-data"
+root = "/data"
+data = "*/*/data"                # where a session's raw data are, under the root
+results = "process"              # the folder beside it; the copier never makes this one
