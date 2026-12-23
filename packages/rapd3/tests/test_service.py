@@ -7,7 +7,7 @@ import pytest
 
 from rapd3.cli import build_parser
 from rapd3.hub import service
-from rapd3.hub.command import _holder_alive
+from rapd3.hub.command import LOCK, _holder_alive, _renew_bus_lock
 
 
 def _args(*argv):
@@ -69,3 +69,23 @@ def test_holds_are_given_as_pipeline_and_seconds():
     assert dict(args.hold) == {"mxi-reduce": 20.0, "dimple-refine": 5.5}
     with pytest.raises(SystemExit):
         _args("start", "--hold", "mxi-reduce")
+
+
+def test_the_hub_goes_on_when_it_cannot_renew_its_lock_in_the_message_layer(caplog):
+    """Redis away for longer than its retries: renewing fails, the hub does not."""
+
+    class Bus:
+        away = True
+        held: dict = {}
+
+        def set_key(self, key, value, ttl_s):
+            if self.away:
+                raise ConnectionError("the message layer is away")
+            self.held[key] = (value, ttl_s)
+
+    bus = Bus()
+    assert _renew_bus_lock(bus, "pid 1 on here") is False
+    assert "could not renew the lock in the message layer" in caplog.text
+    bus.away = False
+    assert _renew_bus_lock(bus, "pid 1 on here") is True
+    assert bus.held == {LOCK: ("pid 1 on here", 15)}
