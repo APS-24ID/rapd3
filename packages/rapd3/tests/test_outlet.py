@@ -609,58 +609,114 @@ def test_a_restart_with_nothing_new_sends_nothing_again(hub, running, bus):
 # Summaries Redis took and then lost
 
 
-def test_summaries_redis_lost_after_taking_them_are_sent_again(hub, running, bus):
+def _sent_seqs(bus) -> list[int]:
+    return [n["seq"] for n in sent_summaries(bus)]
+
+
+def _newest(outlet) -> set[int]:
+    """The sequence of each dataset's summary as the outlet now holds it."""
+    return {r["seq"] for r in records(outlet, "dataset_summary")}
+
+
+def _follow_until(outlet, stream, test) -> None:
+    deadline = time.monotonic() + 10
+    while not test():
+        assert time.monotonic() < deadline
+        change = stream.try_next()
+        if change is not None:
+            outlet.handle(change)
+
+
+def test_summaries_the_old_master_took_and_the_new_one_lacks_are_sent_again(
+    hub, client, own_cluster
+):
     """A master that is replaced drops what it had not passed on, though it said it
-    had the summary: the stream then ends before the last one sent."""
+    had each summary. Here Sentinel hands the master over, and two summaries, one from
+    the middle and the newest, are removed from the new master as if never passed on."""
+    bus = RedisBus(own_cluster.url, prefix="rapd3:t:", retry_s=30)
+    outlet = Outlet(client, hub.store.name, f"{hub.store.name}_outlet", bus, beat_s=0.1)
+    one = Running(outlet)
+    try:
+        for name in "abcd":
+            queue(hub, add_dataset(hub, name))
+        wait_for(lambda: all_sent(outlet, bus), "every summary")
+        time.sleep(0.5)  # each looked for, and found
+        assert bus.redis.wait(2, 2000) == 2
+        entry = {m.body["seq"]: m.entry_id for m in bus.entries(STREAM)}
+        newest = sorted(_newest(outlet))  # each dataset's summary as it now stands
+        lost = [entry[newest[1]], entry[newest[-1]]]
+        new = own_cluster.server_at(own_cluster.failover(kill=False)).client()
+        assert new.xdel(bus.prefix + STREAM, *lost) == 2
+        queue(hub, add_dataset(hub, "e"))  # the outlet goes on meanwhile
+        wait_for(
+            lambda: all_sent(outlet, bus) and _newest(outlet) <= set(_sent_seqs(bus)),
+            "the lost summaries and the new one",
+            timeout=30,
+        )
+        time.sleep(1)
+        assert len(_sent_seqs(bus)) == len(set(_sent_seqs(bus)))  # once: none sent for ever
+    finally:
+        one.stop.set()
+        one.thread.join(10)
+
+
+def test_summaries_the_streams_cap_trimmed_away_are_not_taken_for_lost(hub, running, bus):
+    one = running(beat_s=0.05, stream_max=1)
+    for i in range(150):
+        queue(hub, add_dataset(hub, str(i)))
+    wait_for(lambda: all_sent(one.outlet, bus), "every summary")
+    bus.redis.failures += 1  # as a lost connection leaves it: every entry is looked for
+    time.sleep(1)
+    one.halt()
+    kept = [n["seq"] for n in sent_summaries(bus)]
+    assert len(kept) < 150 and kept == sorted(set(kept))  # trimmed, and none sent again
+
+
+def test_a_summary_gone_from_one_redis_is_sent_again_after_a_lost_connection(hub, running, bus):
     one = running(beat_s=0.1)
     for name in "abc":
         queue(hub, add_dataset(hub, name))
     wait_for(lambda: all_sent(one.outlet, bus), "every summary")
-    seqs = [n["seq"] for n in sent_summaries(bus)]
-    lost = [m.entry_id for m in bus.entries(STREAM)][-2:]
-    assert bus.redis.xdel(bus.prefix + STREAM, *lost) == 2  # as the new master lacks them
-    wait_for(lambda: [n["seq"] for n in sent_summaries(bus)] == seqs, "the lost summaries")
+    time.sleep(0.3)
+    seqs = _sent_seqs(bus)
+    entry = {m.body["seq"]: m.entry_id for m in bus.entries(STREAM)}
+    lost = sorted(_newest(one.outlet))[1]
+    assert bus.redis.xdel(bus.prefix + STREAM, entry[lost]) == 1
     time.sleep(0.5)
+    assert lost not in _sent_seqs(bus)  # it was found there once: not looked for again
+    bus.redis.failures += 1  # as a lost connection leaves it
+    wait_for(lambda: lost in _sent_seqs(bus), "the lost summary")
     one.halt()
-    assert [n["seq"] for n in sent_summaries(bus)] == seqs  # and sent once, not for ever
-    assert one.outlet.state()["sent"] == seqs[-1]
+    assert sorted(_sent_seqs(bus)) == seqs
 
 
-def test_a_stream_redis_lost_whole_gets_back_only_what_it_keeps(hub, make_outlet, bus):
-    outlet = make_outlet(stream_max=2)
-    outlet.prepare()
-    with outlet.open() as stream:
+def test_a_restart_sends_again_from_where_the_stream_ends(hub, make_outlet, bus):
+    """An outlet that starts remembers nothing of where its summaries went: it goes by
+    the stream's newest entry, and sends again no more than the stream keeps."""
+    first = make_outlet(stream_max=2)
+    first.prepare()
+    with first.open() as stream:
         for name in "abcd":
             queue(hub, add_dataset(hub, name))
-        deadline = time.monotonic() + 10
-        while (outlet.state() or {}).get("summary_seq", 0) < 4 or not all_sent(outlet, bus):
-            assert time.monotonic() < deadline
-            change = stream.try_next()
-            if change is not None:
-                outlet.handle(change)
-    last = outlet.state()["sent"]
-    assert outlet.resend_lost() == 0  # nothing lost: nothing sent again
+        _follow_until(
+            first, stream, lambda: first.state()["summary_seq"] == 4 and all_sent(first, bus)
+        )
+    last = first.state()["sent"]
+    with make_outlet(stream_max=2).open():
+        pass
+    assert [n["seq"] for n in sent_summaries(bus)][-1] == last  # nothing lost: nothing sent
+    count = len(sent_summaries(bus))
     bus.redis.delete(bus.prefix + STREAM)
-    assert outlet.resend_lost() == 2
-    assert [n["seq"] for n in sent_summaries(bus)] == [last - 1, last]
-    assert outlet.state()["sent"] == last
+    with make_outlet(stream_max=2).open():
+        pass
+    assert [n["seq"] for n in sent_summaries(bus)] == [last - 1, last] and count >= 2
+    assert first.state()["sent"] == last
 
 
-def test_an_outlet_that_may_not_read_its_stream_goes_on_without_checking(
+def test_an_outlet_that_may_not_read_its_stream_goes_on_without_looking(
     hub, make_outlet, bus, caplog
 ):
     from redis.exceptions import NoPermissionError
-
-    outlet = make_outlet()
-    outlet.prepare()
-    with outlet.open() as stream:
-        queue(hub)
-        deadline = time.monotonic() + 10
-        while not (outlet.state() or {}).get("sent"):
-            assert time.monotonic() < deadline
-            change = stream.try_next()
-            if change is not None:
-                outlet.handle(change)
 
     class WriteOnly:
         asked = 0
@@ -668,17 +724,23 @@ def test_an_outlet_that_may_not_read_its_stream_goes_on_without_checking(
         def __init__(self, bus):
             self.bus = bus
 
-        def last(self, stream):
+        def entries_from(self, stream, first):
             WriteOnly.asked += 1
-            raise NoPermissionError("this user has no permissions to run 'xrevrange'")
+            raise NoPermissionError("this user has no permissions to run 'xrange'")
 
         def __getattr__(self, name):
             return getattr(self.bus, name)
 
+    outlet = make_outlet()
     outlet.bus = WriteOnly(bus)
-    assert outlet.resend_lost() == 0 and outlet.resend_lost() == 0
+    outlet.prepare()
+    with outlet.open() as stream:
+        for n, name in enumerate("ab", start=1):
+            add_dataset(hub, name)
+            _follow_until(outlet, stream, lambda n=n: outlet.state()["sent"] == n)
+            assert outlet.beat(force=True)["sent"] == n
     assert WriteOnly.asked == 1 and "may not read the stream" in caplog.text
-    assert outlet.beat(force=True)["sent"] == outlet.state()["sent"]
+    assert _sent_seqs(bus) == [1, 2]
 
 
 # Writing twice

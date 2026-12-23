@@ -209,12 +209,21 @@ class LocalBus:
         )
         return [self._message(r) for r in rows]
 
+    def entries_from(self, stream: str, first: str) -> list[Message]:
+        return self.entries(stream, str(int(first) - 1))
+
+    def first(self, stream: str) -> Message | None:
+        return self._end(stream, "ASC")
+
     def last(self, stream: str) -> Message | None:
+        return self._end(stream, "DESC")
+
+    def _end(self, stream: str, order: str) -> Message | None:
         row = (
             self._db()
             .execute(
                 "SELECT id, stream, type, v, msg_id, at, sender, body FROM entries "
-                "WHERE stream = ? ORDER BY id DESC LIMIT 1",
+                f"WHERE stream = ? ORDER BY id {order} LIMIT 1",
                 (self._name(stream),),
             )
             .fetchone()

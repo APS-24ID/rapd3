@@ -17,11 +17,16 @@ summaries are sent at least once, and a reader ignores a sequence it has seen. A
 that finds a gap reads the summaries past the last sequence it handled.
 
 Redis may take a summary and then lose it: a master that is replaced drops what it
-had not yet passed to the new one, and goes on taking writes for some seconds before
-it learns it is replaced. So as the outlet starts, and with each heartbeat, it looks
-at the stream's newest entry: if that is older than the last summary sent, `sent`
-moves back to it and the summaries past it are sent again (`resend_lost`). This asks
-nothing of the servers, and with one Redis and no replica it finds nothing to do.
+had not yet passed to the new one, and may go on taking writes for some seconds
+before it learns it is replaced. So the outlet looks for what it sent (`resend_lost`).
+With each heartbeat it looks in the stream for the entries of the summaries sent
+since the last look, and when the master has changed or a connection was lost for
+those of its last 2000, and sends again any that are gone. As it starts, if the
+stream ends before the last summary sent, it sends again from the stream's end. This
+asks nothing of the servers but the right to read the stream, and with one Redis
+that loses nothing it finds nothing to do. A summary lost from the middle of the
+stream just before the outlet itself stops is not found when it starts again: a
+reader sees the gap, and reads the summaries past the last sequence it handled.
 
 The outlet writes from when it was first started (`since` in its state), with no
 backfill of what rapd3 did before.
@@ -31,6 +36,7 @@ import json
 import logging
 import threading
 import time
+from collections import deque
 from datetime import UTC, datetime
 from typing import Any
 
@@ -59,6 +65,7 @@ SUMMARY = "outlet.summary"
 STATE = "outlet"  # the collection of the outlet's state document
 STREAM_MAX = 100_000
 BEAT_S = 10.0  # how often the heartbeat is set
+PLACED = 2000  # summaries whose entry in the stream is remembered, to look for again
 HUB_AWAY_S = 60.0  # after the hub's message layer refused the heartbeat: leave it this long
 WATCHED = ("datasets", "jobs", "results")
 
@@ -77,6 +84,11 @@ def _iso(when: datetime | None) -> str | None:
 
 def _plain(value: Any) -> Any:
     return str(value) if isinstance(value, ObjectId) else value
+
+
+def _order(entry_id: str) -> tuple[int, ...]:
+    """An entry id as its stream orders them: Redis's `<ms>-<seq>`, or a number."""
+    return tuple(int(part) for part in entry_id.split("-"))
 
 
 def message(summary: dict) -> dict:
@@ -124,6 +136,12 @@ class Outlet:
         self._beaten: float | None = None
         self._hub_away_until = 0.0
         self._may_read_stream = True
+        # The last summaries sent, as (sequence, entry id): where each went in the stream.
+        self._placed: deque[tuple[int, str]] = deque(maxlen=PLACED)
+        self._unlooked = 0  # how many of them, the newest, have not been looked for yet
+        self._failures = 0  # the message layer's failed tries when they were last looked for
+        self._master: tuple | None = None  # its master then, if it is one of several
+        self._ask_master_after = 0.0
         self._token_kept: Any = None
 
     def records(self, kind: str):
@@ -176,7 +194,7 @@ class Outlet:
             except DuplicateKeyError:  # another outlet started first
                 stream.close()
                 state = self.state()
-        self.resend_lost()
+        self.resend_lost(starting=True)
         self.announce()
         self._token_kept = state["resume_token"]
         return self._watch(state["resume_token"])
@@ -311,7 +329,7 @@ class Outlet:
 
     def send(self, summaries: list[dict]) -> None:
         for summary in summaries:
-            self.bus.add(
+            entry_id = self.bus.add(
                 STREAM,
                 SUMMARY,
                 summary,
@@ -320,30 +338,39 @@ class Outlet:
                 msg_id=f"outlet-{summary['seq']}",
                 maxlen=self.stream_max,
             )
+            self._placed.append((summary["seq"], entry_id))
+            self._unlooked = min(self._unlooked + 1, PLACED)
         if summaries:
             self.target[STATE].update_one(
                 {"_id": "state"}, {"$max": {"sent": summaries[-1]["seq"]}}
             )
 
-    def resend_lost(self) -> int:
-        """Send again the summaries the stream should hold and does not: those past
-        its newest entry, up to the last one sent. How many it moved `sent` back by.
+    def resend_lost(self, *, starting: bool = False) -> int:
+        """Send again the summaries Redis took and no longer holds; how many.
 
-        At most `stream_max` are sent again, the most the stream keeps. A user with no
-        right to read the stream is told of once, and nothing is checked after that.
+        A user with no right to read the stream is told of once, and nothing is
+        looked for after that: the outlet then sends as it did before.
         """
-        state = self.state()
-        if state is None or not state["sent"] or not self._may_read_stream:
+        if not self._may_read_stream:
             return 0
         try:
-            newest = self.bus.last(STREAM)
+            return self._lost_from_the_end() if starting else self._lost_since_sent()
         except NoPermissionError:
             self._may_read_stream = False
             log.warning(
-                "outlet: this user may not read the stream (XREVRANGE), so summaries "
-                "lost in a Redis failover will not be noticed and sent again"
+                "outlet: this user may not read the stream (XRANGE, XREVRANGE), so "
+                "summaries lost in a Redis failover will not be noticed and sent again"
             )
             return 0
+
+    def _lost_from_the_end(self) -> int:
+        """As the outlet starts, it remembers nothing of where its summaries went: if
+        the stream ends before the last one sent, `sent` moves back to the stream's end
+        (by at most `stream_max`, the most the stream keeps) for `announce` to send."""
+        state = self.state()
+        if state is None or not state["sent"]:
+            return 0
+        newest = self.bus.last(STREAM)
         held = newest.body.get("seq", 0) if newest is not None else 0
         if held >= state["sent"]:
             return 0
@@ -356,8 +383,59 @@ class Outlet:
             back + 1,
         )
         self.target[STATE].update_one({"_id": "state"}, {"$set": {"sent": back}})
-        self.announce()
         return state["sent"] - back
+
+    def _master_now(self) -> tuple | None:
+        """Where the message layer's master is, if it is one of several and its
+        Sentinels can say. If they are slow to answer, as when one of them hangs, they
+        are left alone for a while, so that they do not slow the summaries."""
+        ask = getattr(self.bus, "master", None)
+        started = time.monotonic()
+        if ask is None or started < self._ask_master_after:
+            return None
+        found = ask()
+        if time.monotonic() - started > 1:
+            self._ask_master_after = time.monotonic() + HUB_AWAY_S
+        return found
+
+    def _lost_since_sent(self) -> int:
+        """While it runs, the outlet remembers the entry each of its last summaries
+        went into (`_placed`). The ones sent since the last look are looked for; when
+        the Sentinels name another master, or a connection was lost, all of them are,
+        since an old master may hold for a while what the new one never gets. A summary whose
+        entry is gone is sent again, unless a newer one of its dataset has been sent
+        since. An entry older than the stream's oldest was trimmed away, not lost."""
+        failures, master = getattr(self.bus, "failures", 0), self._master_now()
+        moved = None not in (master, self._master) and master != self._master
+        look = len(self._placed) if moved or failures != self._failures else self._unlooked
+        self._failures, self._unlooked = failures, 0
+        self._master = master or self._master
+        if not look:
+            return 0
+        placed = list(self._placed)[-look:]
+        oldest = min((entry_id for _, entry_id in placed), key=_order)
+        held = {m.entry_id for m in self.bus.entries_from(STREAM, oldest)}
+        gone = [p for p in placed if p[1] not in held]
+        if gone:
+            first = self.bus.first(STREAM)
+            if first is not None:
+                gone = [p for p in gone if _order(p[1]) >= _order(first.entry_id)]
+        if not gone:
+            return 0
+        self._placed = deque((p for p in self._placed if p not in gone), maxlen=PLACED)
+        seqs = sorted(seq for seq, _ in gone)
+        again = self.records("dataset_summary").find({"seq": {"$in": seqs}}).sort("seq", ASCENDING)
+        found = [message(summary) for summary in again]
+        log.warning(
+            "outlet: Redis lost %d summaries it had taken (%d to %d); sending %d again, "
+            "the rest having newer ones since",
+            len(seqs),
+            seqs[0],
+            seqs[-1],
+            len(found),
+        )
+        self.send(found)
+        return len(found)
 
     def announce(self) -> list[dict]:
         """Every summary past the last one sent, sent in sequence."""

@@ -56,6 +56,12 @@ class Bus(Protocol):
     def entries(self, stream: str, after: str = "0") -> list[Message]:
         """Every entry after an id, without a group (XRANGE)."""
 
+    def entries_from(self, stream: str, first: str) -> list[Message]:
+        """Every entry from an id on, that one included."""
+
+    def first(self, stream: str) -> Message | None:
+        """The stream's oldest entry, if it holds any."""
+
     def last(self, stream: str) -> Message | None:
         """The stream's newest entry, if it holds any."""
 

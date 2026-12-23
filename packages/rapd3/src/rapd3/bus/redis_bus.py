@@ -96,6 +96,7 @@ class Patient:
 
     def __init__(self, client: redis.Redis, retry_s: float, sleep=time.sleep):
         self.client, self.retry_s, self._sleep = client, retry_s, sleep
+        self.failures = 0
 
     def call(self, name: str, *args, failed=None, once: bool = False, **kwargs):
         """Run the command `name`. `failed` is called each time a try fails, before the
@@ -109,6 +110,7 @@ class Patient:
             except Exception as error:
                 if not _worth_another_try(error):
                     raise
+                self.failures += 1
                 if failed is not None:
                     failed()
                 # Idle connections may be to the server that just failed: close them,
@@ -173,6 +175,7 @@ class RedisBus:
             host, port = self.address.hosts[0]
             client = redis.Redis(host, port, db=self.address.db, **options)
         self.redis = Patient(client, retry_s)
+        self._master: tuple[str, int] | None = None  # as last asked of the Sentinels
         self._groups: set[tuple[str, str]] = set()
         # Readers (group, consumer, key) one of whose reads failed on the way: entries
         # may be pending for them that they never saw.
@@ -216,6 +219,23 @@ class RedisBus:
             return [self.address.hosts[0]]
         master = self.sentinel.discover_master(self.address.master)
         return [master, *self.sentinel.discover_slaves(self.address.master)]
+
+    def master(self) -> tuple[str, int] | None:
+        """Where the Sentinels say the master is now; None for one server, which has
+        no other, and when they cannot say. When it has moved, idle connections are
+        closed, so that the next command goes to the new master even if the old one
+        has not yet closed them itself: it may take writes for some seconds more, and
+        then drop them."""
+        if self.sentinel is None:
+            return None
+        try:
+            found = tuple(self.sentinel.discover_master(self.address.master))
+        except redis.RedisError:
+            return None
+        if self._master is not None and found != self._master:
+            self.redis.connection_pool.disconnect(inuse_connections=False)
+        self._master = found
+        return found
 
     def server(self, host: str, port: int) -> redis.Redis:
         """A client of one server, as this bus's user, with redis-py's own few retries."""
@@ -360,10 +380,25 @@ class RedisBus:
         start = "-" if after in ("0", "0-0") else f"({after}"
         return [self._message(key, i, f) for i, f in self.redis.xrange(key, min=start)]
 
+    def entries_from(self, stream: str, first: str) -> list[Message]:
+        key = self._name(stream)
+        return [self._message(key, i, f) for i, f in self.redis.xrange(key, min=first)]
+
+    def first(self, stream: str) -> Message | None:
+        key = self._name(stream)
+        found = self.redis.xrange(key, count=1)
+        return self._message(key, *found[0]) if found else None
+
     def last(self, stream: str) -> Message | None:
         key = self._name(stream)
         found = self.redis.xrevrange(key, count=1)
         return self._message(key, *found[0]) if found else None
+
+    @property
+    def failures(self) -> int:
+        """How many tries of a command have failed for want of a master: it moves
+        whenever a connection was lost, as it is when the master changes."""
+        return self.redis.failures
 
     # Keys
 
