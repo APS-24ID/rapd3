@@ -220,6 +220,22 @@ _Avoid_: Specimen
 One crystal within a sample, when the collection software tells them apart.
 _Avoid_: Sample (for a single crystal)
 
+**Filling**:
+The samples put in a puck at one time. When the puck is filled again, the earlier filling's samples are no longer current.
+_Avoid_: Load, puck record
+
+**Sample sheet**:
+A workbook of one group's projects and pucks of samples, for entering or changing many together. What it holds is saved as a person's edit, never as a feed.
+_Avoid_: Spreadsheet, upload (for the sheet itself), manifest
+
+**Home**:
+The one system where a kind of record is made and changed: rapd3, or a site's own system, of whose records rapd3 then holds copies.
+_Avoid_: Master, source of truth
+
+**Connector**:
+A program of a site's own, between rapd3 and the system that is home to its records: it brings the records in, and carries changes asked for in rapd3 back.
+_Avoid_: Sync, bridge, plugin
+
 **Feed**:
 An outside system that supplies records of people, sessions, projects or samples to rapd3, and keeps up to date the fields it supplies.
 _Avoid_: Sync, import, source of truth

@@ -36,6 +36,7 @@ import { WorkView } from './work';
             <dt>Group</dt>
             <dd>
               <a routerLink="/sessions" [queryParams]="{ group_id: p.session.group_id }">{{ p.groups.get(p.session.group_id) ?? p.session.group_id }}</a>
+              · <a [routerLink]="['/groups', p.session.group_id, 'samples']">its pucks and samples</a>
             </dd>
             @if (p.session.beamline; as b) { <dt>Beamline</dt><dd>{{ b }}</dd> }
             @if (p.session.start_time; as t) { <dt>Starts</dt><dd>{{ when(t) }}</dd> }

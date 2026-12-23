@@ -1,4 +1,12 @@
-import { InjectionToken, Injectable, Injector, PendingTasks, inject, signal } from '@angular/core';
+import {
+  InjectionToken,
+  Injectable,
+  Injector,
+  PendingTasks,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 
 import { type HubClient, type Person, hubClient } from './api/client';
 import type { Live } from './live/stream';
@@ -36,6 +44,8 @@ export type SessionState =
   | { kind: 'unknown' }
   /** The hub has no sign-in: everyone who reaches it is on its own machine. */
   | { kind: 'open' }
+  /** For development: this address shows rapd3 as this person sees it. */
+  | { kind: 'viewing'; person: Person }
   | { kind: 'signed-in'; person: Person }
   | { kind: 'signed-out' }
   | { kind: 'unreachable'; message: string };
@@ -47,6 +57,18 @@ export class Session {
   private readonly tasks = inject(PendingTasks);
   readonly state = signal<SessionState>({ kind: 'unknown' });
   private checking: Promise<void> | null = null;
+  /** Whose pages these are; none on a hub that asks no one who they are. */
+  readonly person = computed(() => {
+    const state = this.state();
+    return state.kind === 'signed-in' || state.kind === 'viewing' ? state.person : null;
+  });
+  /** Whether to show the staff's pages. The hub itself refuses what is not theirs. */
+  readonly staff = computed(() => this.person()?.staff ?? true);
+
+  /** Once the hub has said who this is. */
+  async known(): Promise<void> {
+    if (this.state().kind === 'unknown') await this.check();
+  }
 
   check(): Promise<void> {
     if (!this.checking) {
@@ -66,7 +88,9 @@ export class Session {
         (me) =>
           this.state.set(
             !me.sign_in
-              ? { kind: 'open' }
+              ? me.view_as && me.person
+                ? { kind: 'viewing', person: me.person }
+                : { kind: 'open' }
               : me.person
                 ? { kind: 'signed-in', person: me.person }
                 : { kind: 'signed-out' },

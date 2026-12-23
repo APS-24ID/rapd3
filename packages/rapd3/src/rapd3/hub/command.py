@@ -43,6 +43,7 @@ from rapd3.bus.redis_bus import (
     setup_text,
     worker_user,
 )
+from rapd3.hub import samples_command
 from rapd3.hub.api import make_app, make_worker_app
 from rapd3.hub.client import HubClient, HubError
 from rapd3.hub.dispatch import Dispatcher
@@ -358,6 +359,10 @@ def add_parsers(commands, worker_commands) -> None:
         _data(sub)
     add.set_defaults(func=main_project_add)
     listed.set_defaults(func=main_project_files)
+
+    samples_command.add_parser(
+        commands, _data, lambda args, name: _client(args, Place(args.data), name)
+    )
 
     worker = worker_commands.add_parser("start", help="run a worker on this machine")
     worker.add_argument("name")

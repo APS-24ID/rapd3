@@ -10,7 +10,7 @@ import { Router, RouterLink } from '@angular/router';
     <main>
       <h1>Not here yet</h1>
       <p class="sub">This site has no page at <span class="mono">{{ address }}</span> yet.</p>
-      <p><a routerLink="/">Beamline status</a></p>
+      <p><a routerLink="/">Start page</a></p>
     </main>
   `,
 })

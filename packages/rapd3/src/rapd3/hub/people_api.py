@@ -7,7 +7,7 @@ anyone who reaches it, and people's names and emails are not for anyone.
 
 import inspect
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from rapd3.hub.models import PEOPLE, Change, PeopleRecord
@@ -70,6 +70,12 @@ def _by(request: Request) -> dict:
     return {"kind": "person", "id": person["sub"], "name": person["name"]}
 
 
+def only(request: Request) -> frozenset[str] | None:
+    """The groups whoever asks is limited to (`access.py`); None for no limit."""
+    viewer = getattr(request.state, "viewer", None)
+    return viewer.only if viewer else None
+
+
 def add_records(api: APIRouter, hub, found) -> None:
     """Each kind's addresses. `found` calls the hub, giving its refusals as HTTP errors."""
     for kind, (address, filters) in SERVED.items():
@@ -102,6 +108,7 @@ def _add_kind(api: APIRouter, hub, found, kind: str, address: str, filters: dict
     one = f"/{address}/{{record_id}}"
 
     def read_all(
+        request: Request,
         include_retired: bool = False,
         before: str | None = None,
         limit: int = Query(100, ge=1, le=500),
@@ -113,6 +120,7 @@ def _add_kind(api: APIRouter, hub, found, kind: str, address: str, filters: dict
             include_retired=include_retired,
             before=before,
             limit=limit,
+            groups=only(request),
             **{filters[k]: v for k, v in asked.items()},
         )
         return {
@@ -130,6 +138,9 @@ def _add_kind(api: APIRouter, hub, found, kind: str, address: str, filters: dict
     read_all.__signature__ = own.replace(parameters=given + named)
 
     def make(new: New, request: Request) -> dict:
+        theirs = only(request)
+        if theirs is not None and new.group_id not in theirs:
+            raise HTTPException(403, "you do not have access to this group")
         return record_dict(
             found(hub.records.create, kind, new.model_dump(exclude_unset=True), by=_by(request))
         )

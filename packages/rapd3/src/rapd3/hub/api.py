@@ -38,12 +38,15 @@ from rapd3.bus.redis_bus import WorkerUserNotPrepared
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.files import FileRef
 from rapd3.contract.result import file_sha256
+from rapd3.hub.access import Access, Forbidden, Viewer
+from rapd3.hub.entry_api import add_entry
 from rapd3.hub.errors import BadSettings, Conflict, JobStateError, NotFound
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
 from rapd3.hub.hub import Hub
 from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
-from rapd3.hub.people_api import add_records
+from rapd3.hub.people_api import _by, add_records
+from rapd3.hub.people_api import only as limited_to
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
 from rapd3.outlet.health import reading as outlet_health
 
@@ -619,15 +622,27 @@ class InfrastructureOut(Out):
     queue: QueueCounts
 
 
+class PersonsGroup(Out):
+    group_id: str
+    group_name: str
+
+
 class Person(Out):
     sub: str
     name: str
     email: str | None = None
+    staff: bool = Field(True, description="whether they see everything, or only their groups'")
+    groups: list[PersonsGroup] = []
 
 
 class Me(Out):
     sign_in: bool = Field(description="whether this hub has sign-in switched on")
-    person: Person | None = Field(description="who is signed in; none if no one is")
+    person: Person | None = Field(
+        description="who is signed in, or whose view this is; none if no one"
+    )
+    view_as: bool = Field(
+        False, description="this address shows rapd3 as `person` sees it, for development"
+    )
 
 
 def make_app(
@@ -644,6 +659,7 @@ def make_app(
     local_key: str | None = None,
     outlet_beat=None,
     infrastructure: Infrastructure | None = None,
+    view_as: str | None = None,
 ) -> FastAPI:
     """The app. `worker_bus(name)` says what a worker is told of the message layer
     when it joins: on Redis, its own user and password; `prepare_worker(name)` gives,
@@ -654,7 +670,12 @@ def make_app(
     served at every address outside `/api/`. `sign_in`: if given, the API needs a
     session or `local_key` (module docstring). `outlet_beat()`: the outlet's heartbeat
     as set in the message layer, or None (ADR 0016). `infrastructure`: what of rapd3
-    runs where; by default, as far as the hub alone can say."""
+    runs where; by default, as far as the hub alone can say. `view_as`: a user's id,
+    to answer everyone who reaches this app as that user, limited as `access.py` says:
+    for development, before sign-in, and never with it."""
+    if view_as and sign_in:
+        raise ValueError("view_as is for development, without sign-in")
+    access = Access(hub)
     places = infrastructure or Infrastructure(hub)
     storages = {k: Path(v) for k, v in (storages or {}).items()}
     projects_root = storages.get(PROJECTS)
@@ -718,6 +739,29 @@ def make_app(
         request.state.person = person
         return await call_next(request)
 
+    @app.middleware("http")
+    async def viewed(request: Request, call_next):
+        """With `view_as`, the API answers as it would that user."""
+        path = request.url.path
+        ours = path == API or path.startswith(API + "/")
+        if view_as is None or not ours or any(p.match(path) for p in _WORKERS):
+            return await call_next(request)
+
+        def ask() -> Viewer:
+            viewer = access.viewer(view_as)
+            access.check(viewer, request.method, path.removeprefix(API))
+            return viewer
+
+        try:
+            viewer = await run_in_threadpool(ask)
+        except Forbidden as error:
+            return JSONResponse({"detail": str(error)}, status_code=403)
+        except NotFound as error:
+            return JSONResponse({"detail": str(error)}, status_code=404)
+        request.state.viewer = viewer
+        request.state.person = {"sub": viewer.id, "name": viewer.name}
+        return await call_next(request)
+
     def found(call, *args, **kw):
         try:
             return call(*args, **kw)
@@ -755,6 +799,11 @@ def make_app(
     def me(request: Request) -> dict:
         """Whether sign-in is on, and who is signed in: open to anyone, so a page can
         tell whether to offer signing in."""
+        if view_as is not None:
+            viewer = request.state.viewer
+            person = {"sub": viewer.id, "name": viewer.name, "staff": viewer.staff}
+            person["groups"] = access.names(viewer)
+            return {"sign_in": False, "person": person, "view_as": True}
         if sign_in is None:
             return {"sign_in": False, "person": None}
         person, _ = _who(request)
@@ -839,6 +888,8 @@ def make_app(
         since: str | None = None,
         before: str | None = None,
         limit: int = Query(50, ge=1, le=500),
+        *,
+        request: Request,
     ) -> dict:
         """Datasets, newest first. `next`, when there may be more, is the `before`
         that gives the next page. `sample_id` and `kind` find a sample's snapshots or
@@ -855,6 +906,7 @@ def make_app(
             since=since,
             before=before,
             limit=limit,
+            groups=limited_to(request),
         )
         return {
             "datasets": [dataset_dict(d) for d in page],
@@ -883,6 +935,8 @@ def make_app(
         since: str | None = None,
         before: str | None = None,
         limit: int = Query(50, ge=1, le=200),
+        *,
+        request: Request,
     ) -> dict:
         """`GET /datasets`, each dataset with its processing: a list's rows in one read."""
         page = found(
@@ -896,6 +950,7 @@ def make_app(
             since=since,
             before=before,
             limit=limit,
+            groups=limited_to(request),
         )
         return {
             "datasets": [processing_dict(p) for p in page],
@@ -986,6 +1041,7 @@ def make_app(
     # Groups, sessions, projects and samples
 
     add_records(api, hub, found)
+    add_entry(api, hub, found, _by)
 
     # Project files
 
@@ -1170,10 +1226,24 @@ def make_app(
         limit: int = Query(500, le=5000),
         dataset_id: str | None = None,
         job_id: str | None = None,
+        *,
+        request: Request,
     ) -> list[dict]:
         """Events after `after`, oldest first; only a dataset's or a job's, if asked.
         A page reads a dataset's past events beside its state, then follows the
         stream from the seq that read gave (web design, section 6)."""
+        viewer = getattr(request.state, "viewer", None)
+        if viewer and not viewer.staff:
+            # All of one thing's or none, so that a page is short only at the log's end
+            one = f"/datasets/{dataset_id}" if dataset_id else f"/jobs/{job_id}"
+            if not (dataset_id or job_id):
+                raise HTTPException(403, "ask for a dataset's events, or a job's")
+            try:
+                access.check(viewer, "GET", one)
+            except Forbidden as error:
+                raise HTTPException(403, str(error)) from None
+            except NotFound as error:
+                raise HTTPException(404, str(error)) from None
         return hub.events_after(after, limit, dataset_id=dataset_id, job_id=job_id)
 
     @api.get("/events/stream", response_class=EventSourceResponse)
@@ -1183,11 +1253,22 @@ def make_app(
         dataset_id: str | None = None,
         kind: Annotated[list[str] | None, Query()] = None,
         last_event_id: Annotated[str | None, Header()] = None,
+        *,
+        request: Request,
     ) -> AsyncIterator[ServerSentEvent]:
         """The event log, live. `kind` (repeatable) keeps only those kinds, or a
         family with a trailing dot: `kind=job.` is every `job.*` event."""
         seq = int(last_event_id) if last_event_id and last_event_id.isdigit() else (after or 0)
         kinds = tuple(kind or ())
+        viewer = getattr(request.state, "viewer", None)
+
+        def seen(batch: list[dict]) -> list[dict]:
+            if viewer is None or not batch:
+                return batch
+            try:  # as they are now: a stream may outlast a membership
+                return access.events(access.viewer(viewer.id), batch)
+            except Forbidden:
+                return []
 
         def wanted(k: str) -> bool:
             return not kinds or any(k == w or (w.endswith(".") and k.startswith(w)) for w in kinds)
@@ -1195,15 +1276,16 @@ def make_app(
         quiet = 0.0
         while True:
             batch = await run_in_threadpool(hub.events_after, seq, 500)
-            for event in batch:
-                seq = event["seq"]
+            if batch:
+                seq = batch[-1]["seq"]
+            for event in await run_in_threadpool(seen, batch):
                 if job_id and event.get("job_id") != job_id:
                     continue
                 if dataset_id and event.get("dataset_id") != dataset_id:
                     continue
                 if not wanted(event["kind"]):
                     continue
-                yield ServerSentEvent(data=event, event=event["kind"], id=str(seq))
+                yield ServerSentEvent(data=event, event=event["kind"], id=str(event["seq"]))
             if batch:
                 quiet = 0.0
                 continue
@@ -1267,6 +1349,7 @@ WORKER_PATHS = frozenset(
 OPEN_PATHS = WORKER_PATHS | frozenset(
     f"{API}{path}" for path in ("/me", "/sign-in", "/sign-in/callback", "/sign-out")
 )
+_WORKERS = [compile_path(path)[0] for path in sorted(WORKER_PATHS)]
 _OPEN = [compile_path(path)[0] for path in sorted(OPEN_PATHS)]
 
 

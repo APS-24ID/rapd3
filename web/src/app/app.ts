@@ -21,20 +21,34 @@ import { LiveMarkView } from './ui/live-mark';
   template: `
     <header class="top">
       <a class="brand" routerLink="/">rapd3</a>
+      @if (state().kind !== 'unknown') {
       <nav>
-        <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">Status</a>
+        @if (staff()) {
+          <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">Status</a>
+        } @else {
+          <a routerLink="/me" routerLinkActive="on">My work</a>
+        }
         <a routerLink="/datasets" routerLinkActive="on">Datasets</a>
         <a routerLink="/sessions" routerLinkActive="on">Sessions</a>
         <a routerLink="/projects" routerLinkActive="on">Projects</a>
-        <a routerLink="/jobs" routerLinkActive="on">Jobs</a>
-        <a routerLink="/infrastructure" routerLinkActive="on">Infrastructure</a>
+        <a routerLink="/samples" routerLinkActive="on">Samples</a>
+        @if (staff()) {
+          <a routerLink="/jobs" routerLinkActive="on">Jobs</a>
+          <a routerLink="/infrastructure" routerLinkActive="on">Infrastructure</a>
+        }
       </nav>
+      }
       <div class="right">
         <r-live-mark />
         @switch (state().kind) {
           @case ('signed-in') {
             <span class="who">{{ name() }}</span>
             <button type="button" class="out" (click)="signOut()">Sign out</button>
+          }
+          @case ('viewing') {
+            <span class="as" title="For development: this address shows rapd3 as this person sees it">
+              {{ staff() ? 'staff' : 'user' }} view · {{ name() }}
+            </span>
           }
           @case ('signed-out') {
             <a class="in" [href]="signInHref()">Sign in</a>
@@ -65,6 +79,7 @@ import { LiveMarkView } from './ui/live-mark';
     nav a:hover { color: #fff; text-decoration: none; }
     .right { margin-left: auto; color: #d3dce6; font-size: 13px; display: flex; align-items: center; gap: 14px; }
     .who { color: #fff; }
+    .as { color: #14243b; background: #ffd479; border-radius: 6px; padding: 4px 10px; font-weight: 600; }
     .out, .in { color: #d3dce6; background: none; border: 1px solid #4a6285; border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
     .out:hover, .in:hover { color: #fff; border-color: #fff; text-decoration: none; }
     .sign-in { max-width: 420px; margin: 72px auto; padding: 0 20px; text-align: center; }
@@ -88,10 +103,8 @@ export class App {
     ),
     { initialValue: signInUrl(this.router.url) },
   );
-  protected readonly name = computed(() => {
-    const state = this.state();
-    return state.kind === 'signed-in' ? state.person.name : '';
-  });
+  protected readonly name = computed(() => this.session.person()?.name ?? '');
+  protected readonly staff = this.session.staff;
 
   constructor() {
     void this.session.check();

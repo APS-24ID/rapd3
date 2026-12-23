@@ -1,18 +1,85 @@
-import type { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import type { CanMatchFn, Routes } from '@angular/router';
+
+import { Session } from './hub';
+import { askToLeave } from './samples/leave';
+
+/** For staff; anyone else goes on to the next route that fits the address. */
+const staff: CanMatchFn = async () => {
+  const session = inject(Session);
+  await session.known();
+  return session.staff();
+};
+/** Once the hub has said whose pages these are. */
+const known: CanMatchFn = () => inject(Session).known().then(() => true);
+const forStaff = () => import('./for-staff').then((m) => m.ForStaff);
 
 /** Page addresses are a public interface and are kept stable (web design, section 4). */
 export const routes: Routes = [
   {
     path: '',
+    pathMatch: 'full',
     title: 'rapd3 · status',
+    canMatch: [staff],
     loadComponent: () => import('./status/status-page').then((m) => m.StatusPage),
+  },
+  {
+    path: '',
+    pathMatch: 'full',
+    title: 'rapd3 · my work',
+    data: { start: true },
+    loadComponent: () => import('./people/me-page').then((m) => m.MePage),
+  },
+  {
+    path: 'samples',
+    title: 'rapd3 · samples',
+    canMatch: [known],
+    loadComponent: () => import('./samples/samples-page').then((m) => m.SamplesPage),
+  },
+  {
+    path: 'groups/:id/samples',
+    title: 'rapd3 · samples',
+    loadComponent: () => import('./samples/group-samples-page').then((m) => m.GroupSamplesPage),
+  },
+  {
+    path: 'groups/:id/samples/upload',
+    title: 'rapd3 · upload a sheet',
+    canDeactivate: [askToLeave],
+    loadComponent: () => import('./samples/upload-page').then((m) => m.UploadPage),
+  },
+  {
+    path: 'groups/:id/pucks/:puck',
+    title: 'rapd3 · puck',
+    canDeactivate: [askToLeave],
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+    loadComponent: () => import('./samples/puck-page').then((m) => m.PuckPage),
+  },
+  {
+    path: 'groups/:group/projects/new',
+    title: 'rapd3 · new project',
+    canDeactivate: [askToLeave],
+    loadComponent: () => import('./samples/project-edit-page').then((m) => m.ProjectEditPage),
+  },
+  {
+    path: 'projects/:project/edit',
+    title: 'rapd3 · edit project',
+    canDeactivate: [askToLeave],
+    loadComponent: () => import('./samples/project-edit-page').then((m) => m.ProjectEditPage),
+  },
+  {
+    path: 'me',
+    title: 'rapd3 · my work',
+    canMatch: [known],
+    loadComponent: () => import('./people/me-page').then((m) => m.MePage),
   },
   { path: 'beamlines', redirectTo: '' },
   {
     path: 'jobs',
     title: 'rapd3 · jobs',
+    canMatch: [staff],
     loadComponent: () => import('./jobs/jobs-page').then((m) => m.JobsPage),
   },
+  { path: 'jobs', title: 'rapd3', loadComponent: forStaff },
   {
     path: 'datasets',
     title: 'rapd3 · datasets',
@@ -51,9 +118,11 @@ export const routes: Routes = [
   {
     path: 'infrastructure',
     title: 'rapd3 · infrastructure',
+    canMatch: [staff],
     loadComponent: () =>
       import('./infrastructure/infrastructure-page').then((m) => m.InfrastructurePage),
   },
+  { path: 'infrastructure', title: 'rapd3', loadComponent: forStaff },
   {
     path: '**',
     title: 'rapd3',

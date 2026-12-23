@@ -1,5 +1,6 @@
 """Talking to a hub over HTTP: what `rapd3 process` and the worker use."""
 
+import base64
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -120,6 +121,40 @@ class HubClient:
 
     def project_files(self, project_id: str) -> list[dict]:
         return self._call("GET", f"/projects/{project_id}/files")
+
+    def read_sheet(self, group_id: str, content: bytes) -> dict:
+        """The draft in a sample sheet."""
+        return self._call("POST", f"/groups/{group_id}/sample-sheet/read", content=content)
+
+    def check_samples(self, group_id: str, draft: dict) -> dict:
+        """What saving a draft of projects and samples would change."""
+        return self._call("POST", f"/groups/{group_id}/sample-sheet/check", json=draft)
+
+    def save_samples(
+        self,
+        group_id: str,
+        draft: dict,
+        fingerprint: str,
+        *,
+        name: str,
+        content: bytes,
+        leave_out: bool = False,
+    ) -> dict:
+        """Save what was checked, keeping the sheet it was read from."""
+        file = {"name": name, "content": base64.b64encode(content).decode()}
+        body = {"draft": draft, "fingerprint": fingerprint, "leave_out": leave_out, "file": file}
+        return self._call("POST", f"/groups/{group_id}/sample-sheet/save", json=body)
+
+    def download_sheet(
+        self, group_id: str, *, blank: bool = False, pucks: list[str] | None = None
+    ) -> bytes:
+        """A group's projects and pucks as a sheet, or a blank one."""
+        params = {"blank": blank, "puck": pucks or []}
+        path = f"/groups/{group_id}/sample-sheet/download"
+        response = self.http.request("GET", path, params=params)
+        if response.is_error:
+            raise HubError(f"{response.status_code}: {response.text}")
+        return response.content
 
     def datasets(self, **filters) -> dict:
         """A page of datasets, newest first: `{"datasets": [...], "next": ...}`."""

@@ -21,7 +21,7 @@ async function open(hub: FakeHub) {
   return { fixture, page: fixture.nativeElement as HTMLElement, settle: () => fixture.whenStable() };
 }
 
-const ada = { sub: 'p1', name: 'Ada Example', email: 'ada@example.org' };
+const ada = { sub: 'p1', name: 'Ada Example', email: 'ada@example.org', staff: true, groups: [] };
 
 describe('the app’s sign-in', () => {
   it('shows the pages and no sign-in when the hub has none', async () => {
@@ -33,7 +33,7 @@ describe('the app’s sign-in', () => {
 
   it('asks a visitor to sign in, to come back to the same page', async () => {
     const hub = new FakeHub();
-    hub.meIs = { sign_in: true, person: null };
+    hub.meIs = { sign_in: true, view_as: false, person: null };
     const { page } = await open(hub);
     expect(page.querySelector('router-outlet')).toBeNull();
     expect(page.querySelector('h1')?.textContent).toBe('Sign in to rapd3');
@@ -44,7 +44,7 @@ describe('the app’s sign-in', () => {
 
   it('comes back to the page that was asked for', async () => {
     const hub = new FakeHub();
-    hub.meIs = { sign_in: true, person: null };
+    hub.meIs = { sign_in: true, view_as: false, person: null };
     const { page, settle } = await open(hub);
     await TestBed.inject(Router).navigateByUrl('/datasets/abc?x=1');
     await settle();
@@ -54,7 +54,7 @@ describe('the app’s sign-in', () => {
 
   it('shows who is signed in, and signs them out', async () => {
     const hub = new FakeHub();
-    hub.meIs = { sign_in: true, person: ada };
+    hub.meIs = { sign_in: true, view_as: false, person: ada };
     const { page, settle } = await open(hub);
     expect(page.querySelector('.who')?.textContent).toBe('Ada Example');
     expect(page.querySelector('router-outlet')).not.toBeNull();
@@ -66,9 +66,9 @@ describe('the app’s sign-in', () => {
 
   it('asks the hub again when a read is refused, and shows sign-in if the session ended', async () => {
     const hub = new FakeHub();
-    hub.meIs = { sign_in: true, person: ada };
+    hub.meIs = { sign_in: true, view_as: false, person: ada };
     const { page, settle } = await open(hub);
-    hub.meIs = { sign_in: true, person: null }; // the session expired on the hub
+    hub.meIs = { sign_in: true, view_as: false, person: null }; // the session expired on the hub
     TestBed.inject(Session).lost();
     await settle();
     expect(page.querySelector('h1')?.textContent).toBe('Sign in to rapd3');
@@ -76,13 +76,26 @@ describe('the app’s sign-in', () => {
 
   it('asks the hub again when the live stream drops', async () => {
     const hub = new FakeHub();
-    hub.meIs = { sign_in: true, person: ada };
+    hub.meIs = { sign_in: true, view_as: false, person: ada };
     const { page, settle } = await open(hub);
-    hub.meIs = { sign_in: true, person: null };
+    hub.meIs = { sign_in: true, view_as: false, person: null };
     TestBed.inject(LiveMark).live.set({ kind: 'reconnecting', since: 0 });
     await settle();
     expect(hub.asked.filter((a) => a === 'me').length).toBe(2);
     expect(page.querySelector('h1')?.textContent).toBe('Sign in to rapd3');
+  });
+
+  it('shows whose view it is, with the staff’s pages only for staff', async () => {
+    const menu = (page: HTMLElement) => [...page.querySelectorAll('nav a')].map((a) => a.textContent);
+    const hub = new FakeHub();
+    hub.meIs = { sign_in: false, view_as: true, person: { ...ada, staff: false } };
+    const { page } = await open(hub);
+    expect(page.querySelector('.as')?.textContent?.trim()).toBe('user view · Ada Example');
+    expect(menu(page)).toEqual(['My work', 'Datasets', 'Sessions', 'Projects', 'Samples']);
+    TestBed.resetTestingModule();
+    hub.meIs = { sign_in: false, view_as: true, person: ada };
+    const staffs = await open(hub);
+    expect(menu(staffs.page)).toEqual(['Status', 'Datasets', 'Sessions', 'Projects', 'Samples', 'Jobs', 'Infrastructure']);
   });
 
   it('still shows the pages when the hub cannot be asked, which say so themselves', async () => {

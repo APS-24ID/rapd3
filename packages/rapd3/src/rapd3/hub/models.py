@@ -393,6 +393,23 @@ class Change(Record):
     changes: dict = field(default_factory=dict)  # field: [before, after]
 
 
+@dataclass(kw_only=True)
+class SheetUpload(Record):
+    """A sample sheet as it was uploaded, and what saving it did."""
+
+    collection: ClassVar[str] = "sheet_uploads"
+    ids: ClassVar[frozenset[str]] = frozenset({"id", "group_id"})
+
+    id: str
+    group_id: str
+    at: str
+    by: dict
+    name: str
+    sha256: str
+    content: bytes
+    counts: dict = field(default_factory=dict)
+
+
 PEOPLE: dict[str, type[PeopleRecord]] = {
     c.kind: c for c in (User, Group, Membership, Session, Project, Sample)
 }
@@ -400,6 +417,7 @@ PEOPLE: dict[str, type[PeopleRecord]] = {
 RECORDS: tuple[type[Record], ...] = (
     *PEOPLE.values(),
     Change,
+    SheetUpload,
     Dataset,
     Job,
     Result,

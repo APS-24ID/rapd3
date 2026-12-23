@@ -125,6 +125,24 @@ def test_an_edit_keeps_its_history_and_says_which_fields_changed(hub, records, g
     assert "MKV" not in json.dumps(events)  # the log is read more widely than the record
 
 
+def test_a_persons_space_group_and_element_must_be_real(records, group):
+    given = {"spacegroup": "P 21 21 21", "element": "SE", "collection_energy": 12662}
+    project = records.create("project", _made("project", group.id, **given), by=ME)
+    assert project.values["spacegroup"] == "P212121" and project.values["element"] == "Se"
+    for name, kept in {"H 3 2": "R32", "R 3:R": "R3:R", "P 1 21 1": "P21"}.items():
+        edited = records.edit("project", project.id, {"spacegroup": name}, by=ME)
+        assert edited.values["spacegroup"] == kept
+    for bad in ({"spacegroup": "P7"}, {"element": "Xx"}, {"collection_energy": 0}):
+        with pytest.raises(BadSettings, match=next(iter(bad))):
+            records.edit("project", project.id, bad, by=ME)
+
+
+def test_a_feeds_odd_space_group_is_kept_and_does_not_stop_other_edits(client, records):
+    pid, sent = new_id(), {"group_id": new_id(), "project_name": "x", "spacegroup": "P7"}
+    records.feed("necat", "project", pid, sent)
+    assert client.patch(f"projects/{pid}", json={"ligand": "NAG"}).json()["spacegroup"] == "P7"
+
+
 def test_a_record_stays_in_its_group(records, group):
     other = records.create("group", {"group_name": "Jones"}, by=ME)
     project = records.create("project", _made("project", group.id), by=ME)

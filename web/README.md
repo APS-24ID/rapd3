@@ -35,6 +35,7 @@ npm run client         # after changing the hub's API: the typed client again
 | `src/app/datasets/` | Every dataset with its processing, newest first, a page at a time |
 | `src/app/jobs/` | What runs, what waits and why, and the last day's jobs without a result |
 | `src/app/people/` | Sessions and projects: their lists, and a page for each with its datasets and samples |
+| `src/app/samples/` | A group's pucks, the grid that fills one, a project's form, and uploading a sample sheet: all change one draft (`draft.ts`), which the hub checks and saves (`editor.ts`) |
 | `src/app/ui/rows.ts` | Datasets as rows, each with its pipelines' latest jobs and what they found |
 | `src/app/dataset/` | A dataset with its processing, live: its state is a pure function of the read and the events after it (`dataset-state.ts`) |
 | `src/testing/` | Made-up records in the hub's shapes, and a fake hub and streams |

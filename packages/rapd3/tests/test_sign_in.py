@@ -189,7 +189,11 @@ def sign_in(client, provider, sub="person-1", next_path="/datasets/abc"):
 
 def test_without_sign_in_the_api_is_open_and_says_so(hub, provider, tmp_path):
     client = _app(hub, provider, tmp_path, on=False)
-    assert client.get("/api/v1/me").json() == {"sign_in": False, "person": None}
+    assert client.get("/api/v1/me").json() == {
+        "sign_in": False,
+        "person": None,
+        "view_as": False,
+    }
     assert client.get("/api/v1/datasets").status_code == 200
     assert client.get("/api/v1/sign-in", follow_redirects=False).status_code == 404
 
@@ -203,7 +207,11 @@ def test_with_sign_in_the_api_needs_a_session(client):
         assert client.get(path).status_code == 401, path
     # open: health, who is signed in, and the website's own files, which hold no data
     assert client.get("/api/v1/health").status_code == 200
-    assert client.get("/api/v1/me").json() == {"sign_in": True, "person": None}
+    assert client.get("/api/v1/me").json() == {
+        "sign_in": True,
+        "person": None,
+        "view_as": False,
+    }
     assert client.get("/datasets/abc").status_code == 200
 
 
@@ -229,7 +237,14 @@ def test_signing_in_makes_a_session_and_keeps_none_of_the_providers_tokens(clien
 
     assert client.get("/api/v1/me").json() == {
         "sign_in": True,
-        "person": {"sub": "person-1", "name": "Ada Example", "email": "ada@example.org"},
+        "person": {
+            "sub": "person-1",
+            "name": "Ada Example",
+            "email": "ada@example.org",
+            "staff": True,
+            "groups": [],
+        },
+        "view_as": False,
     }
     assert client.get("/api/v1/datasets").status_code == 200
     # the session is kept by the key's hash, and nothing of the provider's

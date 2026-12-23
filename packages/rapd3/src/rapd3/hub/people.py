@@ -8,12 +8,18 @@ Authenticator's. A link is kept at one end only, on the child, and by id, never 
 name: a group's projects are found by asking for projects with its id.
 
 Blank text means "not given", so it is kept as no value.
+
+A few fields must also make sense, such as a space group (`SENSE`). That is asked
+of what a person gives, not of a feed: a feed's odd value is still what its own
+system holds, and refusing it would lose the whole record.
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Annotated, Any, ClassVar, Literal
 
+import gemmi
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -151,6 +157,8 @@ class ProjectFields(Fields):
     required_res: Length | None = None
     collection_type: Upper | None = None
     structure_solution_type: Upper | None = None
+    collection_strategy: Upper | None = Field(None, description="how it is to be collected")
+    collection_energy: Length | None = Field(None, description="eV, for its collection")
     processingToggle: bool = Field(True, description="whether its data are processed")
     structureSolutionToggle: bool = Field(True, description="whether structures are solved")
     session_ids: list[Id] = Field([], description="the sessions it was planned for")
@@ -183,3 +191,27 @@ def fed_id(kind: str, source: str, source_id: str) -> str:
     if is_id(source_id):
         return source_id
     return sha256(f"{source}\0{kind}\0{source_id}".encode()).hexdigest()[:24]
+
+
+def space_group(name: str) -> str:
+    """A space group's short name, such as P212121; hexagonal R3 is R3, never H3."""
+    found = gemmi.find_spacegroup_by_name(name)
+    if found is None:
+        raise ValueError(f"{name!r} is not a space group")
+    if found.ext == "R":  # on rhombohedral axes
+        return f"{found.short_name()}:R"
+    return found.short_name().replace("H", "R", 1)
+
+
+def element(symbol: str) -> str:
+    """An element's symbol, such as Se."""
+    found = gemmi.Element(symbol)
+    if found.atomic_number == 0 or found.name.upper() != symbol.upper():
+        raise ValueError(f"{symbol!r} is not an element's symbol")
+    return found.name
+
+
+# kind: field: what checks a person's value for it, and gives it as it is kept
+SENSE: dict[str, dict[str, Callable]] = {
+    "project": {"spacegroup": space_group, "element": element},
+}

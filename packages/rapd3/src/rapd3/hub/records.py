@@ -21,7 +21,7 @@ from pymongo import ASCENDING, DESCENDING
 from rapd3.contract.result import first_error
 from rapd3.hub.errors import BadSettings, Conflict, NotFound
 from rapd3.hub.models import PEOPLE, Change, PeopleRecord
-from rapd3.hub.people import fed_id
+from rapd3.hub.people import SENSE, fed_id
 from rapd3.hub.store import Tx
 from rapd3.ids import new_id
 
@@ -45,6 +45,18 @@ def _checked(cls: type[PeopleRecord], values: dict) -> dict:
         raise BadSettings(f"{cls.kind}: {first_error(error)}") from None
 
 
+def _sensible(kind: str, values: dict, only: Iterable[str] | None = None) -> dict:
+    """A person's values, those of `SENSE` checked and put as they are kept."""
+    out = dict(values)
+    for name, sense in SENSE.get(kind, {}).items():
+        if out.get(name) is not None and (only is None or name in only):
+            try:
+                out[name] = sense(out[name])
+            except ValueError as error:
+                raise BadSettings(f"{kind}: {name}: {error}") from None
+    return out
+
+
 class Records:
     """The hub's records of people and samples."""
 
@@ -63,16 +75,24 @@ class Records:
         include_retired: bool = False,
         before: str | None = None,
         limit: int = 100,
+        groups: Iterable[str] | None = None,
         **where,
     ) -> list[PeopleRecord]:
         """Records of a kind with these values, by id, newest first; `before` is an
-        id, for the next page. A list field matches a record that holds the value."""
+        id, for the next page. A list field matches a record that holds the value.
+        `groups`: only those of these groups."""
         cls = _class(kind)
         query = {k: v for k, v in where.items() if v is not None}
         if not include_retired:
             query["retired"] = None
         if before:
             query["id"] = {"$lt": before}
+        if groups is not None:
+            if query.get("group_id") is not None and query["group_id"] not in groups:
+                return []
+            own = "id" if kind == "group" else "group_id"
+            if not isinstance(query.get(own), str):
+                query[own] = query.get(own, {}) | {"$in": sorted(groups)}
         return self.hub._read(
             lambda tx: tx.find(cls, query, sort=[("id", DESCENDING)], limit=limit)
         )
@@ -91,59 +111,61 @@ class Records:
     # Making and editing here
 
     def create(self, kind: str, values: dict, *, by: dict) -> PeopleRecord:
-        cls = _class(kind)
-        checked = _checked(cls, values)
-
-        def body(tx: Tx) -> PeopleRecord:
-            self._check_links(tx, cls, checked)
-            self._check_unique(tx, cls, checked)
-            now = self.hub.clock()
-            record = cls(id=new_id(), created=now, updated=now, values=dict(checked))
-            tx.add(record)
-            self._note(tx, record, "created", by, _differences({}, checked))
-            return record
-
-        return self.hub._write(body)
+        return self.hub._write(lambda tx: self.create_in(tx, kind, values, by=by))
 
     def edit(self, kind: str, record_id: str, changes: dict, *, by: dict) -> PeopleRecord:
         """Change some fields; a field given no value (None) goes back to its default."""
-        cls = _class(kind)
-
-        def body(tx: Tx) -> PeopleRecord:
-            record = self._get(tx, cls, record_id)
-            if record.retired:
-                raise Conflict(f"{kind} {record_id} is retired")
-            merged = {k: v for k, v in (record.values | changes).items() if v is not None}
-            checked = _checked(cls, merged)
-            differ = _differences(record.values, checked)
-            if kept := sorted(set(differ) & set(record.fed)):
-                raise Conflict(f"{record.source} keeps {', '.join(kept)} of this {kind}")
-            if fixed := sorted(set(differ) & FIXED):
-                raise Conflict(f"a {kind}'s {', '.join(fixed)} cannot be changed")
-            if differ:
-                self._check_links(tx, cls, checked, only=differ)
-                self._check_unique(tx, cls, checked, but=record.id)
-                record.values, record.updated = checked, self.hub.clock()
-                self._note(tx, record, "changed", by, differ)
-            return record
-
-        return self.hub._write(body)
+        return self.hub._write(lambda tx: self.edit_in(tx, kind, record_id, changes, by=by))
 
     def retire(self, kind: str, record_id: str, *, by: dict) -> PeopleRecord:
-        return self._set_retired(kind, record_id, True, by)
+        return self.hub._write(lambda tx: self.retire_in(tx, kind, record_id, True, by=by))
 
     def restore(self, kind: str, record_id: str, *, by: dict) -> PeopleRecord:
-        return self._set_retired(kind, record_id, False, by)
+        return self.hub._write(lambda tx: self.retire_in(tx, kind, record_id, False, by=by))
 
-    def _set_retired(self, kind: str, record_id: str, retired: bool, by: dict) -> PeopleRecord:
-        def body(tx: Tx) -> PeopleRecord:
-            record = self._get(tx, _class(kind), record_id)
-            if record.source:
-                raise Conflict(f"{record.source} says whether this {kind} is retired")
-            self._mark(tx, record, retired, by)
-            return record
+    # The same within a transaction, so that many can be changed together
 
-        return self.hub._write(body)
+    def create_in(self, tx: Tx, kind: str, values: dict, *, by: dict) -> PeopleRecord:
+        cls = _class(kind)
+        checked = _sensible(kind, _checked(cls, values))
+        self._check_links(tx, cls, checked)
+        self._check_unique(tx, cls, checked)
+        now = self.hub.clock()
+        record = cls(id=new_id(), created=now, updated=now, values=checked)
+        tx.add(record)
+        self._note(tx, record, "created", by, _differences({}, checked))
+        return record
+
+    def edit_in(
+        self, tx: Tx, kind: str, record_id: str, changes: dict, *, by: dict
+    ) -> PeopleRecord:
+        cls = _class(kind)
+        record = self._get(tx, cls, record_id)
+        if record.retired:
+            raise Conflict(f"{kind} {record_id} is retired")
+        merged = {k: v for k, v in (record.values | changes).items() if v is not None}
+        checked = _checked(cls, merged)
+        checked = _sensible(kind, checked, only=_differences(record.values, checked))
+        differ = _differences(record.values, checked)
+        if kept := sorted(set(differ) & set(record.fed)):
+            raise Conflict(f"{record.source} keeps {', '.join(kept)} of this {kind}")
+        if fixed := sorted(set(differ) & FIXED):
+            raise Conflict(f"a {kind}'s {', '.join(fixed)} cannot be changed")
+        if differ:
+            self._check_links(tx, cls, checked, only=differ)
+            self._check_unique(tx, cls, checked, but=record.id)
+            record.values, record.updated = checked, self.hub.clock()
+            self._note(tx, record, "changed", by, differ)
+        return record
+
+    def retire_in(
+        self, tx: Tx, kind: str, record_id: str, retired: bool, *, by: dict
+    ) -> PeopleRecord:
+        record = self._get(tx, _class(kind), record_id)
+        if record.source:
+            raise Conflict(f"{record.source} says whether this {kind} is retired")
+        self._mark(tx, record, retired, by)
+        return record
 
     # From a feed
 
