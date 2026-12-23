@@ -276,6 +276,25 @@ def test_new_group_starts_at_new_entries(server, tmp_path):
     assert [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)] == ["new"]
 
 
+def test_a_group_lost_while_running_is_made_again_where_the_log_ends(server, tmp_path):
+    """Made again at new entries, as a first start is, it would pass over whatever
+    was written between the last entry logged and the moment it was made."""
+    r = client(server)
+    f, config = follower(server, tmp_path, start="new")
+    r.xadd(STREAM, entry(record_id="before"))  # older than the sender: never read
+    f.step()
+    r.xadd(STREAM, entry(record_id="first"))
+    f.step()
+    r.xgroup_destroy(STREAM, config.group)  # as a new master that never had it
+    for name in ("second", "third"):
+        r.xadd(STREAM, entry(record_id=name))
+    f.step()  # finds the group gone
+    f.step()
+    refs = [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)]
+    assert refs == ["first", "second", "third"]
+    assert r.xpending(STREAM, config.group)["pending"] == 0
+
+
 def test_group_can_start_at_the_oldest_entry(server, tmp_path):
     r = client(server)
     r.xadd(STREAM, entry(record_id="old"))
@@ -901,6 +920,34 @@ def test_run_reconnects_after_losing_the_master(server, tmp_path, monkeypatch):
     stop.set()
     thread.join(timeout=5)
     assert failures == [1] and f.entries_logged == 1
+
+
+def test_run_goes_on_after_the_beamlines_redis_refuses_it(server, tmp_path, monkeypatch):
+    """A server that became a replica, or a new master that lacks this user's rights,
+    answers with a refusal, not a lost connection: the sender used to stop on it."""
+    r = client(server)
+    r.xadd(STREAM, entry())
+    f, _ = follower(server, tmp_path, start="all")
+    monkeypatch.setattr("rapd3_necat.sender.follow.MAX_BACKOFF_S", 0.01)
+    real_step, refusals = f.step, []
+
+    def step():
+        if not refusals:
+            refusals.append(1)
+            raise redis.exceptions.NoPermissionError("no permissions to run 'xreadgroup'")
+        real_step()
+
+    f.step = step
+    stop = threading.Event()
+    thread = threading.Thread(target=f.run, args=(stop,))
+    thread.start()
+    for _ in range(300):
+        if f.entries_logged:
+            break
+        stop.wait(0.01)
+    stop.set()
+    thread.join(timeout=5)
+    assert refusals == [1] and f.entries_logged == 1
 
 
 # Multipoint records: one detector series per point, each its own dataset (ADR 0017).

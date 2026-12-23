@@ -69,7 +69,8 @@ REDELIVERED = "already logged; delivered again (after a failover or a crash befo
 
 
 class TargetAway(redis.ConnectionError):
-    """A signal could not be sent: rapd3's own Redis is away, not the beamline's."""
+    """A signal could not be sent: rapd3's own Redis is away or refuses it, not the
+    beamline's."""
 
 
 def connect(config: SenderConfig) -> redis.Redis:
@@ -94,6 +95,11 @@ def connect(config: SenderConfig) -> redis.Redis:
         },
     )
     return sentinel.master_for(config.service, **options)
+
+
+def _order(entry_id: str) -> tuple[int, ...]:
+    """A stream id as Redis orders them: its milliseconds, then its sequence."""
+    return tuple(int(part) for part in entry_id.split("-"))
 
 
 def _put(record: dict[str, Any], reading: Reading) -> None:
@@ -129,6 +135,8 @@ class Follower:
         self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()  # entries logged
         self.streams = {s.name: s for s in config.streams}
         self.ready: set[str] = set()  # streams whose group exists
+        self.had: set[str] = set()  # streams whose group this sender has seen exist
+        self.newest: dict[str, str] = {}  # by stream: the newest entry logged
         self._waiting_logged: set[str] = set()
         self.entries_logged = 0
         self.target = target
@@ -149,15 +157,30 @@ class Follower:
 
         A stream that did not exist when the sender first looked holds only entries
         written since, so its group starts at the stream's first entry.
+
+        A group this sender has seen and that is gone, deleted or lost by Redis in a
+        failover, is made again just after the newest entry logged, so that nothing
+        written meanwhile is passed over, as starting at new entries would.
         """
         for name in self.streams:
             if name in self.ready:
                 continue
             appeared = name in self._waiting_logged
             start = "0" if self.config.start == "all" or appeared else "$"
+            lost = name in self.had and name in self.newest
+            if lost:
+                start = self.newest[name]
             try:
                 self.client.xgroup_create(name, self.config.group, id=start)
-                log.info("created group %s on %s at %s", self.config.group, name, start)
+                if lost:
+                    log.warning(
+                        "group %s on %s was gone; made again after %s, the newest entry logged",
+                        self.config.group,
+                        name,
+                        start,
+                    )
+                else:
+                    log.info("created group %s on %s at %s", self.config.group, name, start)
             except redis.ResponseError as e:
                 message = str(e)
                 if message.startswith("BUSYGROUP"):
@@ -170,6 +193,7 @@ class Follower:
                 else:
                     raise
             self.ready.add(name)
+            self.had.add(name)
             self._waiting_logged.discard(name)
 
     # Reading
@@ -231,7 +255,7 @@ class Follower:
                     v=signal["v"],
                     msg_id=signal["msg_id"],
                 )
-            except (redis.ConnectionError, redis.TimeoutError) as e:
+            except redis.RedisError as e:  # away, or refusing this user
                 raise TargetAway(f"rapd3's Redis: {e}") from e
             self.signals_sent += 1
 
@@ -333,6 +357,8 @@ class Follower:
                 self.announced.popitem(last=False)
 
     def _saw(self, stream: str, entry_id: str) -> None:
+        if _order(entry_id) > _order(self.newest.get(stream, "0-0")):
+            self.newest[stream] = entry_id
         self.seen[(stream, entry_id)] = None
         while len(self.seen) > SEEN_LIMIT:
             self.seen.popitem(last=False)
@@ -472,6 +498,16 @@ class Follower:
             except (redis.ConnectionError, redis.TimeoutError) as e:
                 log.warning("lost the beamline's Redis (%s); retrying in %.0f s", e, backoff)
                 self.beat("cannot reach the beamline's Redis")
+                stop.wait(backoff)
+                backoff = min(backoff * 2, MAX_BACKOFF_S)
+                drained = False
+                self.ready.clear()
+            except redis.ResponseError as e:
+                # A master that has become a replica, or one that does not know this
+                # user's rights: nothing a restart would mend, so it is said and
+                # tried again, with the heartbeat showing it.
+                log.error("the beamline's Redis refused (%s); retrying in %.0f s", e, backoff)
+                self.beat(f"the beamline's Redis refused: {type(e).__name__}")
                 stop.wait(backoff)
                 backoff = min(backoff * 2, MAX_BACKOFF_S)
                 drained = False
