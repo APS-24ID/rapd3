@@ -39,6 +39,7 @@ from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.files import FileRef
 from rapd3.contract.result import file_sha256
 from rapd3.hub.access import Access, Forbidden, Viewer
+from rapd3.hub.connector_api import add_connectors
 from rapd3.hub.entry_api import add_entry
 from rapd3.hub.errors import BadSettings, Conflict, JobStateError, NotFound
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
@@ -625,6 +626,7 @@ class InfrastructureOut(Out):
 class PersonsGroup(Out):
     group_id: str
     group_name: str
+    admin: bool = Field(description="whether they look after its members")
 
 
 class Person(Out):
@@ -744,7 +746,7 @@ def make_app(
         """With `view_as`, the API answers as it would that user."""
         path = request.url.path
         ours = path == API or path.startswith(API + "/")
-        if view_as is None or not ours or any(p.match(path) for p in _WORKERS):
+        if view_as is None or not ours or any(p.match(path) for p in _TOKENED):
             return await call_next(request)
 
         def ask() -> Viewer:
@@ -767,6 +769,8 @@ def make_app(
             return call(*args, **kw)
         except NotFound as error:
             raise HTTPException(404, str(error)) from None
+        except Forbidden as error:
+            raise HTTPException(403, str(error)) from None
         except (JobStateError, Conflict, BadSettings) as error:
             raise HTTPException(
                 422 if isinstance(error, BadSettings) else 409, str(error)
@@ -1040,7 +1044,8 @@ def make_app(
 
     # Groups, sessions, projects and samples
 
-    add_records(api, hub, found)
+    add_records(api, hub, found, access)
+    add_connectors(api, hub, found)
     add_entry(api, hub, found, _by)
 
     # Project files
@@ -1344,12 +1349,28 @@ WORKER_PATHS = frozenset(
 )
 
 
-# What answers without a session when sign-in is on: what a worker reaches, with
-# its own token, and signing in itself. Sign-out ends whatever session it is given.
-OPEN_PATHS = WORKER_PATHS | frozenset(
-    f"{API}{path}" for path in ("/me", "/sign-in", "/sign-in/callback", "/sign-out")
+# What a connector reaches, with its own token (`connector_api.py`)
+CONNECTOR_PATHS = frozenset(
+    f"{API}/connector{path}"
+    for path in (
+        "",
+        "/description",
+        "/changes",
+        "/changes/{change_id}/answer",
+        "/records/{kind}",
+        "/records/{kind}/{source_id}",
+        "/records/{kind}/compare",
+    )
 )
-_WORKERS = [compile_path(path)[0] for path in sorted(WORKER_PATHS)]
+# What answers without a session when sign-in is on: what a worker or a connector
+# reaches, with its own token, and signing in itself. Sign-out ends whatever session it
+# is given.
+OPEN_PATHS = (
+    WORKER_PATHS
+    | CONNECTOR_PATHS
+    | frozenset(f"{API}{path}" for path in ("/me", "/sign-in", "/sign-in/callback", "/sign-out"))
+)
+_TOKENED = [compile_path(path)[0] for path in sorted(WORKER_PATHS | CONNECTOR_PATHS)]
 _OPEN = [compile_path(path)[0] for path in sorted(OPEN_PATHS)]
 
 

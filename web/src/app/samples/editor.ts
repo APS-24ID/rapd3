@@ -1,6 +1,15 @@
 import { DestroyRef, InjectionToken, computed, inject, signal } from '@angular/core';
 
-import { type Draft, HubError, type Now, type Plan, type Row, type Saved } from '../api/client';
+import {
+  type Asked,
+  type Draft,
+  HubError,
+  type Now,
+  type Plan,
+  type Row,
+  type Saved,
+} from '../api/client';
+import { wanted } from '../groups/asked';
 import { HUB } from '../hub';
 import { EMPTY, type Locked, said, whole } from './draft';
 
@@ -9,6 +18,20 @@ export const CHECK_AFTER = new InjectionToken<number>('pause before a check', {
   providedIn: 'root',
   factory: () => 400,
 });
+
+/** How often to ask whether another system has made the changes, and how many times. */
+export const ANSWER = new InjectionToken<{ everyMs: number; times: number }>('wait for answers', {
+  providedIn: 'root',
+  factory: () => ({ everyMs: 1_000, times: 20 }),
+});
+
+/** A save, with what the system the records live in has said of it. */
+export interface Outcome extends Saved {
+  /** What still waits for it. */
+  waits: number;
+  /** In words: what it refused, and why. */
+  refused: string | null;
+}
 
 /** A place in a draft for the page to go to. */
 export interface Place {
@@ -23,6 +46,7 @@ export interface Place {
 export class Editor {
   private readonly hub = inject(HUB);
   private readonly wait = inject(CHECK_AFTER);
+  private readonly answer = inject(ANSWER);
   private readonly holds = signal<Draft>(EMPTY);
   private readonly loaded = signal<Draft | null>(EMPTY);
   private readonly got = signal<{ draft: Draft; plan: Plan } | null>(null);
@@ -42,6 +66,8 @@ export class Editor {
   readonly canUndo = computed(() => this.steps() > 0);
   readonly error = signal<string | null>(null);
   readonly saving = signal(false);
+  /** The system whose answer is awaited, while saving. */
+  readonly asking = signal<string | null>(null);
   /** The group as it is in rapd3. */
   readonly now = signal<Now | null>(null);
   readonly target = signal<Place | null>(null);
@@ -133,13 +159,20 @@ export class Editor {
   }
 
   /** Saves what was checked. None if it was not saved: `error` says why. */
-  async save(leaveOut: boolean, file?: { name: string; content: string }): Promise<Saved | null> {
+  async save(leaveOut: boolean, file?: { name: string; content: string }): Promise<Outcome | null> {
     const got = this.got();
     if (!got || !this.checked() || this.saving()) return null;
     this.saving.set(true);
     try {
       const fingerprint = got.plan.fingerprint;
-      return await this.hub.saveDraft(this.group, { draft: got.draft, fingerprint, leaveOut, file });
+      const before = got.plan.system ? await this.refusals() : [];
+      const saved = await this.hub.saveDraft(this.group, {
+        draft: got.draft,
+        fingerprint,
+        leaveOut,
+        file,
+      });
+      return { ...saved, ...(await this.answered(saved, before)) };
     } catch (e) {
       if (e instanceof HubError && e.status === 409) {
         await this.check();
@@ -152,6 +185,32 @@ export class Editor {
       return null;
     } finally {
       this.saving.set(false);
+      this.asking.set(null);
+    }
+  }
+
+  private async refusals(): Promise<Asked[]> {
+    const { data } = await this.hub.changeRequests({ group_id: this.group });
+    return data.filter((c) => c.state === 'refused' && ['sample', 'project'].includes(c.record));
+  }
+
+  /** Waits a while for the system that makes the changes. It is saved whatever comes of this. */
+  private async answered(saved: Saved, before: Asked[]): Promise<{ waits: number; refused: string | null }> {
+    let waits = saved.asked;
+    if (!waits) return { waits, refused: null };
+    this.asking.set(saved.plan.system ?? 'another system');
+    const known = new Set(before.map((c) => c.change_id));
+    try {
+      for (let i = 0; waits && i < this.answer.times; i++) {
+        await new Promise((done) => setTimeout(done, this.answer.everyMs));
+        waits = (await this.hub.sheetNow(this.group, [])).data.waiting;
+      }
+      const refused = (await this.refusals()).filter((c) => !known.has(c.change_id));
+      const said = refused.slice(0, 5).map((c) => `to ${wanted(c)}: ${c.reason ?? 'no reason given'}`);
+      if (refused.length > said.length) said.push(`and ${refused.length - said.length} more`);
+      return { waits, refused: said.length ? `${saved.plan.system} refused ${said.join('; ')}.` : null };
+    } catch {
+      return { waits, refused: null }; // the group's page says what became of it
     }
   }
 

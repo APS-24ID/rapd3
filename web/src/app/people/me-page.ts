@@ -11,6 +11,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import type { BeamSession, Processing, Project } from '../api/client';
 import { fullDate } from '../format';
+import { OwnName } from '../groups/own-name';
 import { HUB, Session } from '../hub';
 import { EVERYTHING, RECORDS, follow } from '../live/follow';
 import { Rows } from '../ui/rows';
@@ -41,10 +42,11 @@ export function isRunning(s: BeamSession, now: number): boolean {
 @Component({
   selector: 'r-me-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Rows],
+  imports: [RouterLink, Rows, OwnName],
   template: `
     <main>
       <h1>My work</h1>
+      <r-own-name />
       @if (error(); as e) {
         <p class="note problem" role="alert">Could not read your groups’ work: {{ e }}</p>
       }
@@ -52,7 +54,7 @@ export function isRunning(s: BeamSession, now: number): boolean {
         <p class="sub">You are in no group yet. Beamline staff can add you to one.</p>
       }
       @for (g of groups(); track g.id) {
-        <div class="hd"><h2>{{ g.name }}</h2><a [routerLink]="['/groups', g.id, 'samples']">Pucks and samples</a></div>
+        <div class="hd"><h2><a [routerLink]="['/groups', g.id]">{{ g.name }}</a></h2><a [routerLink]="['/groups', g.id, 'samples']">Pucks and samples</a></div>
         <div class="g2">
           <section class="card" [attr.aria-label]="'Sessions of ' + g.name">
             <div class="hd"><h3>Sessions</h3><a routerLink="/sessions" [queryParams]="{ group_id: g.id }">All</a></div>

@@ -1,5 +1,8 @@
 /** Made-up records in the hub's shapes, for the pages' tests. */
 import type {
+  Asked,
+  Member,
+  User,
   BeamSession,
   Dataset,
   Group,
@@ -410,6 +413,51 @@ export function sample(over: Partial<Sample> = {}): Sample {
     session_ids: ['s1'],
     ligand: null,
     group_label: null,
+    ...over,
+  };
+}
+
+export function user(over: Partial<User> = {}): User {
+  return {
+    ...KEPT,
+    user_id: 'u1',
+    user_name: 'Ada Example',
+    short_name: null,
+    email: 'ada@example.org',
+    staff: false,
+    status: 'ACTIVE',
+    subject: null,
+    ...over,
+  };
+}
+
+export function member(over: Partial<Member> = {}): Member {
+  return {
+    user_id: 'u1',
+    user_name: 'Ada Example',
+    email: 'ada@example.org',
+    status: 'ACTIVE',
+    roles: ['member'],
+    ...over,
+  };
+}
+
+/** A change asked of the system the records live in. */
+export function asked(over: Partial<Asked> = {}): Asked {
+  return {
+    change_id: 'c1',
+    system: 'Example home',
+    record: 'membership',
+    record_id: 'm1',
+    group_id: 'g1',
+    action: 'make',
+    name: 'Bob Example',
+    fields: [],
+    by: { kind: 'person', id: 'u1', name: 'Ada Example' },
+    at: '2026-12-20T09:00:00.000+00:00',
+    state: 'waiting',
+    reason: null,
+    answered: null,
     ...over,
   };
 }

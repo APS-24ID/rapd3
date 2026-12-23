@@ -255,7 +255,7 @@ flowchart LR
 
 - rapd3 makes the id of a new record and sends it, so that runs match without translation and a repeated request cannot make a second record. The Authenticator's sample form lists `_id`; that its other kinds take one too is inferred from the code and must be tested.
 - It works record by record, in the order projects, pucks, samples, and never through the Authenticator's own sheet import, which marks a recent puck's samples deleted and makes them again (section 2).
-- Only projects and samples are changed from rapd3, and the connector makes any puck they need. Users, groups and sessions are only read.
+- Projects and samples are changed from rapd3, and the connector makes any puck they need. *Changed 2026-12-23:* so are users, groups and memberships. Sessions are only read.
 
 | Needed from the Authenticator | Why |
 |---|---|
@@ -265,6 +265,8 @@ flowchart LR
 | Setting a sample aside without deleting it | Retiring in rapd3 must not erase it there |
 
 It also needs sign-in, so that the person who uploaded is recorded as the maker. Until the connector can carry changes, uploads at NE-CAT stay in remote.
+
+*Built 2026-12-23: see section 10.*
 
 ### 6.9 Version 1.3 of the sheet
 
@@ -415,5 +417,13 @@ Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded fi
 - **Emptying a position** with "Empty" makes the next sample there another one; typing over a name renames the sample that is there. The review shows which.
 - **Differs from section 7:** the project cell uses the browser's own list of suggestions; on a phone all of a puck's samples follow one another, each as a small form; a sample is moved between pucks in a sheet, not in the pages.
 - **Models and free sets** are added on the project's page, once the project is there.
+
+*2026-12-23, later still: the connector of 6.8.* The hub's side is `connectors.py` and `connector_api.py`, described in `docs/connector.md`; the example is `packages/rapd3/examples/folder_connector.py`; `rapd3 connector check` tries one out against a stand-in hub; NE-CAT's is `rapd3_necat.connector`.
+
+- **A connector describes each kind it is home to**: which fields it keeps, which may be changed, the rules for them. What it keeps is asked of it; everything else of the record is changed in rapd3 at once.
+- **A record's id is made by rapd3 and sent with the request.** The Authenticator's own code was run against the connector's tests and takes it for every kind. Where a home does not, its answer gives the id, and the record has that one.
+- **A save waits.** After a save the page waits up to 20 seconds for the answers, then says what is saved, what was refused and why, or what still waits. Refused values stay in the project's form. Another save for the group's projects and samples is refused while one waits, since it would be checked against records about to change.
+- **Many records are sent at once**, and one that is already as sent costs next to nothing (0.04 ms, against 2 ms for one written), so everything is compared at each start.
+- **For the Authenticator, still needed before going live:** the change that gives groups admins, a limited key in place of the one that allows everything, and a decision on its 7-day rule.
 
 **Not yet checked:** a sheet from rapd3 in Excel itself, and in the Authenticator's real importer. SheetJS, the library that importer reads with, gets the right values from one.

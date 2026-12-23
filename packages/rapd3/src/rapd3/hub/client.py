@@ -40,7 +40,7 @@ class HubClient:
             base_url=self.url + API, headers=headers, timeout=timeout_s, verify=verify
         )
 
-    def _call(self, method: str, path: str, **kw) -> dict | list:
+    def _call(self, method: str, path: str, **kw) -> dict | list | None:
         response = self.http.request(method, path, **kw)
         if response.is_error:
             try:
@@ -48,7 +48,7 @@ class HubClient:
             except (ValueError, AttributeError):
                 detail = response.text
             raise HubError(f"{response.status_code}: {detail}")
-        return response.json()
+        return response.json() if response.content else None
 
     def health(self) -> dict:
         return self._call("GET", "/health")
@@ -83,6 +83,16 @@ class HubClient:
 
     def add_worker(self, name: str) -> dict:
         return self._call("POST", f"/pool/workers/{name}")
+
+    def connectors(self) -> list[dict]:
+        return self._call("GET", "/connectors")
+
+    def add_connector(self, name: str) -> dict:
+        """With its token, which is given only here."""
+        return self._call("POST", f"/connectors/{name}")
+
+    def remove_connector(self, name: str) -> None:
+        self._call("DELETE", f"/connectors/{name}")
 
     def upload(self, url: str, path: Path) -> dict:
         """Send one file to where a result's `{"kind": "hub", "url": ...}` names it."""

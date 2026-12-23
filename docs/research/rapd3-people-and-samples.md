@@ -213,7 +213,7 @@ Field names are the Authenticator's (decision 8). Every record also carries the 
 - **The database user.** A custom role, `rapd3_feed`, grants `find` and `changeStream` on those six collections and nothing else: not `deleted_users`, `dewars`, `uploads` or the rest. The password hash is stripped by the server: every read of `users` projects out `pass` and `pass_history`, and the `users` change stream has a `$project` stage that removes them from `fullDocument` and `updateDescription`. A test in `rapd3-necat` fails if any read of `users` lacks the stripping. The credential lives in `~/.config/rapd3/`, mode 600. Moving the hashes into a collection the role cannot read is filed as `remote/authenticator#57`; rapd3 does not wait for it.
 - **Memberships** exist only where both `users.group_ids` and `groups.user_ids` list the pair, so a half-written membership grants nothing. A change on either side re-reads both documents. A pair on one side only is listed for staff, never guessed; the 2026-11-11 copy has 1,904 pairs on each side and none on one side only. `pi_id` and `contact_id` become the roles `pi` and `contact`, and a `pi_id` who is not a member is listed for staff. `primary_group_id` sets only the default view. Access to a session comes from its `group_id`; `creator_id` and `support_id` are information only.
 - **Pucks** are read only to fill each sample's `puck_name` and follow a puck's rename; they are not rapd3 records (phase 1 plan 8.1). A sample naming a puck that does not exist keeps `puck_pos` with no name, and a puck position holding two current samples is listed for staff.
-- **Read only.** rapd3 writes nothing to the Authenticator. remote finds rapd3's results for a project or sample in the shared record by `project_id` or `sample_id`. Records made in rapd3 stay in rapd3; an exporter in `rapd3-necat` is possible later if NE-CAT asks. *To change (2026-12-23):* a connector will carry changes made in rapd3 to the Authenticator, through its HTTP interface (ADR 0021).
+- **Read only.** rapd3 writes nothing to the Authenticator. remote finds rapd3's results for a project or sample in the shared record by `project_id` or `sample_id`. Records made in rapd3 stay in rapd3; an exporter in `rapd3-necat` is possible later if NE-CAT asks. *To change (2026-12-23):* a connector will carry changes made in rapd3 to the Authenticator, through its HTTP interface (ADR 0021). *Built 2026-12-23:* `rapd3-necat connector`, described in `sites/necat/README.md`. No resume tokens are kept; everything is compared at each start.
 - It maps each record to version 1: drops the left-out fields, upper-cases statuses, turns memberships and `pi_id` and `contact_id` into membership records, and turns `request_id` into the session's source id.
 - Statuses are upper-cased, so `created` and `queued` become `CREATED` and `QUEUED`. `collection_type` values outside the enum are kept upper-cased (`ANOMALOUS`) and reported, since the Authenticator's form and its enum disagree.
 - Placeholders (`none`, `''`, `['']`, a cell of zeros) become absent values.
@@ -283,5 +283,15 @@ They answer three things: whether runs' sample ids resolve, so the "same sample"
 
 1. **POSIX group.** If rapd3 writes results into a group's file space it may need the group's `gid_number`. Recommendation: leave it out of phase 1, where results are written by the hub's own account.
 2. ~~**Who stops RAPD 2 writing `project.result_ids`.**~~ *Decided 2026-12-03:* the shared record offers results of a project and of a sample from the start. remote reads rapd3's results there, RAPD 2's from `project.result_ids` while RAPD 2 runs, and from RAPD 2's frozen database after that; that is a remote change in M6 (ADR 0013). rapd3 never writes to the Authenticator.
+
+**Who may change people and groups** *(maintainer, 2026-12-23: staff manage users and groups, and a group may have admins)*. As built in `rapd3.hub.members` and `access.py`:
+
+| Who | May |
+|---|---|
+| Staff | Make, change and retire any user or group; set any role, the PI's too. Not take away their own staff access, nor retire themselves |
+| A group's admins | Add someone by email, as a new user if rapd3 knows no one by it; remove members; make members admin or contact; correct the group's institution. Not the group's name or status, nor its PI. The only admin cannot leave or stop being one, except by staff |
+| Everyone | See who is in their groups, but not others' emails; correct their own name |
+
+A new user made by an admin is on probation (`PROBATION`) until staff make them active. A PI is not an admin unless made one. Where the hub does not know who asks, it answers nothing about people.
 
 The design note's section 5.9 says rapd3 "never writes to the source" and stores corrections beside the copied values. The phase 1 plan's later decision (8.1, item 3) is that the feed keeps the fields it sends and rapd3 edits the rest. This document follows the later decision.

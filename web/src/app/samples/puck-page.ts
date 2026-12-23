@@ -213,11 +213,16 @@ export class PuckPage implements Unsaved {
     const draft = this.editor.draft();
     const done = await this.editor.save(leaveOut);
     if (!done) return;
-    const { plan } = done;
+    const { plan, waits, refused } = done;
+    if (waits && !leaveOut) return this.toGroup();
     const name = plan.pucks[0]?.name ?? this.puck();
-    const left = leaveOut ? ` ${plan.left_out} left out, still here to correct.` : '';
+    const left = [
+      leaveOut ? ` ${plan.left_out} left out, still here to correct.` : '',
+      waits ? ` ${waits} still wait for ${plan.system}.` : '',
+    ].join('');
     try {
       const { data: now } = await this.hub.sheetNow(this.id(), [name]);
+      if (refused && !now.draft.pucks.length) return this.toGroup();
       const fresh = now.draft.pucks[0] ?? blankPuck(now.positions, { name });
       const base = { ...now.draft, projects: [], pucks: [fresh], session_id: draft.session_id };
       this.editor.load(this.id(), now, base);
@@ -225,7 +230,7 @@ export class PuckPage implements Unsaved {
       if (rest.pucks.length || rest.projects.length) {
         this.editor.edit(() => ({ ...rest, pucks: rest.pucks.length ? rest.pucks : base.pucks }));
       }
-      this.saved.set(`Saved ${name}.${left}`);
+      this.saved.set(refused ? `Saved ${name}, but ${refused}${left}` : `Saved ${name}.${left}`);
     } catch (e) {
       this.error.set(`It was saved, but could not be read again: ${message(e)}`);
       return;
@@ -236,5 +241,11 @@ export class PuckPage implements Unsaved {
       await this.router.navigate(['/groups', this.id(), 'pucks', name], { replaceUrl: true });
       this.leavingSaved = false;
     }
+  }
+
+  /** The group's page shows what waits, and what was refused. */
+  private async toGroup(): Promise<void> {
+    this.leavingSaved = true;
+    await this.router.navigate(['/groups', this.id(), 'samples']);
   }
 }

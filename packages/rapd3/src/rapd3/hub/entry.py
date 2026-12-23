@@ -29,6 +29,7 @@ from rapd3.hub import sheet
 from rapd3.hub.errors import BadSettings, Conflict, NotFound
 from rapd3.hub.models import (
     Change,
+    ChangeRequest,
     Dataset,
     Group,
     PeopleRecord,
@@ -130,6 +131,12 @@ class Plan(BaseModel):
     problems: list[Problem]
     errors: int
     left_out: int = Field(description="rows that would not be saved, for their errors")
+    system: str | None = Field(
+        None, description="the system these records live in, which is asked to make the changes"
+    )
+    waiting: int = Field(
+        0, description="earlier changes to the group's projects and samples it has not answered"
+    )
     names: dict[str, str] = Field(
         description="project id: its name, for the changes; `new:` and a row is one to be made"
     )
@@ -137,6 +144,7 @@ class Plan(BaseModel):
 
 class Saved(BaseModel):
     plan: Plan
+    asked: int = Field(0, description="changes now waiting for the system they live in")
     upload_id: str | None = Field(description="the kept sheet, if one changed anything")
 
 
@@ -163,6 +171,7 @@ class Now(BaseModel):
     unplaced: list[Unplaced]
     choices: dict[str, list[str]] = Field(description="field: what a sheet offers for it")
     positions: int = Field(description="in a puck")
+    waiting: int = Field(0, description="changes asked of the system they live in, not answered")
 
 
 class _Meant(ValueError):
@@ -296,15 +305,15 @@ def _named(row: SampleRow) -> bool:
     return isinstance(name, Spoilt) or _said(name).lower() not in ("", "empty")
 
 
-def _plan(tx: Tx, group_id: str, draft: Draft, rules: Rules) -> "tuple[Plan, _Planner]":
-    planner = _Planner(tx, group_id, draft, rules)
+def _plan(hub, tx: Tx, group_id: str, draft: Draft, rules: Rules) -> "tuple[Plan, _Planner]":
+    planner = _Planner(hub, tx, group_id, draft, rules)
     return planner.plan(), planner
 
 
 class _Planner:
     """Works out what a draft would change, reading the records it touches."""
 
-    def __init__(self, tx: Tx, group_id: str, draft: Draft, rules: Rules):
+    def __init__(self, hub, tx: Tx, group_id: str, draft: Draft, rules: Rules):
         self.tx, self.group_id, self.draft, self.rules = tx, group_id, draft, rules
         self.items: list[Item] = []
         self.pucks: list[PuckPlan] = []
@@ -330,6 +339,9 @@ class _Planner:
                 raise NotFound(f"this group has no session {draft.session_id}")
             if session.retired:
                 raise Conflict(f"session {draft.session_id} is retired")
+        # The system projects, and samples, live in, if not rapd3
+        self.homes = {k: hub.connectors.home(tx, k) for k in ("project", "sample")}
+        self.waiting = hub.connectors.waiting_of(tx, group_id, self.homes)
         ours = {"group_id": group_id, "retired": None}
         order = [("id", ASCENDING)]
         self.projects: list[PeopleRecord] = tx.find(Project, ours, sort=order)
@@ -485,17 +497,43 @@ class _Planner:
                         continue
             elif _same(value, None):
                 continue
-            if field in record.fed:
+            if self.locked(record, field):
                 self.say(
                     "warning",
                     where,
-                    f"kept by {record.source}, so not changed here from {_shown(now)}",
+                    f"kept by {self.keeper(record)}, so not changed here from {_shown(now)}",
                     field,
                     _shown(value),
                 )
                 continue
             changes[field] = [now, value]
         return changes
+
+    def locked(self, record: PeopleRecord, field: str) -> bool:
+        """Whether a field is another system's, which takes no change of it from here."""
+        home = self.homes[record.kind]
+        if home is None or home.source != record.source:
+            return field in record.fed
+        return field in home.keeps(record) and not home.may_change(field)
+
+    def keeper(self, record: PeopleRecord) -> str:
+        home = self.homes[record.kind]
+        return home.said if home and home.source == record.source else record.source
+
+    def allowed(self, where: str, kind: str, record: PeopleRecord | None, changes: dict) -> None:
+        """Say what the system a record lives in would refuse."""
+        home = self.homes[kind]
+        if home is None or (record is not None and record.source != home.source):
+            return
+        if record is None and not home.rules.make:
+            self.say("error", where, f"a new {kind} is made in {home.said}, not here")
+            return
+        for field, (_, value) in changes.items():
+            if str(value).startswith("new:"):
+                continue
+            if why := home.problem(field, value):
+                field = CELL[0] if field == "unit_cell" else field
+                self.say("error", where, f"{why} ({home.said})", field, _shown(value))
 
     def shown(self, field: str, value) -> str:
         if field == "project_id" and value:
@@ -506,6 +544,7 @@ class _Planner:
         return _shown(value)
 
     def put(self, where: str, cls, record: PeopleRecord | None, name: str, changes: dict) -> None:
+        self.allowed(where, cls.kind, record, changes)
         self.items.append(
             Item(
                 where=where,
@@ -719,9 +758,9 @@ class _Planner:
                     "have the names they had: choose the present filling if it is the same"
                 )
                 self.say("warning", where, said, "puck_name", name)
-        if filling == "new" and any("current" in s.fed for s in present):
-            source = next(s.source for s in present if "current" in s.fed)
-            self.say("error", where, f"{source} keeps this puck's samples: fill it again there")
+        if filling == "new" and (kept := [s for s in present if self.locked(s, "current")]):
+            said = f"{self.keeper(kept[0])} keeps this puck's samples: fill it again there"
+            self.say("error", where, said)
             return
         self.pucks.append(
             PuckPlan(
@@ -797,14 +836,18 @@ class _Planner:
                 self.stays(where, s, "you chose to keep it")
             elif s.id in data:
                 self.stays(where, s, "it has data")
-            elif s.source:
-                self.stays(where, s, f"{s.source} keeps it")
+            elif s.source and not self.may_retire(s):
+                self.stays(where, s, f"{self.keeper(s)} keeps it")
             elif s.values.get("puck_pos") not in shown:  # so no sheet can have shown it
                 self.stays(where, s, "that is not a position a sheet has")
             elif s.values.get("puck_pos") in kept:
                 self.stays(where, s, "it shared it with another sample")
             else:
                 self.go(s, "retire", {})
+
+    def may_retire(self, sample: PeopleRecord) -> bool:
+        home = self.homes["sample"]
+        return home is not None and home.source == sample.source and home.rules.retire
 
     def stays(self, where: str, sample: PeopleRecord, why: str) -> None:
         name, position = sample.values["sample_name"], sample.values.get("puck_pos")
@@ -969,9 +1012,11 @@ class _Planner:
             errors=sum(p.level == "error" for p in self.problems),
             left_out=self.rows - saved,
             names={i: self.project_names[i] for i in sorted(mentioned)},
+            system=next((h.said for h in self.homes.values() if h), None),
         )
         said = json.dumps(plan.model_dump(), sort_keys=True, default=str)
         plan.fingerprint = hashlib.sha256(said.encode()).hexdigest()
+        plan.waiting = self.waiting  # which goes down by itself, so it is not in the print
         return plan
 
     def elsewhere(self) -> None:
@@ -1016,10 +1061,12 @@ def _shown(value) -> str:
     return _said(value)
 
 
-def _kept(record: PeopleRecord) -> list[str]:
-    """A record's values, as a row has them, that its feed keeps."""
+def _kept(record: PeopleRecord, planner: _Planner) -> list[str]:
+    """A record's values, as a row has them, that cannot be changed here."""
     out = []
-    for field in record.fed:
+    for field in type(record).fields_model.model_fields:
+        if not planner.locked(record, field):
+            continue
         if field == "unit_cell":
             out += CELL
         else:
@@ -1035,7 +1082,7 @@ class Entry:
         self.rules = rules or Rules()
 
     def check(self, group_id: str, draft: Draft) -> Plan:
-        return self.hub._read(lambda tx: _plan(tx, group_id, draft, self.rules)[0])
+        return self.hub._read(lambda tx: _plan(self.hub, tx, group_id, draft, self.rules)[0])
 
     def save(
         self,
@@ -1049,15 +1096,21 @@ class Entry:
     ) -> Saved:
         """Save the plan that was checked, all of it or nothing. With errors in the
         draft, only if told to leave those rows out. `file` is the sheet the draft was
-        read from, kept with what it did."""
+        read from, kept with what it did. Where the records live in another system, what
+        is saved is the asking: it answers for each record by itself."""
         records = self.hub.records
 
         def body(tx: Tx) -> Saved:
-            plan, _ = _plan(tx, group_id, draft, self.rules)
+            plan, _ = _plan(self.hub, tx, group_id, draft, self.rules)
             if plan.fingerprint != fingerprint:
                 raise Conflict("this is no longer what was checked: check it again")
             if plan.errors and not leave_out:
                 raise BadSettings(f"{plan.errors} problems: correct them, or leave those rows out")
+            if plan.waiting:  # what this was checked against does not have them yet
+                raise Conflict(
+                    f"{plan.waiting} earlier changes still wait for {plan.system}: save this "
+                    "once they are answered"
+                )
             counts = Counter(f"{i.kind}s {i.action}" for i in plan.items if i.action != "same")
             if not counts:
                 return Saved(plan=plan, upload_id=None)
@@ -1079,6 +1132,7 @@ class Entry:
                     )
                 )
             made: dict[str, str] = {}
+            asked = 0
             # Those that leave go first, so that no two samples hold a position at once
             order = {"retire": 0, "set_aside": 0}
             for item in sorted(plan.items, key=lambda i: order.get(i.action, 1)):
@@ -1086,14 +1140,18 @@ class Entry:
                 if str(values.get("project_id")).startswith("new:"):
                     values["project_id"] = made[values["project_id"][4:]]
                 if item.action == "retire":
-                    records.retire_in(tx, item.kind, item.id, True, by=who)
+                    done = records.retire_in(tx, item.kind, item.id, True, by=who)
                 elif item.action == "create":
                     values["group_id"] = group_id
-                    record = records.create_in(tx, item.kind, values, by=who)
-                    made[item.where] = record.id
+                    done = records.create_in(tx, item.kind, values, by=who)
+                    waits = isinstance(done, ChangeRequest)
+                    made[item.where] = done.record_id if waits else done.id
                 elif item.action in ("change", "set_aside"):
-                    records.edit_in(tx, item.kind, item.id, values, by=who)
-            return Saved(plan=plan, upload_id=upload_id)
+                    done = records.edit_in(tx, item.kind, item.id, values, by=who)
+                else:
+                    continue
+                asked += isinstance(done, ChangeRequest)
+            return Saved(plan=plan, asked=asked, upload_id=upload_id)
 
         return self.hub._write(body)
 
@@ -1103,7 +1161,7 @@ class Entry:
         taken = self.hub.clock()  # before the read, so that no change falls between
 
         def body(tx: Tx) -> Now:
-            planner = _Planner(tx, group_id, Draft(), self.rules)
+            planner = _Planner(self.hub, tx, group_id, Draft(), self.rules)
             names = planner.project_names
             held: dict[str, dict[int, SampleRow]] = {}
             unplaced = []
@@ -1120,7 +1178,8 @@ class Entry:
                     unplaced.append(Unplaced(sample_id=s.id, project_name=project, **place))
             rows = [Row(id=p.id, values=project_row(p.values)) for p in planner.projects]
             rows.sort(key=lambda r: r.values["project_name"].lower())
-            fed = {r.id: _kept(r) for r in (*planner.projects, *planner.samples) if r.fed}
+            fed = {r.id: _kept(r, planner) for r in (*planner.projects, *planner.samples)}
+            fed = {i: fields for i, fields in fed.items() if fields}
             wanted = {self.rules.puck(p) for p in pucks} if pucks else held
             return Now(
                 draft=Draft(
@@ -1135,8 +1194,11 @@ class Entry:
                 ),
                 kept=fed,
                 keepers={
-                    r.id: r.source for r in (*planner.projects, *planner.samples) if r.id in fed
+                    r.id: planner.keeper(r)
+                    for r in (*planner.projects, *planner.samples)
+                    if r.id in fed
                 },
+                waiting=planner.waiting,
                 unplaced=unplaced,
                 choices=sheet.CHOICES | {"spacegroup": sheet.SPACE_GROUPS},
                 positions=self.rules.positions,
@@ -1149,7 +1211,7 @@ class Entry:
         taken = self.hub.clock()
 
         def body(tx: Tx) -> bytes:
-            planner = _Planner(tx, group_id, Draft(), self.rules)
+            planner = _Planner(self.hub, tx, group_id, Draft(), self.rules)
             names = planner.project_names
             held: dict[str, list[dict]] = {}
             for s in planner.samples:

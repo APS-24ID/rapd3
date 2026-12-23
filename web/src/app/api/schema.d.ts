@@ -336,6 +336,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read All User
+         * @description Users, newest first.
+         */
+        get: operations["read_all_user_api_v1_users_get"];
+        put?: never;
+        /**
+         * Make User
+         * @description Make a user.
+         */
+        post: operations["make_user_api_v1_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read User
+         * @description One user.
+         */
+        get: operations["read_user_api_v1_users__record_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit User
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are asked of the system they live in (202), or refused (409) if none is there to ask or it does not take changes.
+         */
+        patch: operations["edit_user_api_v1_users__record_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/users/{record_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire User
+         * @description Offer it for no new work.
+         */
+        post: operations["retire_user_api_v1_users__record_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{record_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore User
+         * @description Bring it back into use.
+         */
+        post: operations["restore_user_api_v1_users__record_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{record_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History User
+         * @description Every change to it, oldest first.
+         */
+        get: operations["history_user_api_v1_users__record_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/groups": {
         parameters: {
             query?: never;
@@ -379,7 +487,7 @@ export interface paths {
         head?: never;
         /**
          * Edit Group
-         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are asked of the system they live in (202), or refused (409) if none is there to ask or it does not take changes.
          */
         patch: operations["edit_group_api_v1_groups__record_id__patch"];
         trace?: never;
@@ -487,7 +595,7 @@ export interface paths {
         head?: never;
         /**
          * Edit Session
-         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are asked of the system they live in (202), or refused (409) if none is there to ask or it does not take changes.
          */
         patch: operations["edit_session_api_v1_sessions__record_id__patch"];
         trace?: never;
@@ -595,7 +703,7 @@ export interface paths {
         head?: never;
         /**
          * Edit Project
-         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are asked of the system they live in (202), or refused (409) if none is there to ask or it does not take changes.
          */
         patch: operations["edit_project_api_v1_projects__record_id__patch"];
         trace?: never;
@@ -703,7 +811,7 @@ export interface paths {
         head?: never;
         /**
          * Edit Sample
-         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are asked of the system they live in (202), or refused (409) if none is there to ask or it does not take changes.
          */
         patch: operations["edit_sample_api_v1_samples__record_id__patch"];
         trace?: never;
@@ -762,6 +870,331 @@ export interface paths {
         get: operations["history_sample_api_v1_samples__record_id__history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{group_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Members
+         * @description Who is in a group, and as what.
+         */
+        get: operations["list_members_api_v1_groups__group_id__members_get"];
+        put?: never;
+        /**
+         * Add Member
+         * @description Add someone by their email. 404 if rapd3 knows no one by it: with a name too,
+         *     they are made a user.
+         */
+        post: operations["add_member_api_v1_groups__group_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{group_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Member
+         * @description Take someone out of the group. They stay a user, in their other groups.
+         */
+        delete: operations["remove_member_api_v1_groups__group_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Member
+         * @description Set what someone is in the group.
+         */
+        patch: operations["change_member_api_v1_groups__group_id__members__user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Groups Of
+         * @description The groups a user is in, and as what.
+         */
+        get: operations["groups_of_api_v1_users__user_id__groups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connector": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * About
+         * @description Which connector this token is, and the fields of each kind of record.
+         */
+        get: operations["about_api_v1_connector_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connector/description": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Describe
+         * @description What the system behind it keeps, and what may be asked of it. Sent at every
+         *     start, before anything else.
+         */
+        put: operations["describe_api_v1_connector_description_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connector/records/{kind}/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Record
+         * @description A record as it now is in the home. The same again changes nothing.
+         */
+        put: operations["put_record_api_v1_connector_records__kind___source_id__put"];
+        post?: never;
+        /**
+         * Remove Record
+         * @description The home no longer has it: rapd3 retires its copy.
+         */
+        delete: operations["remove_record_api_v1_connector_records__kind___source_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connector/records/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Records
+         * @description Many records of a kind at once, as at a start. Each stands by itself: one that
+         *     is refused keeps none of the others from being taken.
+         */
+        put: operations["put_records_api_v1_connector_records__kind__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connector/records/{kind}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare
+         * @description After every record of a kind has been sent: the full list, so that rapd3
+         *     retires what is no longer there. An empty list is refused (409) if rapd3 has any,
+         *     as a failed read.
+         */
+        post: operations["compare_api_v1_connector_records__kind__compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connector/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Changes
+         * @description What people asked to be changed, oldest first. Each is given again until it
+         *     is answered, so carrying one out must be safe to repeat.
+         */
+        get: operations["changes_api_v1_connector_changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connector/changes/{change_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer
+         * @description The home did it, or would not and why. The same answer again changes nothing;
+         *     another one is refused (409).
+         */
+        post: operations["answer_api_v1_connector_changes__change_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Connectors
+         * @description The systems records come from, when each last asked for changes, and what
+         *     waits for it.
+         */
+        get: operations["list_connectors_api_v1_connectors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Connector
+         * @description Add a connector, or give the one of this name a new token.
+         */
+        post: operations["add_connector_api_v1_connectors__name__post"];
+        /**
+         * Remove Connector
+         * @description Its token stops working and what waits for it is refused; its records stay.
+         */
+        delete: operations["remove_connector_api_v1_connectors__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Requests
+         * @description Changes asked of other systems, newest first: those still waiting, and those
+         *     refused until someone dismisses them.
+         */
+        get: operations["list_requests_api_v1_change_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/change-requests/{change_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw
+         * @description Ask for it no more. If the system had already done it, it stays done.
+         */
+        post: operations["withdraw_api_v1_change_requests__change_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/change-requests/{change_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss
+         * @description A refusal that has been read: it is no longer listed.
+         */
+        post: operations["dismiss_api_v1_change_requests__change_id__dismiss_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1152,6 +1585,55 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** About */
+        About: {
+            /** Name */
+            name: string;
+            /**
+             * Interface
+             * @description this interface's version
+             */
+            interface: number;
+            /**
+             * Kinds
+             * @description kind: a JSON Schema of its fields
+             */
+            kinds: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        /** Added */
+        Added: {
+            /**
+             * Waiting
+             * @description what was asked of another system; none if done
+             */
+            waiting: components["schemas"]["RequestOut"][];
+        };
+        /** Answer */
+        Answer: {
+            /** Accepted */
+            accepted: boolean;
+            /**
+             * Reason
+             * @description of a refusal: why, in words for the person
+             */
+            reason?: string | null;
+            /**
+             * Source Id
+             * @description the home's own id, if not the one given
+             */
+            source_id?: string | null;
+            /**
+             * Values
+             * @description the record as the home now has it; if left out, as was asked
+             */
+            values?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** Attention */
         Attention: {
             /**
@@ -1220,6 +1702,14 @@ export interface components {
                 [key: string]: unknown[];
             };
         };
+        /** Changes */
+        Changes: {
+            /**
+             * Changes
+             * @description in the order they were asked for
+             */
+            changes: components["schemas"]["Handed"][];
+        };
         /**
          * Coming
          * @description A dataset its sender says is about to be collected.
@@ -1236,6 +1726,41 @@ export interface components {
             key: string | null;
             /** Images */
             images: number | null;
+        };
+        /** Compared */
+        Compared: {
+            /**
+             * Retired
+             * @description the ids, in rapd3, of those no longer there
+             */
+            retired: string[];
+        };
+        /** ConnectorOut */
+        ConnectorOut: {
+            /** Name */
+            name: string;
+            /**
+             * Said
+             * @description the system's name, for people
+             */
+            said: string;
+            /** Added */
+            added: string;
+            /**
+             * Heard
+             * @description when it last asked for changes
+             */
+            heard: string | null;
+            /**
+             * Kinds
+             * @description the kinds of record it is home to
+             */
+            kinds: string[];
+            /**
+             * Waiting
+             * @description how many changes wait for it
+             */
+            waiting: number;
         };
         /** DatabaseMember */
         DatabaseMember: {
@@ -1332,6 +1857,21 @@ export interface components {
              */
             next: string | null;
         };
+        /**
+         * Description
+         * @description What a connector says of the system behind it.
+         */
+        Description: {
+            /** Kinds */
+            kinds: {
+                [key: string]: components["schemas"]["KindHome"];
+            };
+            /**
+             * Said
+             * @description the system's name, for people
+             */
+            said?: string | null;
+        };
         /** DiskSpace */
         DiskSpace: {
             /**
@@ -1414,6 +1954,41 @@ export interface components {
             job_id: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * FieldRule
+         * @description What a home asks of one field.
+         */
+        FieldRule: {
+            /**
+             * Change
+             * @description whether it may be changed from rapd3
+             * @default true
+             */
+            change: boolean;
+            /**
+             * Required
+             * @description whether a new record needs it
+             * @default false
+             */
+            required: boolean;
+            /**
+             * Pattern
+             * @description a regular expression all of a text must match
+             */
+            pattern?: string | null;
+            /**
+             * Said
+             * @description the pattern in words, for the person
+             */
+            said?: string | null;
+            /** Choices */
+            choices?: (string | number)[] | null;
+            /**
+             * Most
+             * @description the longest text, or most in a list
+             */
+            most?: number | null;
         };
         /** FileRef */
         FileRef: {
@@ -1503,6 +2078,60 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Handed
+         * @description A change for the connector to carry out, and then to answer.
+         */
+        Handed: {
+            /** Change Id */
+            change_id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Action
+             * @description fetch: a record rapd3 lacks and a dataset names
+             * @enum {string}
+             */
+            action: "make" | "change" | "retire" | "restore" | "fetch";
+            /**
+             * Source Id
+             * @description the home's id; for a record to be made, the one to use
+             */
+            source_id: string;
+            /**
+             * Values
+             * @description the fields to set; links by the home's own ids
+             */
+            values: {
+                [key: string]: unknown;
+            };
+            /**
+             * Was
+             * @description of a change: the fields as rapd3 had them when it was asked
+             */
+            was: {
+                [key: string]: unknown;
+            };
+            /**
+             * By
+             * @description who asked: `id` is their user id
+             */
+            by: {
+                [key: string]: unknown;
+            };
+            /** At */
+            at: string;
+        };
+        /** HomeRecord */
+        HomeRecord: {
+            /**
+             * Values
+             * @description the fields the home keeps, links by the home's own ids
+             */
+            values: {
+                [key: string]: unknown;
+            };
         };
         /** HubPlace */
         HubPlace: {
@@ -1678,6 +2307,31 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * KindHome
+         * @description What a home keeps of one kind of record, and what may be asked of it.
+         */
+        KindHome: {
+            /**
+             * Make
+             * @description whether rapd3 may ask for a new one
+             * @default false
+             */
+            make: boolean;
+            /**
+             * Retire
+             * @description whether it may ask to retire or restore one
+             * @default false
+             */
+            retire: boolean;
+            /**
+             * Fields
+             * @description the fields it keeps; any other of the kind's is rapd3's own
+             */
+            fields: {
+                [key: string]: components["schemas"]["FieldRule"];
+            };
+        };
         /** LedgerPlace */
         LedgerPlace: {
             /**
@@ -1704,6 +2358,28 @@ export interface components {
             /** Added */
             added: string | null;
         };
+        /** ManyRecords */
+        ManyRecords: {
+            /**
+             * Records
+             * @description source id: the fields the home keeps
+             */
+            records: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        /** ManyTaken */
+        ManyTaken: {
+            /**
+             * Refused
+             * @description source id: why it was not taken
+             */
+            refused: {
+                [key: string]: string;
+            };
+        };
         /** Me */
         Me: {
             /**
@@ -1719,6 +2395,40 @@ export interface components {
              * @default false
              */
             view_as: boolean;
+        };
+        /**
+         * MemberOut
+         * @description Someone in a group.
+         */
+        MemberOut: {
+            /** User Id */
+            user_id: string;
+            /** User Name */
+            user_name: string;
+            /**
+             * Email
+             * @description for the group's admins, staff and themselves
+             */
+            email: string | null;
+            /**
+             * Status
+             * @description such as ACTIVE or PROBATION; as their email
+             */
+            status: string | null;
+            /** Roles */
+            roles: ("member" | "pi" | "contact" | "admin")[];
+        };
+        /**
+         * MembershipsOf
+         * @description One of a user's groups.
+         */
+        MembershipsOf: {
+            /** Group Id */
+            group_id: string;
+            /** Group Name */
+            group_name: string;
+            /** Roles */
+            roles: ("member" | "pi" | "contact" | "admin")[];
         };
         /** MessagesPlace */
         MessagesPlace: {
@@ -1737,6 +2447,38 @@ export interface components {
             hosts: string[];
             /** Version */
             version: string | null;
+        };
+        /** NewConnector */
+        NewConnector: {
+            /** Name */
+            name: string;
+            /**
+             * Said
+             * @description the system's name, for people
+             */
+            said: string;
+            /** Added */
+            added: string;
+            /**
+             * Heard
+             * @description when it last asked for changes
+             */
+            heard: string | null;
+            /**
+             * Kinds
+             * @description the kinds of record it is home to
+             */
+            kinds: string[];
+            /**
+             * Waiting
+             * @description how many changes wait for it
+             */
+            waiting: number;
+            /**
+             * Token
+             * @description shown only here
+             */
+            token: string;
         };
         /** NewDataset */
         NewDataset: {
@@ -1819,6 +2561,28 @@ export interface components {
              */
             supersedes?: string | null;
         };
+        /** NewMember */
+        NewMember: {
+            /** Email */
+            email?: string | null;
+            /**
+             * User Id
+             * @description instead of an email, for staff
+             */
+            user_id?: string | null;
+            /**
+             * User Name
+             * @description for someone rapd3 does not know: makes them a user
+             */
+            user_name?: string | null;
+            /**
+             * Roles
+             * @default [
+             *       "member"
+             *     ]
+             */
+            roles: ("member" | "pi" | "contact" | "admin")[];
+        };
         /** NewProject */
         NewProject: {
             /** Group Id */
@@ -1892,6 +2656,11 @@ export interface components {
              * @default []
              */
             session_ids: string[];
+        };
+        /** NewRoles */
+        NewRoles: {
+            /** Roles */
+            roles: ("member" | "pi" | "contact" | "admin")[];
         };
         /** NewSample */
         NewSample: {
@@ -1974,6 +2743,30 @@ export interface components {
              */
             support_id?: string | null;
         };
+        /** NewUser */
+        NewUser: {
+            /** User Name */
+            user_name: string;
+            /** Short Name */
+            short_name?: string | null;
+            /** Email */
+            email?: string | null;
+            /**
+             * Staff
+             * @default false
+             */
+            staff: boolean;
+            /**
+             * Status
+             * @default ACTIVE
+             */
+            status: string;
+            /**
+             * Subject
+             * @description who the sign-in provider says they are
+             */
+            subject?: string | null;
+        };
         /**
          * Now
          * @description A group's projects and current pucks as a draft, to be changed and saved.
@@ -2008,6 +2801,12 @@ export interface components {
              * @description in a puck
              */
             positions: number;
+            /**
+             * Waiting
+             * @description changes asked of the system they live in, not answered
+             * @default 0
+             */
+            waiting: number;
         };
         /** OnHub */
         OnHub: {
@@ -2060,6 +2859,11 @@ export interface components {
             group_id: string;
             /** Group Name */
             group_name: string;
+            /**
+             * Admin
+             * @description whether they look after its members
+             */
+            admin: boolean;
         };
         /** Plan */
         Plan: {
@@ -2082,12 +2886,31 @@ export interface components {
              */
             left_out: number;
             /**
+             * System
+             * @description the system these records live in, which is asked to make the changes
+             */
+            system?: string | null;
+            /**
+             * Waiting
+             * @description earlier changes to the group's projects and samples it has not answered
+             * @default 0
+             */
+            waiting: number;
+            /**
              * Names
              * @description project id: its name, for the changes; `new:` and a row is one to be made
              */
             names: {
                 [key: string]: string;
             };
+        };
+        /** Present */
+        Present: {
+            /**
+             * Source Ids
+             * @description every record of the kind the home has now
+             */
+            source_ids: string[];
         };
         /** Problem */
         Problem: {
@@ -2516,6 +3339,61 @@ export interface components {
             reason: string;
         };
         /**
+         * RequestOut
+         * @description A change asked of the system a record lives in, and what it said.
+         */
+        RequestOut: {
+            /** Change Id */
+            change_id: string;
+            /**
+             * System
+             * @description the system it was asked of, by name
+             */
+            system: string;
+            /**
+             * Record
+             * @description the record's kind
+             */
+            record: string;
+            /** Record Id */
+            record_id: string;
+            /** Group Id */
+            group_id: string | null;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "make" | "change" | "retire" | "restore" | "fetch";
+            /**
+             * Name
+             * @description what the record is called
+             */
+            name: string | null;
+            /**
+             * Fields
+             * @description the fields asked for
+             */
+            fields: string[];
+            /** By */
+            by: {
+                [key: string]: unknown;
+            };
+            /** At */
+            at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "accepted" | "refused" | "withdrawn";
+            /**
+             * Reason
+             * @description why it was refused
+             */
+            reason: string | null;
+            /** Answered */
+            answered: string | null;
+        };
+        /**
          * ResultContext
          * @description What a result's page shows beside the document (web design, 5.5): the result's
          *     key figures, the job that made it, its dataset, and its place in the ledger.
@@ -2833,6 +3711,12 @@ export interface components {
         Saved: {
             plan: components["schemas"]["Plan"];
             /**
+             * Asked
+             * @description changes now waiting for the system they live in
+             * @default 0
+             */
+            asked: number;
+            /**
              * Upload Id
              * @description the kept sheet, if one changed anything
              */
@@ -3029,6 +3913,14 @@ export interface components {
             oldest_waiting: string | null;
             attention: components["schemas"]["Attention"];
         };
+        /** Taken */
+        Taken: {
+            /**
+             * Record Id
+             * @description its id in rapd3
+             */
+            record_id: string;
+        };
         /** UnitCell */
         UnitCell: {
             /** A */
@@ -3078,6 +3970,79 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+        };
+        /** UserEdit */
+        UserEdit: {
+            /** User Name */
+            user_name?: string | null;
+            /** Short Name */
+            short_name?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Staff */
+            staff?: boolean | null;
+            /** Status */
+            status?: string | null;
+            /** Subject */
+            subject?: string | null;
+        };
+        /**
+         * UserOut
+         * @description Someone who may sign in. No passwords, phone numbers or sign-in counts.
+         */
+        UserOut: {
+            /** User Name */
+            user_name: string;
+            /** Short Name */
+            short_name: string | null;
+            /** Email */
+            email: string | null;
+            /**
+             * Staff
+             * @default false
+             */
+            staff: boolean;
+            /**
+             * Status
+             * @default ACTIVE
+             */
+            status: string;
+            /**
+             * Subject
+             * @description who the sign-in provider says they are
+             */
+            subject: string | null;
+            /**
+             * Source
+             * @description the feed it came from; none if made in rapd3
+             */
+            source: string | null;
+            /**
+             * Fed
+             * @description the fields its feed keeps, which rapd3 cannot edit
+             */
+            fed: string[];
+            /**
+             * Retired
+             * @description when it was retired; none if in use
+             */
+            retired: string | null;
+            /** Created */
+            created: string;
+            /** Updated */
+            updated: string;
+            /** User Id */
+            user_id: string;
+        };
+        /** UserPage */
+        UserPage: {
+            /** Users */
+            users: components["schemas"]["UserOut"][];
+            /**
+             * Next
+             * @description the `before` that gives the next page
+             */
+            next: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -3742,12 +4707,275 @@ export interface operations {
             };
         };
     };
+    read_all_user_api_v1_users_get: {
+        parameters: {
+            query?: {
+                include_retired?: boolean;
+                before?: string | null;
+                limit?: number;
+                search?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_user_api_v1_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewUser"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_user_api_v1_users__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_user_api_v1_users__record_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retire_user_api_v1_users__record_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_user_api_v1_users__record_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_user_api_v1_users__record_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_all_group_api_v1_groups_get: {
         parameters: {
             query?: {
                 include_retired?: boolean;
                 before?: string | null;
                 limit?: number;
+                search?: string | null;
             };
             header?: never;
             path?: never;
@@ -3795,6 +5023,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
                 };
             };
             /** @description Validation Error */
@@ -3863,6 +5100,15 @@ export interface operations {
                     "application/json": components["schemas"]["GroupOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3894,6 +5140,15 @@ export interface operations {
                     "application/json": components["schemas"]["GroupOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3923,6 +5178,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
                 };
             };
             /** @description Validation Error */
@@ -4024,6 +5288,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4090,6 +5363,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4121,6 +5403,15 @@ export interface operations {
                     "application/json": components["schemas"]["SessionOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4150,6 +5441,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
                 };
             };
             /** @description Validation Error */
@@ -4250,6 +5550,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4316,6 +5625,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4347,6 +5665,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4376,6 +5703,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
                 };
             };
             /** @description Validation Error */
@@ -4478,6 +5814,15 @@ export interface operations {
                     "application/json": components["schemas"]["SampleOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4544,6 +5889,15 @@ export interface operations {
                     "application/json": components["schemas"]["SampleOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4573,6 +5927,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SampleOut"];
+                };
+            };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
                 };
             };
             /** @description Validation Error */
@@ -4606,6 +5969,15 @@ export interface operations {
                     "application/json": components["schemas"]["SampleOut"];
                 };
             };
+            /** @description Asked of the system it lives in; waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4635,6 +6007,603 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_members_api_v1_groups__group_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_member_api_v1_groups__group_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMember"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Added"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_member_api_v1_groups__group_id__members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Added"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_member_api_v1_groups__group_id__members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRoles"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Added"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    groups_of_api_v1_users__user_id__groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipsOf"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    about_api_v1_connector_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["About"];
+                };
+            };
+        };
+    };
+    describe_api_v1_connector_description_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Description"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_record_api_v1_connector_records__kind___source_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "user" | "group" | "membership" | "session" | "project" | "sample";
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Taken"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_record_api_v1_connector_records__kind___source_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "user" | "group" | "membership" | "session" | "project" | "sample";
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_records_api_v1_connector_records__kind__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "user" | "group" | "membership" | "session" | "project" | "sample";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManyRecords"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManyTaken"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_api_v1_connector_records__kind__compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "user" | "group" | "membership" | "session" | "project" | "sample";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Present"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Compared"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    changes_api_v1_connector_changes_get: {
+        parameters: {
+            query?: {
+                /** @description seconds to wait for one */
+                wait?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Changes"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_api_v1_connector_changes__change_id__answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_connectors_api_v1_connectors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorOut"][];
+                };
+            };
+        };
+    };
+    add_connector_api_v1_connectors__name__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewConnector"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_connector_api_v1_connectors__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_requests_api_v1_change_requests_get: {
+        parameters: {
+            query?: {
+                group_id?: string | null;
+                record_id?: string | null;
+                /** @description with those accepted, withdrawn or dismissed */
+                answered?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_api_v1_change_requests__change_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_api_v1_change_requests__change_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestOut"];
                 };
             };
             /** @description Validation Error */

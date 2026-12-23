@@ -226,10 +226,14 @@ export class UploadPage implements Unsaved {
     const draft = this.editor.draft();
     const done = await this.editor.save(leaveOut, this.file() ?? undefined);
     if (!done) return;
-    const { plan } = done;
+    const { plan, waits, refused } = done;
+    const more = [
+      refused ? ` But ${refused}` : '',
+      waits ? ` ${waits} changes still wait for ${plan.system}: the group’s samples page shows them.` : '',
+    ].join('');
     this.file.set(null);
     this.open.set(false);
-    this.saved.set('Saved.');
+    this.saved.set(`Saved.${more}`);
     if (!leaveOut) {
       this.editor.load(this.id(), this.editor.now()!, EMPTY);
       return;
@@ -237,7 +241,7 @@ export class UploadPage implements Unsaved {
     try {
       const { data: now } = await this.hub.sheetNow(this.id());
       const rest = remaining(draft, plan, now);
-      this.saved.set(`Saved, leaving out ${plan.left_out}, still here to correct.`);
+      this.saved.set(`Saved, leaving out ${plan.left_out}, still here to correct.${more}`);
       if (!rest.projects.length && !rest.pucks.length) return;
       this.editor.load(this.id(), now, rest, true);
       this.tab.set(rest.projects.length ? -1 : 0);

@@ -11,6 +11,7 @@ import { RouterLink } from '@angular/router';
 
 import { type Project, projectFile } from '../api/client';
 import { bytes, fullDate } from '../format';
+import { AskedView } from '../groups/asked';
 import { HUB } from '../hub';
 import { EVERYTHING, RECORDS, follow } from '../live/follow';
 import { DATASETS_PAGE, SAMPLES_MOST, groupNames, together } from './read';
@@ -45,7 +46,7 @@ export function facts(p: Project): [string, string][] {
 @Component({
   selector: 'r-project-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, WorkView, AddFile],
+  imports: [RouterLink, WorkView, AddFile, AskedView],
   template: `
     <main>
       <div class="crumb"><a routerLink="/projects">Projects</a></div>
@@ -58,12 +59,13 @@ export function facts(p: Project): [string, string][] {
           @if (p.project.retired) { <span class="chip tag">retired</span> }
           @else { <a class="btn" [routerLink]="['/projects', id(), 'edit']">Edit</a> }
         </h1>
+        <r-asked [changes]="p.asked" (ended)="reread()" />
         <div class="g2">
           <section class="card" aria-label="About">
             <dl class="kv">
               <dt>Group</dt>
               <dd>
-                <a routerLink="/projects" [queryParams]="{ group_id: p.project.group_id }">{{ p.groups.get(p.project.group_id) ?? p.project.group_id }}</a>
+                <a [routerLink]="['/groups', p.project.group_id]">{{ p.groups.get(p.project.group_id) ?? p.project.group_id }}</a>
                 · <a [routerLink]="['/groups', p.project.group_id, 'samples']">its pucks and samples</a>
               </dd>
               @for (f of facts(); track f[0]) { <dt>{{ f[0] }}</dt><dd class="said">{{ f[1] }}</dd> }
@@ -113,12 +115,14 @@ export class ProjectPage {
       this.hub.projectFiles(id),
       this.hub.samples({ project_id: id, limit: SAMPLES_MOST }),
       this.hub.processingPage({ project_id: id, before: this.before(), limit: DATASETS_PAGE }),
+      this.hub.changeRequests({ record_id: id }),
     );
-    const [project, files, samples, processing] = data;
+    const [project, files, samples, processing, asked] = data;
     return {
       data: {
         project,
         files,
+        asked,
         groups: await groupNames(this.hub, [project]),
         samples: samples.samples,
         moreSamples: samples.next !== null,
