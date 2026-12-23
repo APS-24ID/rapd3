@@ -2,18 +2,24 @@
 
     uv run python scripts/two_views.py
 
-For development, before sign-in. Both addresses, on this machine only, show one hub
+For development, before sign-in. Both addresses, on this machine only unless told otherwise, show one hub
 of made-up people, samples and datasets, with a new dataset every so often. It runs
 its own MongoDB in a folder deleted at the end, so it never touches a rapd3 that is
 in use, and whatever is changed in it is gone when it stops (Ctrl-C).
+
+To look from other computers, give this machine's address and the network to answer:
+`--listen ADDRESS --allow NETWORK/24`. There is no sign-in: whoever is on that network
+can see and change the made-up records, as staff too. Anyone else is refused.
 
 The website must be built first: `npm ci && npm run build` in `web/`.
 """
 
 import argparse
 import importlib.util
+import ipaddress
 import itertools
 import signal
+import socket
 import sys
 import tempfile
 import threading
@@ -31,6 +37,29 @@ def _load(name: str, path: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def only_from(app, network):
+    """The app, for this machine and callers whose own address is in `network`."""
+
+    async def limited(scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            caller = ipaddress.ip_address((scope.get("client") or ("0.0.0.0", 0))[0])
+            if not (caller.is_loopback or (network and caller in network)):
+                if scope["type"] == "http":
+                    await send({"type": "http.response.start", "status": 403, "headers": []})
+                    await send({"type": "http.response.body", "body": b"not from this network"})
+                return
+        await app(scope, receive, send)
+
+    return limited
+
+
+def bound(address: str, port: int) -> socket.socket:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind((address, port))
+    return s
 
 
 class World:
@@ -185,7 +214,19 @@ def main() -> int:
     parser.add_argument("--staff-port", type=int, default=8751)
     parser.add_argument("--user-port", type=int, default=8752)
     parser.add_argument("--every", type=float, default=60, help="seconds between new datasets")
+    parser.add_argument("--listen", metavar="ADDRESS", help="also answer on this address")
+    parser.add_argument(
+        "--allow",
+        type=ipaddress.ip_network,
+        metavar="NETWORK",
+        help="with --listen: the only network answered there, such as 192.0.2.0/24",
+    )
     args = parser.parse_args()
+    if bool(args.listen) != bool(args.allow):
+        parser.error("--listen and --allow go together")
+    if args.listen and ipaddress.ip_address(args.listen).is_unspecified:
+        parser.error("--listen takes one address of this machine, not all of them")
+    addresses = ["127.0.0.1", *([args.listen] if args.listen else [])]
     if not (SITE / "index.html").is_file():
         print("build the website first: npm ci && npm run build, in web/", file=sys.stderr)
         return 2
@@ -208,17 +249,20 @@ def main() -> int:
             ):
                 app = make_app(hub, storages=storages, view_as=user)
                 config = uvicorn.Config(
-                    app,
-                    host="127.0.0.1",
-                    port=port,
+                    only_from(app, args.allow),
+                    proxy_headers=False,  # the caller's address is the connection's own
                     log_level="warning",
                     timeout_graceful_shutdown=1,
                 )
                 server = uvicorn.Server(config)
-                thread = threading.Thread(target=server.run, daemon=True)
+                sockets = [bound(address, port) for address in addresses]
+                thread = threading.Thread(
+                    target=server.run, kwargs={"sockets": sockets}, daemon=True
+                )
                 thread.start()
                 servers.append((server, thread))
-                print(f"as {whose}: http://127.0.0.1:{port}", flush=True)
+                for address in addresses:
+                    print(f"as {whose}: http://{address}:{port}", flush=True)
             work = threading.Thread(target=world.go_on, args=(stop, args.every), daemon=True)
             work.start()
             while not stop.wait(1):
