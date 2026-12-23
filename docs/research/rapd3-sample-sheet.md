@@ -1,6 +1,6 @@
 # rapd3: the sample sheet, and entering projects, pucks and samples
 
-*Started 2026-12-23. A design, not yet built. It covers NE-CAT's spreadsheet of projects, pucks and samples, uploading it to rapd3, and creating and editing the same information on rapd3's website. The maintainer decides the questions in section 9; everything else is a recommendation.*
+*Started 2026-12-23. A design, not yet built. It covers NE-CAT's spreadsheet of projects, pucks and samples, uploading it to rapd3, and creating and editing the same information on rapd3's website. The maintainer's decisions are in section 9; everything else is a recommendation.*
 
 References: PS = `rapd3-people-and-samples.md`, P = `rapd3-phase1-plan.md`, W = `rapd3-web-design.md`, ADR = `docs/adr/`. Read from these commits: the Authenticator's `main` at `954266c2`, and remote2's `remote-as` at `9d48715`. Statements about their behaviour come from reading the code, not from running it. All names in examples are made up.
 
@@ -188,7 +188,7 @@ ADR 0001's rule stands for feeds: they are matched by id only. Names are used he
 | A blank cell, in a downloaded sheet that had a value there | The value is cleared: the user removed it |
 | A value changed both in the sheet and in rapd3 since the download | A conflict: both are shown and the user picks. The earlier value comes from the record's history at the download time |
 | A project or a whole puck not in the sheet | Nothing. Absence never retires anything |
-| A position now empty, in a puck that is being corrected | The sample is proposed for retiring and listed apart. A sample that has a dataset is kept, and the row is reported |
+| A position now empty, in a puck that is being corrected | The sample is retired, after being listed apart in the preview. **Never a sample that has data** (*decided 2026-12-23*): it is kept and the row is reported. Data means any dataset that names it, whatever its state, or a status of `SCREENED` or `COLLECTED`. This is checked again as the change is saved, in case a run began after the preview |
 
 ### 6.5 Fitting the rules on feeds, history and retiring
 
@@ -394,11 +394,13 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 
 ## 9. Questions for the maintainer
 
+*All answered, 2026-12-23.*
+
 1. ~~**Where are sheets uploaded at NE-CAT?**~~ *Decided 2026-12-23:* in both places, remote and rapd3 (section 6.8). The recommendation had been remote only for now.
 2. ~~**Is a puck a record?**~~ *Taken as settled 2026-12-23:* pucks are among the records that live in the Authenticator at NE-CAT, so rapd3 needs the kind to hold a copy (sections 4 and 6.8).
 3. ~~**Where do projects live at NE-CAT?**~~ *Decided 2026-12-23:* in the Authenticator too, and rapd3 may keep more detail about them (section 6.8).
 4. ~~**Should rapd3 keep `collection_strategy` and `collection_energy`?**~~ *Follows from 1 and 3:* yes. They are the Authenticator's fields, and a sheet uploaded in rapd3 must reach it whole. Processing does not use them. The other collection settings, which are not in the sheet, stay out.
 5. ~~**May the sheet add columns?**~~ *Decided 2026-12-23:* yes, as a new version of the sheet that rapd3, the Authenticator and remote all use, each still reading the earlier versions (section 6.9).
-6. **When a position is emptied in a corrected puck, retire its sample?** *Recommendation: yes, shown apart in the preview, and never for a sample that has data.*
+6. ~~**When a position is emptied in a corrected puck, retire its sample?**~~ *Decided 2026-12-23:* yes, but never a sample that has data (section 6.4).
 
 Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded file is kept (6.5), and only `.xlsx` is read (6.2).
