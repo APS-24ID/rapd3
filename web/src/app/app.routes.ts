@@ -4,6 +4,17 @@ import type { Routes } from '@angular/router';
 export const routes: Routes = [
   {
     path: '',
+    title: 'rapd3 · status',
+    loadComponent: () => import('./status/status-page').then((m) => m.StatusPage),
+  },
+  { path: 'beamlines', redirectTo: '' },
+  {
+    path: 'jobs',
+    title: 'rapd3 · jobs',
+    loadComponent: () => import('./jobs/jobs-page').then((m) => m.JobsPage),
+  },
+  {
+    path: 'datasets',
     title: 'rapd3 · datasets',
     loadComponent: () => import('./datasets/datasets-page').then((m) => m.DatasetsPage),
   },

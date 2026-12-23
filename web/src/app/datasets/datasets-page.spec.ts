@@ -2,12 +2,19 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { dataset, event } from '../../testing/fixtures';
+import { dataset, event, job } from '../../testing/fixtures';
 import { FakeHub, FakeStreams } from '../../testing/fakes';
+import type { Processing, ProcessingJob } from '../api/client';
 import { HUB, OPEN_STREAM } from '../hub';
+import { PACE } from '../live/follow';
 import { DatasetsPage } from './datasets-page';
 
-async function open(hub: FakeHub, before?: string) {
+const row = (id: string, over = {}, jobs: ProcessingJob[] = []): Processing => ({
+  dataset: dataset({ dataset_id: id, ...over }),
+  jobs,
+});
+
+async function open(hub: FakeHub, inputs: { before?: string; beamline?: string } = {}) {
   const streams = new FakeStreams();
   TestBed.configureTestingModule({
     providers: [
@@ -15,71 +22,89 @@ async function open(hub: FakeHub, before?: string) {
       provideRouter([]),
       { provide: HUB, useValue: hub },
       { provide: OPEN_STREAM, useValue: streams.open },
+      { provide: PACE, useValue: { gatherMs: 5, idleMs: 1e9 } },
     ],
   });
   const fixture = TestBed.createComponent(DatasetsPage);
-  fixture.componentRef.setInput('before', before);
+  for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
   await fixture.whenStable();
-  return { fixture, page: fixture.nativeElement as HTMLElement, streams, settle: () => fixture.whenStable() };
+  const settle = async () => {
+    await new Promise((done) => setTimeout(done, 20));
+    await fixture.whenStable();
+  };
+  return { fixture, page: fixture.nativeElement as HTMLElement, streams, settle };
 }
 
-const rows = (page: HTMLElement) =>
-  [...page.querySelectorAll('tbody tr')].map((r) => [
-    r.querySelector('a')?.textContent,
-    r.querySelector('.chip')?.textContent?.trim(),
-  ]);
+const names = (page: HTMLElement) => [...page.querySelectorAll('tbody .name a')].map((a) => a.textContent);
+const pager = (page: HTMLElement) =>
+  [...page.querySelectorAll('.pager a')].map((a) => [a.textContent, a.getAttribute('href')]);
 
-describe('the list of recent datasets', () => {
+describe('the list of datasets', () => {
   it('shows a page, newest first, with a link to the older one', async () => {
     const hub = new FakeHub();
-    const a = dataset({ dataset_id: 'a', locations: [{ storage: 's', key: 'x/new_master.h5', original: true, added: null }] });
-    const b = dataset({ dataset_id: 'b', state: 'collecting' });
-    hub.pages.set('', { data: { datasets: [a, b], next: 'b' }, seq: 12 });
+    const a = row('a', { locations: [{ storage: 's', key: 'x/new_master.h5', original: true, added: null }] });
+    hub.rows.set('', { data: { datasets: [a, row('b')], next: 'b' }, seq: 12 });
     const { page, streams } = await open(hub);
-    expect(rows(page)).toEqual([
-      ['new_master.h5', 'complete'],
-      ['ins_c4_master.h5', 'collecting'],
-    ]);
+    expect(names(page)).toEqual(['new_master.h5', 'ins_c4_master.h5']);
     expect(page.querySelector('a[href="/datasets/a"]')).not.toBeNull();
-    const older = [...page.querySelectorAll('.pager a')].find((l) => l.textContent === 'Older');
-    expect(older?.getAttribute('href')).toBe('/?before=b');
+    expect(pager(page)).toEqual([['Older', '/datasets?before=b']]);
     expect(streams.last.after).toBe(12);
   });
 
-  it('reads the page before a dataset, and links back to the newest', async () => {
+  it('keeps to a beamline from page to page', async () => {
     const hub = new FakeHub();
-    hub.pages.set('b', { data: { datasets: [dataset({ dataset_id: 'c' })], next: null }, seq: 3 });
-    const { page } = await open(hub, 'b');
-    expect(hub.asked).toEqual(['datasets before=b']);
-    const links = [...page.querySelectorAll('.pager a')].map((l) => l.textContent);
-    expect(links).toEqual(['Newest']);
+    hub.rows.set('b', { data: { datasets: [row('c')], next: 'c' }, seq: 3 });
+    const { page } = await open(hub, { before: 'b', beamline: 'X' });
+    expect(hub.asked).toEqual(['page before=b beamline=X']);
+    expect(page.querySelector('h1')?.textContent).toBe('Datasets of beamline X');
+    expect(pager(page)).toEqual([
+      ['Newest', '/datasets?beamline=X'],
+      ['Older', '/datasets?beamline=X&before=c'],
+    ]);
   });
 
-  it('keeps its rows up to date, and reads the first page again for a new dataset', async () => {
+  it('reads once more after several events, and keeps its stream', async () => {
     const hub = new FakeHub();
-    hub.pages.set('', { data: { datasets: [dataset({ dataset_id: 'b', state: 'collecting' })], next: null }, seq: 5 });
+    hub.rows.set('', { data: { datasets: [row('b', { state: 'collecting' })], next: null }, seq: 5 });
     const { page, streams, settle } = await open(hub);
-    streams.send({ ...event(6, 'dataset.complete'), dataset_id: 'b', job_id: null });
+    expect(page.querySelector('.name .chip')?.textContent).toBe('collecting');
+    hub.rows.set('', { data: { datasets: [row('n'), row('b')], next: null }, seq: 7 });
+    streams.send(event(6, 'dataset.complete'));
+    streams.send(event(7, 'job.queued'));
     await settle();
-    expect(rows(page)[0][1]).toBe('complete');
+    expect(names(page).length).toBe(2);
+    expect(page.querySelector('.name .chip')).toBeNull();
+    expect(hub.asked.length).toBe(2);
+    expect(streams.opened.length).toBe(1);
+  });
 
-    hub.pages.set('', {
-      data: { datasets: [dataset({ dataset_id: 'n', state: 'collecting' }), dataset({ dataset_id: 'b' })], next: null },
-      seq: 7,
-    });
-    streams.send({ ...event(7, 'dataset.collecting'), dataset_id: 'n', job_id: null });
+  it('keeps what it shows when a later read fails, and says so', async () => {
+    const hub = new FakeHub();
+    hub.rows.set('', { data: { datasets: [row('b')], next: null }, seq: 5 });
+    const { page, streams, settle } = await open(hub);
+    hub.failWith = new Error('503: away');
+    streams.send(event(6, 'job.queued'));
     await settle();
-    await settle();
-    expect(rows(page).length).toBe(2);
-    expect(streams.opened.length).toBe(2);
-    expect(streams.opened[0].closed).toBe(true);
-    expect(streams.last.after).toBe(7);
+    expect(names(page).length).toBe(1);
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('503: away');
+  });
+
+  it('gives an answer only to the question last asked', async () => {
+    const hub = new FakeHub();
+    hub.rows.set('', { data: { datasets: [row('new')], next: null }, seq: 5 });
+    hub.rows.set('b', { data: { datasets: [row('old1'), row('old2')], next: null }, seq: 5 });
+    const { fixture, page, streams } = await open(hub);
+    fixture.componentRef.setInput('before', 'b');
+    await fixture.whenStable();
+    expect(names(page).length).toBe(2);
+    expect(streams.opened.map((s) => s.closed)).toEqual([true, false]);
+    fixture.destroy();
+    expect(streams.last.closed).toBe(true);
   });
 
   it('tags a snapshot, and only a snapshot', async () => {
     const hub = new FakeHub();
-    const sn = dataset({ dataset_id: 's', kind: 'snapshot' });
-    hub.pages.set('', { data: { datasets: [sn, dataset({ dataset_id: 'r' })], next: null }, seq: 1 });
+    hub.rows.set('', { data: { datasets: [row('s', { kind: 'snapshot' }), row('r', {}, [job()])], next: null }, seq: 1 });
     const { page } = await open(hub);
     const tags = [...page.querySelectorAll('tbody tr')].map((r) => r.querySelector('.tag')?.textContent ?? null);
     expect(tags).toEqual(['snapshot', null]);

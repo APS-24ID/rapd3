@@ -24,6 +24,11 @@ export type ResultDocument = Schemas['ResultDocument'];
 export type ResultContext = Schemas['ResultContext'];
 export type FileRef = Schemas['FileRef'];
 export type Infrastructure = Schemas['InfrastructureOut'];
+export type ProcessingPage = Schemas['ProcessingPage'];
+export type Status = Schemas['StatusOut'];
+export type Beamline = Schemas['BeamlineOut'];
+export type Queue = Schemas['QueueOut'];
+export type JobPlace = Schemas['JobPlace'];
 
 export const SEQ_HEADER = 'Rapd3-Event-Seq';
 /** The most events one read of `/events` gives. */
@@ -60,6 +65,12 @@ export interface DatasetQuery {
 export interface HubClient {
   datasets(query?: DatasetQuery): Promise<Read<DatasetPage>>;
   processing(datasetId: string): Promise<Read<Processing>>;
+  /** Datasets as `datasets` gives them, each with its processing. */
+  processingPage(query?: DatasetQuery): Promise<Read<ProcessingPage>>;
+  /** Every beamline now, and what needs attention. */
+  status(): Promise<Read<Status>>;
+  /** The queue, what runs, and the last day's jobs without a result. */
+  queue(): Promise<Read<Queue>>;
   /** Every event of a dataset after `after`, oldest first, read page by page. */
   datasetEvents(datasetId: string, after?: number): Promise<HubEvent[]>;
   /** What of rapd3 runs where. */
@@ -122,6 +133,21 @@ export function hubClient(
   return {
     async datasets(query = {}) {
       const got = await api.GET('/api/v1/datasets', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async processingPage(query = {}) {
+      const got = await api.GET('/api/v1/processing', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async status() {
+      const got = await api.GET('/api/v1/status');
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async queue() {
+      const got = await api.GET('/api/v1/queue');
       return { data: ok(got), seq: seqOf(got.response) };
     },
 

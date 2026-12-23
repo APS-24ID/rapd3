@@ -527,6 +527,10 @@ def test_a_standard_reduction_in_a_project_with_a_model_is_followed_by_dimple(
     assert first["result"]["question"] == "reduce" and first["result"]["outcome"] == "succeeded"
     assert first["result"]["space_group"] and first["waiting"] is None
     assert second["result"]["result_id"] == done["result_id"]
+    assert first["result"]["r_free"] is None and 0 < second["result"]["r_free"] < 1
+    # and as a row of a list, the same
+    (row,) = httpx.get(f"{place.api}/processing").json()["datasets"]
+    assert row == seen
     # and its events, oldest first, to show the steps that came before the page opened
     events = httpx.get(f"{place.api}/events", params={"dataset_id": reduce["dataset_id"]}).json()
     assert events and all(e["dataset_id"] == reduce["dataset_id"] for e in events)

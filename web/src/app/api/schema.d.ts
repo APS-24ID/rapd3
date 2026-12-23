@@ -170,6 +170,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/processing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Processing
+         * @description `GET /datasets`, each dataset with its processing: a list's rows in one read.
+         */
+        get: operations["list_processing_api_v1_processing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Status
+         * @description Every beamline now: what it is about to collect, its newest datasets with
+         *     their processing, the workers and queue, and what needs attention.
+         */
+        get: operations["read_status_api_v1_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Queue
+         * @description The jobs that wait, in the order they are given out, those that run, and
+         *     the last day's that gave no result.
+         */
+        get: operations["read_queue_api_v1_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs": {
         parameters: {
             query?: never;
@@ -514,6 +576,34 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Attention */
+        Attention: {
+            /**
+             * Jobs
+             * @description no worker can take it; or failed or lost in the last 24 h, and not run again by the same pipeline since
+             */
+            jobs: components["schemas"]["JobPlace"][];
+            /**
+             * Refused
+             * @description signals refused in the last 24 h
+             */
+            refused: components["schemas"]["Refused"][];
+        };
+        /** BeamlineOut */
+        BeamlineOut: {
+            /**
+             * Beamline
+             * @description none: datasets whose sender named none
+             */
+            beamline: string | null;
+            /** Coming */
+            coming: components["schemas"]["Coming"][];
+            /**
+             * Datasets
+             * @description the newest few, newest first
+             */
+            datasets: components["schemas"]["Processing"][];
+        };
         /** Cancel */
         Cancel: {
             /**
@@ -526,6 +616,23 @@ export interface components {
              * @default local
              */
             by: string;
+        };
+        /**
+         * Coming
+         * @description A dataset its sender says is about to be collected.
+         */
+        Coming: {
+            /** Received */
+            received: string;
+            /** Kind */
+            kind: string | null;
+            /**
+             * Key
+             * @description the file it is to be written to, if known
+             */
+            key: string | null;
+            /** Images */
+            images: number | null;
         };
         /** DatabaseMember */
         DatabaseMember: {
@@ -591,6 +698,13 @@ export interface components {
              * @description the detector's unique id for the series
              */
             series_unique_id: string | null;
+            /**
+             * Beamline
+             * @description none if its sender named none
+             */
+            beamline: string | null;
+            /** Run Number */
+            run_number: number | string | null;
             /**
              * Sample Id
              * @description the sample, as the sender named it
@@ -794,6 +908,14 @@ export interface components {
             inputs: {
                 [key: string]: unknown;
             }[] | null;
+        };
+        /**
+         * JobPlace
+         * @description A job in a list, with the dataset to call it by.
+         */
+        JobPlace: {
+            job: components["schemas"]["JobOut"];
+            dataset: components["schemas"]["DatasetOut"] | null;
         };
         /** Join */
         Join: {
@@ -1043,6 +1165,19 @@ export interface components {
              */
             used_by: string[];
         };
+        /** ProcessingPage */
+        ProcessingPage: {
+            /**
+             * Datasets
+             * @description newest first
+             */
+            datasets: components["schemas"]["Processing"][];
+            /**
+             * Next
+             * @description the `before` of the next page; none on the last
+             */
+            next: string | null;
+        };
         /** QueueCounts */
         QueueCounts: {
             /** Queued */
@@ -1062,6 +1197,42 @@ export interface components {
             lost: number;
             /** Cancelled */
             cancelled: number;
+        };
+        /** QueueOut */
+        QueueOut: {
+            /** At */
+            at: string;
+            /**
+             * Waiting
+             * @description in the order they are given out, those that wait for another job last
+             */
+            waiting: components["schemas"]["JobPlace"][];
+            /**
+             * N Waiting
+             * @description how many wait, if more than are listed
+             */
+            n_waiting: number;
+            /**
+             * Running
+             * @description the longest running first
+             */
+            running: components["schemas"]["JobPlace"][];
+            /**
+             * Ended
+             * @description failed, lost or cancelled in the last 24 h, newest first
+             */
+            ended: components["schemas"]["JobPlace"][];
+        };
+        /** Refused */
+        Refused: {
+            /** Seq */
+            seq: number;
+            /** At */
+            at: string;
+            /** Sender */
+            sender: string | null;
+            /** Reason */
+            reason: string;
         };
         /**
          * ResultContext
@@ -1169,6 +1340,11 @@ export interface components {
              */
             lattice: string | null;
             /**
+             * R Free
+             * @description of a model fitted, after refinement
+             */
+            r_free: number | null;
+            /**
              * Supersedes
              * @description the wrong result this one corrects
              */
@@ -1229,6 +1405,31 @@ export interface components {
             /** Hosts */
             hosts: string[];
         };
+        /**
+         * StatusOut
+         * @description Every beamline now, and what needs attention (web design, 5.1).
+         */
+        StatusOut: {
+            /** At */
+            at: string;
+            /**
+             * Beamlines
+             * @description by name, the unnamed last
+             */
+            beamlines: components["schemas"]["BeamlineOut"][];
+            workers: components["schemas"]["WorkerCounts"];
+            /**
+             * Waiting
+             * @description jobs that wait
+             */
+            waiting: number;
+            /**
+             * Oldest Waiting
+             * @description when the longest waiting was queued
+             */
+            oldest_waiting: string | null;
+            attention: components["schemas"]["Attention"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1256,6 +1457,15 @@ export interface components {
             width: number;
             /** Images */
             images: number;
+        };
+        /** WorkerCounts */
+        WorkerCounts: {
+            /** Idle */
+            idle: number;
+            /** Busy */
+            busy: number;
+            /** Offline */
+            offline: number;
         };
         /** WorkerJob */
         WorkerJob: {
@@ -1568,6 +1778,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_processing_api_v1_processing_get: {
+        parameters: {
+            query?: {
+                state?: string | null;
+                beamline?: string | null;
+                session_id?: string | null;
+                sample_id?: string | null;
+                kind?: string | null;
+                since?: string | null;
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_status_api_v1_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusOut"];
+                };
+            };
+        };
+    };
+    read_queue_api_v1_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
                 };
             };
         };

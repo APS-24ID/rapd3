@@ -65,6 +65,7 @@ describe('the dataset page’s state', () => {
       negative_reason: null,
       negative_message: null,
       lattice: null,
+      r_free: null,
       supersedes: null,
       superseded_by: null,
     });

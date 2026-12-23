@@ -145,6 +145,8 @@ class DatasetOut(Out):
     series_unique_id: str | None = Field(
         None, description="the detector's unique id for the series"
     )
+    beamline: str | None = Field(None, description="none if its sender named none")
+    run_number: int | str | None = None
     sample_id: str | None = Field(None, description="the sample, as the sender named it")
     wedges: list[WedgeOut] | None = Field(
         None, description="each wedge's rotation as collected, in the file's order (ADR 0018)"
@@ -172,6 +174,7 @@ class ResultFigures(Out):
     negative_reason: str | None = None
     negative_message: str | None = None
     lattice: str | None = Field(None, description="a characterisation's Bravais lattice, e.g. tP")
+    r_free: float | None = Field(None, description="of a model fitted, after refinement")
     supersedes: str | None = Field(None, description="the wrong result this one corrects")
     superseded_by: str | None = Field(None, description="the result that corrects this one")
 
@@ -213,6 +216,77 @@ class ProcessingJob(JobOut):
 class Processing(Out):
     dataset: DatasetOut
     jobs: list[ProcessingJob] = Field(description="oldest first")
+
+
+class ProcessingPage(Out):
+    datasets: list[Processing] = Field(description="newest first")
+    next: str | None = Field(description="the `before` of the next page; none on the last")
+
+
+class JobPlace(Out):
+    """A job in a list, with the dataset to call it by."""
+
+    job: JobOut
+    dataset: DatasetOut | None
+
+
+class QueueOut(Out):
+    at: str
+    waiting: list[JobPlace] = Field(
+        description="in the order they are given out, those that wait for another job last"
+    )
+    n_waiting: int = Field(description="how many wait, if more than are listed")
+    running: list[JobPlace] = Field(description="the longest running first")
+    ended: list[JobPlace] = Field(
+        description="failed, lost or cancelled in the last 24 h, newest first"
+    )
+
+
+class Coming(Out):
+    """A dataset its sender says is about to be collected."""
+
+    received: str
+    kind: str | None
+    key: str | None = Field(description="the file it is to be written to, if known")
+    images: int | None
+
+
+class BeamlineOut(Out):
+    beamline: str | None = Field(description="none: datasets whose sender named none")
+    coming: list[Coming]
+    datasets: list[Processing] = Field(description="the newest few, newest first")
+
+
+class Refused(Out):
+    seq: int
+    at: str
+    sender: str | None
+    reason: str
+
+
+class Attention(Out):
+    jobs: list[JobPlace] = Field(
+        description="no worker can take it; or failed or lost in the last 24 h, and not "
+        "run again by the same pipeline since"
+    )
+    refused: list[Refused] = Field(description="signals refused in the last 24 h")
+
+
+class WorkerCounts(Out):
+    idle: int
+    busy: int
+    offline: int
+
+
+class StatusOut(Out):
+    """Every beamline now, and what needs attention (web design, 5.1)."""
+
+    at: str
+    beamlines: list[BeamlineOut] = Field(description="by name, the unnamed last")
+    workers: WorkerCounts
+    waiting: int = Field(description="jobs that wait")
+    oldest_waiting: str | None = Field(description="when the longest waiting was queued")
+    attention: Attention
 
 
 class LedgerPlace(Out):
@@ -276,6 +350,8 @@ def dataset_dict(d: Dataset) -> dict:
             for loc in d.locations
         ],
         "series_unique_id": (d.meta or {}).get("series_unique_id"),
+        "beamline": (d.meta or {}).get("beamline"),
+        "run_number": (d.meta or {}).get("run_number"),
         "sample_id": (d.meta or {}).get("sample_id"),
         "wedges": (d.meta or {}).get("wedges"),
     }
@@ -333,8 +409,69 @@ def result_figures(r, superseded_by: str | None = None) -> dict | None:
         "negative_reason": r.negative_reason,
         "negative_message": (summary.get("negative") or {}).get("message"),
         "lattice": ((summary.get("lattice") or {}).get("lattice") or {}).get("lattice"),
+        "r_free": ((summary.get("refinement") or {}).get("r_free") or {}).get("after"),
         "supersedes": r.document.get("supersedes"),
         "superseded_by": superseded_by,
+    }
+
+
+def processing_dict(got: dict) -> dict:
+    """A dataset and its jobs, as `Hub.dataset_processing` gives them."""
+    used_by: dict[str, list[str]] = {}
+    for job in got["jobs"]:
+        for item in job.inputs or []:
+            if item.get("kind") == "result" and item.get("job_id"):
+                used_by.setdefault(item["job_id"], []).append(job.id)
+    return {
+        "dataset": dataset_dict(got["dataset"]),
+        "jobs": [
+            job_dict(j)
+            | {
+                "result": result_figures(
+                    got["results"].get(j.result_id), got["superseded"].get(j.result_id)
+                ),
+                "used_by": used_by.get(j.id, []),
+            }
+            for j in got["jobs"]
+        ],
+    }
+
+
+def job_place(got: dict) -> dict:
+    dataset = got["dataset"]
+    return {"job": job_dict(got["job"]), "dataset": dataset_dict(dataset) if dataset else None}
+
+
+def status_dict(got: dict) -> dict:
+    return got | {
+        "beamlines": [
+            {
+                "beamline": b["beamline"],
+                "coming": [
+                    {
+                        "received": a.received,
+                        "kind": a.kind,
+                        "key": a.key,
+                        "images": a.body.get("expected_frames"),
+                    }
+                    for a in b["coming"]
+                ],
+                "datasets": [processing_dict(p) for p in b["datasets"]],
+            }
+            for b in got["beamlines"]
+        ],
+        "attention": {
+            "jobs": [job_place(j) for j in got["attention"]["jobs"]],
+            "refused": [
+                {
+                    "seq": e.seq,
+                    "at": e.at,
+                    "sender": e.body.get("sender"),
+                    "reason": e.body.get("reason") or "",
+                }
+                for e in got["attention"]["refused"]
+            ],
+        },
     }
 
 
@@ -716,25 +853,49 @@ def make_app(
         """The dataset and every job on it, oldest first: each with its settings, its
         state, its result's key figures, and the jobs that took its result as an
         input (`used_by`), such as the DIMPLE run on a reduction."""
-        got = found(hub.dataset_processing, dataset_id)
-        used_by: dict[str, list[str]] = {}
-        for job in got["jobs"]:
-            for item in job.inputs or []:
-                if item.get("kind") == "result" and item.get("job_id"):
-                    used_by.setdefault(item["job_id"], []).append(job.id)
+        return processing_dict(found(hub.dataset_processing, dataset_id))
+
+    @api.get("/processing", response_model=ProcessingPage)
+    def list_processing(
+        state: str | None = None,
+        beamline: str | None = None,
+        session_id: str | None = None,
+        sample_id: str | None = None,
+        kind: str | None = None,
+        since: str | None = None,
+        before: str | None = None,
+        limit: int = Query(50, ge=1, le=200),
+    ) -> dict:
+        """`GET /datasets`, each dataset with its processing: a list's rows in one read."""
+        page = found(
+            hub.datasets_processing,
+            state=state,
+            beamline=beamline,
+            session_id=session_id,
+            sample_id=sample_id,
+            kind=kind,
+            since=since,
+            before=before,
+            limit=limit,
+        )
         return {
-            "dataset": dataset_dict(got["dataset"]),
-            "jobs": [
-                job_dict(j)
-                | {
-                    "result": result_figures(
-                        got["results"].get(j.result_id), got["superseded"].get(j.result_id)
-                    ),
-                    "used_by": used_by.get(j.id, []),
-                }
-                for j in got["jobs"]
-            ],
+            "datasets": [processing_dict(p) for p in page],
+            "next": page[-1]["dataset"].id if len(page) == limit else None,
         }
+
+    @api.get("/status", response_model=StatusOut)
+    def read_status() -> dict:
+        """Every beamline now: what it is about to collect, its newest datasets with
+        their processing, the workers and queue, and what needs attention."""
+        return status_dict(hub.status())
+
+    @api.get("/queue", response_model=QueueOut)
+    def read_queue() -> dict:
+        """The jobs that wait, in the order they are given out, those that run, and
+        the last day's that gave no result."""
+        got = hub.queue()
+        lists = {k: [job_place(j) for j in got[k]] for k in ("waiting", "running", "ended")}
+        return got | lists
 
     @api.post("/jobs", status_code=201)
     def queue_job(new: NewJob) -> dict:

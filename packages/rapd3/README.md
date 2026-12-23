@@ -310,6 +310,9 @@ and `POST /jobs`; `GET /datasets`, newest first, filtered by `state`,
 page's `next`); `GET /datasets/{id}` and `/datasets/{id}/processing`, the
 dataset with every job on it, each with its result's key figures and the jobs
 that took its result as an input (`used_by`, as DIMPLE takes a reduction's);
+`GET /processing`, the same for a page of datasets, with `/datasets`'s filters;
+`GET /status`, each beamline's newest datasets and what needs attention, and
+`GET /queue`, the jobs in the order they are given out;
 `GET /jobs`, `/jobs/{id}` and `POST /jobs/{id}/cancel`; `GET /results/{id}` and
 its files at `/results/{id}/files/{name}`; `GET /ledger` and `/ledger/head`; the
 event log in pages at `GET /events?after=`, also only a dataset's or a job's

@@ -8,7 +8,6 @@ it in the refined model. Nothing here says whether a ligand is bound.
 
 import re
 from pathlib import Path
-from typing import Any
 
 import gemmi
 import numpy as np
@@ -165,89 +164,12 @@ def fit_summary(
     }
 
 
-def _free_set(free_set: dict) -> str:
-    if free_set["kind"] == "fresh":
-        return "the reduction's own, not matched to the model"
-    text = f"{free_set['file_name']}, the project's reference"
-    copied, extended = free_set.get("copied"), free_set.get("extended")
-    if copied is not None and extended is not None and copied + extended:
-        text += f" (copied for {copied / (copied + extended):.0%} of reflections"
-        text += f", extended for {extended:,})" if extended else ")"
-    if free_set.get("indexing") == "reindexed":
-        text += f"; reindexed {free_set['reindexed']} to match the data"
-    elif free_set.get("indexing") == "unchecked":
-        text += "; its indexing could not be checked (no amplitudes)"
-    return text
-
-
 def blocks(summary: dict) -> list[dict]:
-    """An overview, the blobs as a table, and the model in its map."""
-    ref = summary.get("refinement")
-    if not ref:
+    """The model in its maps. The figures, the free set and the blobs are the summary's,
+    drawn by the site's view of fit-ligand/1 for any pipeline, so are not repeated here."""
+    if not summary.get("refinement"):
         return []
-
-    def change(part: dict, fmt: str = "{:.3f}") -> str | None:
-        before, after = part.get("before"), part.get("after")
-        if after is None:
-            return None
-        return (
-            f"{fmt.format(before)} → {fmt.format(after)}"
-            if before is not None
-            else fmt.format(after)
-        )
-
-    m = summary["model"]
-    placed = "rigid body" if m["placement"] == "rigid_body" else "molecular replacement"
-    items = [
-        {"label": "Model", "value": m["file_name"], "unit": None},
-        {"label": "Placed by", "value": f"{placed} ({m['program']})", "unit": None},
-        {"label": "R", "value": change(ref["r_work"]), "unit": None},
-        {"label": "R-free", "value": change(ref["r_free"]), "unit": None},
-        {
-            "label": "Free set",
-            "value": _free_set(summary["free_set"]),
-            "unit": None,
-        },
-        {"label": "Resolution", "value": _fmt(ref.get("d_high"), "{:.2f}"), "unit": "Å"},
-        {"label": "RMSD bonds", "value": _fmt(ref.get("rmsd_bonds"), "{:.3f}"), "unit": "Å"},
-        {"label": "RMSD angles", "value": _fmt(ref.get("rmsd_angles"), "{:.2f}"), "unit": "°"},
-        {"label": "Refinement cycles", "value": ref.get("cycles"), "unit": None},
-    ]
-    out: list[dict[str, Any]] = [{"type": "keyvalue", "title": "DIMPLE", "items": items}]
-    if summary.get("blobs"):
-        out.append(
-            {
-                "type": "table",
-                "title": "Unmodelled blobs",
-                "columns": [
-                    {"label": "Score", "unit": None},
-                    {"label": "Peak", "unit": "σ"},
-                    {"label": "Volume", "unit": "Å³"},
-                    {"label": "Nearest", "unit": None},
-                    {"label": "x, y, z", "unit": "Å"},
-                ],
-                "rows": [
-                    [
-                        b["score"],
-                        b["peak_sigma"],
-                        b["volume"],
-                        ", ".join(
-                            f"{r['name']} {r['chain']}{r['number']} ({r['distance']:.1f} Å)"
-                            for r in b["nearest"]
-                        )
-                        or None,
-                        " ".join(f"{v:.1f}" for v in b["position"]),
-                    ]
-                    for b in summary["blobs"]
-                ],
-            }
-        )
-    out.append({"type": "viewer3d", "title": "Model and maps"})
-    return out
-
-
-def _fmt(value: float | None, fmt: str) -> str | None:
-    return None if value is None else fmt.format(value)
+    return [{"type": "viewer3d", "title": "Model and maps"}]
 
 
 def write_log(workdir: Path, folder: Path) -> Path:

@@ -65,7 +65,8 @@ flowchart LR
 
 | Page | Address | Who | First built |
 |---|---|---|---|
-| Beamline status | `/` for staff, also `/beamlines` | Staff | M4 (M1: a plain list of recent datasets) |
+| Beamline status | `/` for staff, also `/beamlines` | Staff | Built 2026-12-22, ahead of M4; `/` for everyone until sign-in says who is staff |
+| Datasets | `/datasets`, also `?beamline=` | Staff | Built 2026-12-22: every dataset with its processing, newest first (at `/` from M1 until then) |
 | My sessions and projects | `/` for a user, also `/me` | Users | M2 |
 | Session | `/sessions/{id}` | Members, staff | M2 |
 | Project | `/projects/{id}` | Members, staff | M2 |
@@ -73,7 +74,7 @@ flowchart LR
 | Result | `/results/{id}` | Members, staff | M1 (`reduce/1`), M3 (`fit-ligand/1`) |
 | Infrastructure | `/infrastructure` | Staff | Built 2026-12-22: what runs where, ahead of the status and pool pages, which will hold the live queue and administration |
 | Pool | `/pool` | Staff | M3 (plain), M4 (full) |
-| Jobs | `/jobs` | Staff | M4 |
+| Jobs | `/jobs` | Staff | Built 2026-12-22, to look at only |
 | Search | `/search` | Members, staff | After M6 (R 5.6) |
 
 **Ids in addresses are record ids** (ADR 0001). A dataset, session, project or result has the same id in rapd3, in its events, in the outlet's records and in remote. remote can therefore link to `/datasets/{id}` or `/results/{id}` without asking rapd3 anything. These addresses are a public interface, like the events, and are kept stable.
@@ -91,6 +92,8 @@ One column per beamline. Each shows:
 - **Needs attention:** jobs `failed` or `lost` in the last 24 hours, `job.waiting` with "none can" (no worker can take it, giving each worker's reason), and `signal.refused`.
 
 Across the top runs a single line for the pool: how many workers are busy, idle or gone, with a link to the pool page.
+
+*As built (2026-12-22):* a card for each beamline with its newest eight datasets, each a row with a mark for each pipeline's latest job and what it found; a collection announced but not started; the counts of workers and of jobs waiting; and what needs attention. A job that failed or was lost leaves that list once the same pipeline has answered for the dataset, or is on it again. Datasets of no beamline, such as those given on the command line, have a card of their own, last. The current session and the version changes are not shown yet: sessions are M2's records. The page reads `GET /status`, follows the stream, and reads again a second after events come, so the hub alone decides order and what needs attention.
 
 ### 5.2 My sessions and projects (users' start page)
 
@@ -163,6 +166,8 @@ From `FitLigand1`:
 
 The `viewer3d` block draws the model and maps with the UglyMol component from RAPD 2, fetching the `model` and `map_coefficients` files of the result.
 
+*As built (2026-12-22):* everything but the 3D viewer: a `viewer3d` block says that this page does not draw it yet and points to the files. The view draws the figures, the free set and the blobs from the summary, so dimple-refine's blocks no longer repeat them.
+
 ### 5.8 Pool (staff)
 
 One row per worker (`GET /pool/workers`, `worker.ready`, `worker.stopping`, heartbeats):
@@ -177,6 +182,8 @@ Above the table, a line per pipeline: how many workers take it, how many are fre
 ### 5.9 Jobs (staff)
 
 The queue in the order the hub will give jobs out, with priority, `standard`, and the reason each is waiting. Then running jobs, and the last day's failed, lost and cancelled jobs with reasons and attempts. A staff member may cancel a queued or running job from here or from its dataset page, giving a reason, as `POST /jobs/{id}/cancel` already allows.
+
+*As built (2026-12-22):* the three lists, from `GET /queue`. It only shows. Cancelling from a page waits for sign-in, since the record says who cancelled.
 
 ### 5.10 Project (M2)
 
@@ -433,7 +440,9 @@ The API has datasets, jobs, results, files, the pool, the ledger and the event l
 | The group check on every read and on every streamed event | Section 7 | M2 |
 | Sessions, projects and their datasets and results | Session, project and start pages | M2 |
 | A worker's heartbeat age, pipelines, ranks, holds and current step | Pool page | M3 to M4 |
-| The queue in the order jobs will be given out | Jobs page | M4 |
+| The queue in the order jobs will be given out | Jobs page | Made 2026-12-22 (`GET /queue`) |
+| Many datasets with their processing in one read | Datasets page, session rows | Made 2026-12-22 (`GET /processing`, with the filters of `GET /datasets`) |
+| Every beamline's newest datasets, the workers' and queue's counts, and what needs attention, in one read | Status page | Made 2026-12-22 (`GET /status`) |
 | People's names by id, for "asked by" | Result page (names are never in the result, ADR 0007) | M2 |
 | Every job and result on a dataset, with its settings and which one DIMPLE used, in one read | Session rows, opened | M1, made (`/datasets/{id}/processing`, `used_by`) |
 | A dataset's past events, to show the steps done before the page opened | Dataset page | M1, made (`GET /events?dataset_id=`) |
