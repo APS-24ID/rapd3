@@ -4,16 +4,8 @@
 and `rapd3.hub.hub.Hub` changes the record, writing an event with every change.
 """
 
-from rapd3.hub.hub import (
-    FINAL,
-    JOB_STATES,
-    BadSettings,
-    Hub,
-    HubError,
-    JobStateError,
-    NotFound,
-    StaleReport,
-)
+from rapd3.hub.errors import BadSettings, HubError, JobStateError, NotFound, StaleReport
+from rapd3.hub.hub import FINAL, JOB_STATES, Hub
 from rapd3.hub.store import open_store
 
 __all__ = [

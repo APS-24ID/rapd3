@@ -16,6 +16,16 @@ from typing import Any, ClassVar
 
 from bson import ObjectId
 
+from rapd3.hub.people import (
+    Fields,
+    GroupFields,
+    MembershipFields,
+    ProjectFields,
+    SampleFields,
+    SessionFields,
+    UserFields,
+)
+
 
 def oid(value):
     """An id as MongoDB keeps it: an object id if it is one, otherwise as given."""
@@ -25,6 +35,8 @@ def oid(value):
 
 
 def plain(value):
+    if isinstance(value, list):
+        return [plain(v) for v in value]
     return str(value) if isinstance(value, ObjectId) else value
 
 
@@ -60,6 +72,8 @@ class Record:
                     op: [oid(v) for v in arg] if isinstance(arg, list) else oid(arg)
                     for op, arg in value.items()
                 }
+            if isinstance(value, list):
+                return [oid(v) for v in value]
             return oid(value)
         return value
 
@@ -284,7 +298,108 @@ class Anticipation(Record):
     body: dict = field(default_factory=dict)
 
 
+@dataclass(kw_only=True)
+class PeopleRecord(Record):
+    """A record of people and samples: what every kind shares. Its own fields are
+    `values`, checked by `fields_model` (`people.py`) and kept at the top of the
+    document, where they are searched."""
+
+    kind: ClassVar[str]
+    fields_model: ClassVar[type[Fields]]
+
+    id: str
+    created: str
+    updated: str
+    # The feed it came from and the feed's own id for it; none if made in rapd3
+    source: str | None = None
+    source_id: str | None = None
+    # The fields the feed sends: it keeps those, and rapd3 may edit the rest
+    fed: list[str] = field(default_factory=list)
+    # When its feed removed it, or someone here did. Kept, never deleted.
+    retired: str | None = None
+    values: dict = field(default_factory=dict)
+
+    def to_doc(self) -> dict:
+        doc = super().to_doc()
+        values = doc.pop("values")
+        return doc | {k: self.encode_value(k, v) for k, v in values.items()}
+
+    @classmethod
+    def from_doc(cls, doc: dict):
+        found = super().from_doc(doc)
+        found.values = {
+            k: plain(doc[k]) if k in cls.ids else doc[k]
+            for k in cls.fields_model.model_fields
+            if k in doc
+        }
+        return found
+
+
+class User(PeopleRecord):
+    collection = "users"
+    kind = "user"
+    fields_model = UserFields
+    ids = frozenset({"id"})
+
+
+class Group(PeopleRecord):
+    collection = "groups"
+    kind = "group"
+    fields_model = GroupFields
+    ids = frozenset({"id"})
+
+
+class Membership(PeopleRecord):
+    collection = "memberships"
+    kind = "membership"
+    fields_model = MembershipFields
+    ids = frozenset({"id", "user_id", "group_id"})
+
+
+class Session(PeopleRecord):
+    collection = "beam_sessions"  # `sessions` holds who is signed in (sign_in.py)
+    kind = "session"
+    fields_model = SessionFields
+    ids = frozenset({"id", "group_id", "support_id"})
+
+
+class Project(PeopleRecord):
+    collection = "projects"
+    kind = "project"
+    fields_model = ProjectFields
+    ids = frozenset({"id", "group_id", "session_ids"})
+
+
+class Sample(PeopleRecord):
+    collection = "samples"
+    kind = "sample"
+    fields_model = SampleFields
+    ids = frozenset({"id", "group_id", "project_id", "session_ids"})
+
+
+@dataclass(kw_only=True)
+class Change(Record):
+    """One change to a record of people or samples: its history, never changed itself."""
+
+    collection: ClassVar[str] = "record_changes"
+    ids: ClassVar[frozenset[str]] = frozenset({"id", "record_id"})
+
+    id: str
+    record: str  # the record's kind
+    record_id: str
+    at: str
+    by: dict  # {"kind": "person" or "feed", "id", ...}
+    action: str  # created, changed, retired or restored
+    changes: dict = field(default_factory=dict)  # field: [before, after]
+
+
+PEOPLE: dict[str, type[PeopleRecord]] = {
+    c.kind: c for c in (User, Group, Membership, Session, Project, Sample)
+}
+
 RECORDS: tuple[type[Record], ...] = (
+    *PEOPLE.values(),
+    Change,
     Dataset,
     Job,
     Result,
