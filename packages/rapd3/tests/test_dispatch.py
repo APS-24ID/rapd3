@@ -463,6 +463,27 @@ def test_reports_read_with_one_the_hub_failed_on_are_acted_on_at_the_next_tick(p
     assert bus.pending("hub", "worker-events:w1") == bus.pending("hub", "worker-events:w2") == []
 
 
+def test_a_ready_said_before_a_jobs_offer_does_not_lose_the_job(place, nxmx):
+    """A worker says it is ready; before the hub reads that, the hub offers it a job.
+    The message says nothing of the job, which the worker has yet to take: it used to
+    cost the job an attempt, and a job on its second attempt was ended as lost."""
+    hub, bus, _, dispatcher, _ = place
+    _ready(hub, bus, "w1")
+    dispatcher.tick()
+    again = dict(hub.worker("w1").ready)
+    bus.add("worker-events:w1", "worker.ready", again, sender="worker:w1")
+    time.sleep(0.01)  # Redis orders entries by the millisecond
+    job = _queue(hub, nxmx)
+    assert dispatcher.assign() == 1  # offered before the second `ready` is read
+    dispatcher.tick()
+    held = hub.job(job.id)
+    assert (held.state, held.attempt, hub.worker("w1").state) == ("running", 1, "busy")
+    time.sleep(0.01)
+    bus.add("worker-events:w1", "worker.ready", again, sender="worker:w1")
+    dispatcher.read_reports()  # said after the offer: the worker does not have the job
+    assert hub.job(job.id).attempt == 2
+
+
 def test_a_worker_refuses_an_offer_it_cannot_run(place, running, nxmx):
     hub, bus, results, dispatcher, _ = place
     hub.add_worker("w1")
