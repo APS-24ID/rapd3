@@ -17,7 +17,7 @@ import { RECORDS_PAGE, groupNames } from './read';
         <h1>Sessions{{ groupName() }}</h1>
         <span class="sub">
           newest first
-          @if (group_id()) { · <a routerLink="/sessions">every group’s</a> }
+          @if (group_id()) { · <a routerLink="/sessions">all</a> }
         </span>
       </div>
       @if (error(); as e) {

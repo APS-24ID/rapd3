@@ -165,7 +165,7 @@ export class FakeHub implements HubClient {
   }
 
   /** What `/me` says: by default, a hub without sign-in. */
-  meIs: Me | Error = { sign_in: false, person: null };
+  meIs: Me | Error = { sign_in: false, view_as: false, person: null };
 
   async me() {
     this.asked.push('me');
@@ -175,7 +175,7 @@ export class FakeHub implements HubClient {
 
   async signOut() {
     this.asked.push('sign out');
-    this.meIs = { sign_in: true, person: null };
+    this.meIs = { sign_in: true, view_as: false, person: null };
   }
 
   results = new Map<string, { document: ResultDocument; context: ResultContext }>();

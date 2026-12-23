@@ -14,7 +14,7 @@ repeated after it was recorded is the same report, and changes nothing (section 
 import hashlib
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypeVar
@@ -44,6 +44,7 @@ from rapd3.hub.models import (
     ProjectFile,
     Result,
     Sample,
+    Session,
     Worker,
     oid,
 )
@@ -244,10 +245,11 @@ class Hub:
         since: str | None = None,
         before: str | None = None,
         limit: int = 50,
+        groups: Collection[str] | None = None,
     ) -> list[Dataset]:
         """Datasets, newest first, filtered as asked. `since` is a time, as `created`
         is written; `before` a dataset id, for the next page: only datasets after it
-        in this order are given."""
+        in this order are given. `groups`: only those of these groups' sessions."""
         clauses: list[dict] = []
         if state:
             clauses.append({"state": state})
@@ -267,6 +269,9 @@ class Hub:
             if project_id:  # a dataset is a project's by its sample
                 samples = [s.id for s in tx.find(Sample, {"project_id": project_id})]
                 where.append({"meta.sample_id": {"$in": samples}})
+            if groups is not None:
+                sessions = tx.find(Session, {"group_id": {"$in": sorted(groups)}})
+                where.append({"meta.session_id": {"$in": [s.id for s in sessions]}})
             if before:
                 last = tx.get(Dataset, before)
                 if last is None:

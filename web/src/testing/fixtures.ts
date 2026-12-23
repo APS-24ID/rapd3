@@ -382,6 +382,8 @@ export function project(over: Partial<Project> = {}): Project {
     min_res: null,
     required_res: null,
     collection_type: null,
+    collection_strategy: null,
+    collection_energy: null,
     structure_solution_type: null,
     processingToggle: true,
     structureSolutionToggle: true,

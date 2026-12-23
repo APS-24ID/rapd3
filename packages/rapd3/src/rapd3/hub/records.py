@@ -75,16 +75,24 @@ class Records:
         include_retired: bool = False,
         before: str | None = None,
         limit: int = 100,
+        groups: Iterable[str] | None = None,
         **where,
     ) -> list[PeopleRecord]:
         """Records of a kind with these values, by id, newest first; `before` is an
-        id, for the next page. A list field matches a record that holds the value."""
+        id, for the next page. A list field matches a record that holds the value.
+        `groups`: only those of these groups."""
         cls = _class(kind)
         query = {k: v for k, v in where.items() if v is not None}
         if not include_retired:
             query["retired"] = None
         if before:
             query["id"] = {"$lt": before}
+        if groups is not None:
+            if query.get("group_id") is not None and query["group_id"] not in groups:
+                return []
+            own = "id" if kind == "group" else "group_id"
+            if not isinstance(query.get(own), str):
+                query[own] = query.get(own, {}) | {"$in": sorted(groups)}
         return self.hub._read(
             lambda tx: tx.find(cls, query, sort=[("id", DESCENDING)], limit=limit)
         )

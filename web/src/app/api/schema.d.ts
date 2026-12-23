@@ -1690,8 +1690,14 @@ export interface components {
              * @description whether this hub has sign-in switched on
              */
             sign_in: boolean;
-            /** @description who is signed in; none if no one is */
+            /** @description who is signed in, or whose view this is; none if no one */
             person: components["schemas"]["Person"] | null;
+            /**
+             * View As
+             * @description this address shows rapd3 as `person` sees it, for development
+             * @default false
+             */
+            view_as: boolean;
         };
         /** MessagesPlace */
         MessagesPlace: {
@@ -1980,6 +1986,24 @@ export interface components {
             name: string;
             /** Email */
             email: string | null;
+            /**
+             * Staff
+             * @description whether they see everything, or only their groups'
+             * @default true
+             */
+            staff: boolean;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["PersonsGroup"][];
+        };
+        /** PersonsGroup */
+        PersonsGroup: {
+            /** Group Id */
+            group_id: string;
+            /** Group Name */
+            group_name: string;
         };
         /** Plan */
         Plan: {
