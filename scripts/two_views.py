@@ -2,10 +2,11 @@
 
     uv run python scripts/two_views.py
 
-For development, before sign-in. Both addresses, on this machine only unless told otherwise, show one hub
-of made-up people, samples and datasets, with a new dataset every so often. It runs
-its own MongoDB in a folder deleted at the end, so it never touches a rapd3 that is
-in use, and whatever is changed in it is gone when it stops (Ctrl-C).
+For development, before sign-in. Both addresses show one hub of made-up people,
+samples and datasets, with a new dataset every so often; they answer this machine only,
+unless told otherwise. It runs its own MongoDB in a folder deleted at the end, so it
+never touches a rapd3 that is in use, and whatever is changed in it is gone when it
+stops (Ctrl-C).
 
 To look from other computers, give this machine's address and the network to answer:
 `--listen ADDRESS --allow NETWORK/24`. There is no sign-in: whoever is on that network
