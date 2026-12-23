@@ -392,6 +392,53 @@ def test_a_worker_that_restarts_gives_up_offers_it_had_not_finished(place, runni
     assert (done.state, done.attempt) == ("succeeded", 2)
 
 
+class Flaky:
+    """A message layer that can be taken away, as Redis is when it stays down for
+    longer than the retries: every operation fails until it is back."""
+
+    def __init__(self, bus):
+        self.bus, self.away = bus, False
+
+    def __getattr__(self, name):
+        operation = getattr(self.bus, name)
+
+        def call(*args, **kwargs):
+            if self.away:
+                raise ConnectionError("the message layer is away")
+            return operation(*args, **kwargs)
+
+        return call
+
+
+def test_a_worker_whose_message_layer_fails_mid_job_stops_it_and_takes_the_next(place, nxmx):
+    hub, bus, results, dispatcher, _ = place
+    hub.add_worker("w1")
+    flaky = Flaky(bus)
+    worker = _worker(flaky, results)
+    stop = threading.Event()
+    serving = threading.Thread(
+        target=worker.serve, args=(stop,), kwargs={"again_s": 0.2}, daemon=True
+    )
+    serving.start()
+    try:
+        job = _queue(hub, nxmx, mode="slow")
+        _until(dispatcher, lambda: worker.child is not None)
+        child = worker.child
+        flaky.away = True
+        deadline = time.monotonic() + 20
+        while worker.holding is not None:
+            assert time.monotonic() < deadline, "the worker still holds the job"
+            time.sleep(0.05)
+        assert child.poll() is not None  # the job's process was stopped, not left running
+        flaky.away = False
+        # It says it abandoned the job, beats `idle` again, and is given the next attempt.
+        _until(dispatcher, lambda: hub.job(job.id).attempt == 2 and worker.child is not None)
+        assert worker.holding == f"{job.id}:2"
+    finally:
+        stop.set()  # the hub goes on answering, so the worker's last report is confirmed
+        _until(dispatcher, lambda: not serving.is_alive())
+
+
 def test_a_worker_refuses_an_offer_it_cannot_run(place, running, nxmx):
     hub, bus, results, dispatcher, _ = place
     hub.add_worker("w1")
