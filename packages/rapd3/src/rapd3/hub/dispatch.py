@@ -35,8 +35,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from rapd3.bus import Bus, Message
+from rapd3.hub.errors import HubError, StaleReport
 from rapd3.hub.files import PROJECTS, resolve
-from rapd3.hub.hub import ANSWERS, INTERRUPTED, Hub, HubError, StaleReport
+from rapd3.hub.hub import ANSWERS, INTERRUPTED, Hub
 from rapd3.hub.models import Job
 from rapd3.hub.signals import SIGNAL_TYPE
 from rapd3.runner.pipeline import reads_images

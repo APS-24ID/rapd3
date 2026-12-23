@@ -200,6 +200,10 @@ _Avoid_: Merge, merge set, collection
 A research group: the unit that owns sessions, projects and samples, and decides who may see them.
 _Avoid_: Lab, team, account
 
+**Membership**:
+That a user belongs to a group, and as what: a member, its PI, its contact, or more than one of these.
+_Avoid_: Role (for the membership itself), permission
+
 **Session**:
 A group's block of time at a beamline.
 _Avoid_: Visit, beamtime, shift
