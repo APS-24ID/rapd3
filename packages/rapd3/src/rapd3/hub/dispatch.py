@@ -96,7 +96,13 @@ class Dispatcher:
                 stop.wait(1)
 
     def tick(self, *, block_s: float = 0) -> int:
-        handled = self.read_reports(block_s=block_s)
+        try:
+            handled = self.read_reports(block_s=block_s)
+        except Exception:
+            # Messages read with the one that failed were delivered and not acted on:
+            # no later read gives them, so the next tick reads what is pending again.
+            self.recovered = False
+            raise
         self.check_heartbeats()
         self.check_cancels()
         self.assign()
@@ -134,14 +140,15 @@ class Dispatcher:
         """Workers' reports, and senders' signals: one read, so neither waits."""
         streams = [SIGNALS] + [f"worker-events:{w.name}" for w in self.hub.workers()]
         if not self.recovered:
-            # Read before a restart but never acknowledged: act on them again, which
-            # is safe, since every handler can be repeated (signalling note, 14.3).
-            self.recovered = True
+            # Read before a restart, or before a failure of this loop, but never
+            # acknowledged: act on them again, which is safe, since every handler can
+            # be repeated (signalling note, 14.3).
             again = [m for stream in streams for m in self.bus.pending(GROUP, stream)]
             if again:
-                log.info("acting again on %d messages read before a restart", len(again))
+                log.info("acting again on %d messages read and not acknowledged", len(again))
             for message in again:
                 self.act(message)
+            self.recovered = True
         messages = self.bus.read(GROUP, GROUP, streams, block_s=block_s)
         for message in messages:
             self.act(message)

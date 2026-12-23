@@ -439,6 +439,30 @@ def test_a_worker_whose_message_layer_fails_mid_job_stops_it_and_takes_the_next(
         _until(dispatcher, lambda: not serving.is_alive())
 
 
+def test_reports_read_with_one_the_hub_failed_on_are_acted_on_at_the_next_tick(place):
+    """Two reports come in one read; acknowledging the first fails. The second was
+    delivered with it, so no later read gives it: it must come from what is pending."""
+    hub, bus, _, dispatcher, _ = place
+    _ready(hub, bus, "w1")
+    _ready(hub, bus, "w2")
+    fails = [1]
+
+    class AckFails(Flaky):
+        def ack(self, *args):
+            if fails:
+                fails.pop()
+                raise ConnectionError("the message layer is away")
+            return self.bus.ack(*args)
+
+    dispatcher.bus = AckFails(bus)
+    with pytest.raises(ConnectionError):
+        dispatcher.tick()
+    assert sorted(w.state for w in hub.workers()) == ["idle", "offline"]
+    dispatcher.tick()
+    assert [w.state for w in hub.workers()] == ["idle", "idle"]
+    assert bus.pending("hub", "worker-events:w1") == bus.pending("hub", "worker-events:w2") == []
+
+
 def test_a_worker_refuses_an_offer_it_cannot_run(place, running, nxmx):
     hub, bus, results, dispatcher, _ = place
     hub.add_worker("w1")
