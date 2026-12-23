@@ -209,6 +209,18 @@ class LocalBus:
         )
         return [self._message(r) for r in rows]
 
+    def last(self, stream: str) -> Message | None:
+        row = (
+            self._db()
+            .execute(
+                "SELECT id, stream, type, v, msg_id, at, sender, body FROM entries "
+                "WHERE stream = ? ORDER BY id DESC LIMIT 1",
+                (self._name(stream),),
+            )
+            .fetchone()
+        )
+        return None if row is None else self._message(row)
+
     # Keys
 
     def set_key(

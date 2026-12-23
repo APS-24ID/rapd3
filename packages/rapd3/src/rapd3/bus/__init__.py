@@ -56,6 +56,9 @@ class Bus(Protocol):
     def entries(self, stream: str, after: str = "0") -> list[Message]:
         """Every entry after an id, without a group (XRANGE)."""
 
+    def last(self, stream: str) -> Message | None:
+        """The stream's newest entry, if it holds any."""
+
     def set_key(
         self, key: str, value: str, ttl_s: float | None = None, *, once: bool = False
     ) -> None:

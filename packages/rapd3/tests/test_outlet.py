@@ -606,6 +606,81 @@ def test_a_restart_with_nothing_new_sends_nothing_again(hub, running, bus):
     assert len(sent_summaries(bus)) == count
 
 
+# Summaries Redis took and then lost
+
+
+def test_summaries_redis_lost_after_taking_them_are_sent_again(hub, running, bus):
+    """A master that is replaced drops what it had not passed on, though it said it
+    had the summary: the stream then ends before the last one sent."""
+    one = running(beat_s=0.1)
+    for name in "abc":
+        queue(hub, add_dataset(hub, name))
+    wait_for(lambda: all_sent(one.outlet, bus), "every summary")
+    seqs = [n["seq"] for n in sent_summaries(bus)]
+    lost = [m.entry_id for m in bus.entries(STREAM)][-2:]
+    assert bus.redis.xdel(bus.prefix + STREAM, *lost) == 2  # as the new master lacks them
+    wait_for(lambda: [n["seq"] for n in sent_summaries(bus)] == seqs, "the lost summaries")
+    time.sleep(0.5)
+    one.halt()
+    assert [n["seq"] for n in sent_summaries(bus)] == seqs  # and sent once, not for ever
+    assert one.outlet.state()["sent"] == seqs[-1]
+
+
+def test_a_stream_redis_lost_whole_gets_back_only_what_it_keeps(hub, make_outlet, bus):
+    outlet = make_outlet(stream_max=2)
+    outlet.prepare()
+    with outlet.open() as stream:
+        for name in "abcd":
+            queue(hub, add_dataset(hub, name))
+        deadline = time.monotonic() + 10
+        while (outlet.state() or {}).get("summary_seq", 0) < 4 or not all_sent(outlet, bus):
+            assert time.monotonic() < deadline
+            change = stream.try_next()
+            if change is not None:
+                outlet.handle(change)
+    last = outlet.state()["sent"]
+    assert outlet.resend_lost() == 0  # nothing lost: nothing sent again
+    bus.redis.delete(bus.prefix + STREAM)
+    assert outlet.resend_lost() == 2
+    assert [n["seq"] for n in sent_summaries(bus)] == [last - 1, last]
+    assert outlet.state()["sent"] == last
+
+
+def test_an_outlet_that_may_not_read_its_stream_goes_on_without_checking(
+    hub, make_outlet, bus, caplog
+):
+    from redis.exceptions import NoPermissionError
+
+    outlet = make_outlet()
+    outlet.prepare()
+    with outlet.open() as stream:
+        queue(hub)
+        deadline = time.monotonic() + 10
+        while not (outlet.state() or {}).get("sent"):
+            assert time.monotonic() < deadline
+            change = stream.try_next()
+            if change is not None:
+                outlet.handle(change)
+
+    class WriteOnly:
+        asked = 0
+
+        def __init__(self, bus):
+            self.bus = bus
+
+        def last(self, stream):
+            WriteOnly.asked += 1
+            raise NoPermissionError("this user has no permissions to run 'xrevrange'")
+
+        def __getattr__(self, name):
+            return getattr(self.bus, name)
+
+    outlet.bus = WriteOnly(bus)
+    assert outlet.resend_lost() == 0 and outlet.resend_lost() == 0
+    assert WriteOnly.asked == 1 and "may not read the stream" in caplog.text
+    assert outlet.beat(force=True)["sent"] == outlet.state()["sent"]
+
+
 # Writing twice
 
 
@@ -716,6 +791,22 @@ def test_the_heartbeat_is_set_in_the_hubs_message_layer_too(hub, running, bus, t
     beat = json.loads(theirs.get_key(BEAT))
     assert beat["host"] and beat["details"]["summaries in"].endswith(".rapd3_summaries")
     assert beat["details"]["sent"] == "1 summaries" and theirs.entries(STREAM) == []
+
+
+def test_a_hub_whose_message_layer_is_away_is_asked_once_and_left_alone(hub, running, bus):
+    class Away:
+        asked: list = []
+
+        def set_key(self, key, value, ttl_s=None, **options):
+            self.asked.append(options)
+            raise ConnectionError("the hub's Redis is away")
+
+    one = running(beat_s=0.05, hub_bus=Away())
+    queue(hub)
+    wait_for(lambda: all_sent(one.outlet, bus), "the summary")
+    time.sleep(0.5)  # ten heartbeats' time
+    one.halt()
+    assert Away.asked == [{"once": True}]  # not waited for, and not asked again yet
 
 
 def test_the_health_read_shows_the_outlet_and_warns():

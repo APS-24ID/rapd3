@@ -1383,6 +1383,25 @@ def test_the_sender_says_where_it_runs_and_what_it_follows(told):
     assert json.loads(told.bus.get_key("sender:hb")) == beat
 
 
+def test_a_heartbeat_rapd3s_redis_cannot_take_is_tried_once_and_left_a_while(told):
+    """It is only shown: reading the beamline's streams must not wait on it."""
+
+    class Away:
+        prefix = "rapd3:t:"
+        asked: list = []
+
+        def set_key(self, key, value, **options):
+            self.asked.append(options)
+            raise redis.ConnectionError("rapd3's Redis is away")
+
+    told.f.target = Away()
+    for _ in range(3):
+        told.f._beaten = None  # as if its few seconds had passed
+        told.f.beat()
+    assert Away.asked == [{"once": True}]
+    told.f.target = told.bus
+
+
 def test_a_sender_that_may_not_set_its_heartbeat_goes_on(told):
     class Refuses:
         prefix = "rapd3:t:"

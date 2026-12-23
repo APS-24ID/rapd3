@@ -16,6 +16,13 @@ state's `sent` moves to it. After a restart, every summary past `sent` is sent a
 summaries are sent at least once, and a reader ignores a sequence it has seen. A reader
 that finds a gap reads the summaries past the last sequence it handled.
 
+Redis may take a summary and then lose it: a master that is replaced drops what it
+had not yet passed to the new one, and goes on taking writes for some seconds before
+it learns it is replaced. So as the outlet starts, and with each heartbeat, it looks
+at the stream's newest entry: if that is older than the last summary sent, `sent`
+moves back to it and the summaries past it are sent again (`resend_lost`). This asks
+nothing of the servers, and with one Redis and no replica it finds nothing to do.
+
 The outlet writes from when it was first started (`since` in its state), with no
 backfill of what rapd3 did before.
 """
@@ -32,6 +39,7 @@ from pymongo import ASCENDING, MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
+from redis.exceptions import NoPermissionError
 
 from rapd3.hub.infrastructure import plainly, redis_in_use, service_beat
 from rapd3.outlet.records import (
@@ -51,6 +59,7 @@ SUMMARY = "outlet.summary"
 STATE = "outlet"  # the collection of the outlet's state document
 STREAM_MAX = 100_000
 BEAT_S = 10.0  # how often the heartbeat is set
+HUB_AWAY_S = 60.0  # after the hub's message layer refused the heartbeat: leave it this long
 WATCHED = ("datasets", "jobs", "results")
 
 
@@ -113,6 +122,8 @@ class Outlet:
         self.clock = clock
         self.behind_s = 0.0
         self._beaten: float | None = None
+        self._hub_away_until = 0.0
+        self._may_read_stream = True
         self._token_kept: Any = None
 
     def records(self, kind: str):
@@ -165,6 +176,7 @@ class Outlet:
             except DuplicateKeyError:  # another outlet started first
                 stream.close()
                 state = self.state()
+        self.resend_lost()
         self.announce()
         self._token_kept = state["resume_token"]
         return self._watch(state["resume_token"])
@@ -313,6 +325,40 @@ class Outlet:
                 {"_id": "state"}, {"$max": {"sent": summaries[-1]["seq"]}}
             )
 
+    def resend_lost(self) -> int:
+        """Send again the summaries the stream should hold and does not: those past
+        its newest entry, up to the last one sent. How many it moved `sent` back by.
+
+        At most `stream_max` are sent again, the most the stream keeps. A user with no
+        right to read the stream is told of once, and nothing is checked after that.
+        """
+        state = self.state()
+        if state is None or not state["sent"] or not self._may_read_stream:
+            return 0
+        try:
+            newest = self.bus.last(STREAM)
+        except NoPermissionError:
+            self._may_read_stream = False
+            log.warning(
+                "outlet: this user may not read the stream (XREVRANGE), so summaries "
+                "lost in a Redis failover will not be noticed and sent again"
+            )
+            return 0
+        held = newest.body.get("seq", 0) if newest is not None else 0
+        if held >= state["sent"]:
+            return 0
+        back = max(held, state["sent"] - self.stream_max)
+        log.warning(
+            "outlet: the stream ends at summary %d, but %d was sent: Redis lost them; "
+            "sending again from %d",
+            held,
+            state["sent"],
+            back + 1,
+        )
+        self.target[STATE].update_one({"_id": "state"}, {"$set": {"sent": back}})
+        self.announce()
+        return state["sent"] - back
+
     def announce(self) -> list[dict]:
         """Every summary past the last one sent, sent in sequence."""
         state = self.state()
@@ -340,6 +386,7 @@ class Outlet:
             if token != self._token_kept:
                 self.target[STATE].update_one({"_id": "state"}, {"$set": {"resume_token": token}})
                 self._token_kept = token
+        self.resend_lost()
         state = self.state() or {}
         address = getattr(self.bus, "address", None)
         uses = [redis_in_use(address.hosts)] if address is not None else []
@@ -351,10 +398,13 @@ class Outlet:
             "since": state.get("since"),
         }
         self.bus.set_key(BEAT, json.dumps(beat))
-        if self.hub_bus is not None:
-            try:  # only so that the hub can show it: the outlet goes on without
-                self.hub_bus.set_key(BEAT, json.dumps(beat))
+        if self.hub_bus is not None and t >= self._hub_away_until:
+            # Only so that the hub can show it: tried once, and left alone for a while
+            # after a failure, so a hub whose Redis is away does not slow the summaries.
+            try:
+                self.hub_bus.set_key(BEAT, json.dumps(beat), once=True)
             except Exception as error:
+                self._hub_away_until = t + HUB_AWAY_S
                 log.warning("outlet: the hub's message layer: %s", type(error).__name__)
         return beat
 

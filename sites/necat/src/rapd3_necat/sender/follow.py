@@ -60,6 +60,7 @@ from rapd3_necat.sender.records import RecordMemory
 log = logging.getLogger(__name__)
 
 MAX_BACKOFF_S = 60.0
+BEAT_AWAY_S = 60.0  # after the heartbeat could not be set: leave it this long
 SEEN_LIMIT = 200_000  # entry ids remembered to recognise a redelivery
 
 ANNOUNCED_LIMIT = 1000  # series whose files were announced before their end was seen
@@ -138,6 +139,7 @@ class Follower:
         self.announced: OrderedDict[str, FilesEntry] = OrderedDict()
         self.last_entry: str | None = None  # when the newest entry was read
         self._beaten: float | None = None
+        self._beat_away_until = 0.0
         self._beat_refused = False
 
     # Groups
@@ -414,6 +416,8 @@ class Follower:
         t = time.monotonic()
         if self._beaten is not None and t - self._beaten < BEAT_S:
             return
+        if t < self._beat_away_until:
+            return
         self._beaten = t
         config = self.config
         at = ", ".join(f"{h}:{p}" for h, p in config.sentinels)
@@ -432,11 +436,13 @@ class Follower:
         try:
             uses = [redis_in_use(config.sentinels)] if config.sentinels else []
             beat = service_beat(details, problem=problem, uses=uses)
-            self.target.set_key(SENDER_BEAT, json.dumps(beat))
+            # Tried once: reading the beamline's streams must not wait on it.
+            self.target.set_key(SENDER_BEAT, json.dumps(beat), once=True)
         except redis.exceptions.NoPermissionError:
             self._beat_refused = True
             log.info("this user may not set the sender's heartbeat; the hub will not show it")
         except Exception as e:
+            self._beat_away_until = t + BEAT_AWAY_S
             log.warning("could not set the heartbeat: %s", type(e).__name__)
 
     def run(self, stop: threading.Event) -> None:

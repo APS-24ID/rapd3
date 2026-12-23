@@ -360,6 +360,11 @@ class RedisBus:
         start = "-" if after in ("0", "0-0") else f"({after}"
         return [self._message(key, i, f) for i, f in self.redis.xrange(key, min=start)]
 
+    def last(self, stream: str) -> Message | None:
+        key = self._name(stream)
+        found = self.redis.xrevrange(key, count=1)
+        return self._message(key, *found[0]) if found else None
+
     # Keys
 
     def set_key(
