@@ -128,6 +128,9 @@ Then `POST /changes/{change_id}/answer`:
 
 Three things matter most:
 
+- **An answer whose `values` rapd3 cannot take is refused with 422.** Answer again without
+  `values`: the change then counts as done just as asked. Do not send the same answer for
+  ever, since later changes would wait behind it.
 - **A change may be given twice.** It is given again until it is answered, and an answer
   can be lost. Before making a record, look whether you made it already.
 - **Go in order.** A new sample follows its new project. If you refuse the project,

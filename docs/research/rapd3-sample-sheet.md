@@ -421,7 +421,7 @@ Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded fi
 *2026-12-23, later still: the connector of 6.8.* The hub's side is `connectors.py` and `connector_api.py`, described in `docs/connector.md`; the example is `packages/rapd3/examples/folder_connector.py`; `rapd3 connector check` tries one out against a stand-in hub; NE-CAT's is `rapd3_necat.connector`.
 
 - **A connector describes each kind it is home to**: which fields it keeps, which may be changed, the rules for them. What it keeps is asked of it; everything else of the record is changed in rapd3 at once.
-- **A record's id is made by rapd3 and sent with the request.** The Authenticator's own code was run against the connector's tests and takes it for projects and samples. Where it does not, its answer gives the id, and the record has that one.
+- **A record's id is made by rapd3 and sent with the request.** The Authenticator's own code was run against the connector's tests and takes it for every kind. Where a home does not, its answer gives the id, and the record has that one.
 - **A save waits.** After a save the page waits up to 20 seconds for the answers, then says what is saved, what was refused and why, or what still waits. Refused values stay in the project's form. Another save for the group's projects and samples is refused while one waits, since it would be checked against records about to change.
 - **Many records are sent at once**, and one that is already as sent costs next to nothing (0.04 ms, against 2 ms for one written), so everything is compared at each start.
 - **For the Authenticator, still needed before going live:** the change that gives groups admins, a limited key in place of the one that allows everything, and a decision on its 7-day rule.
