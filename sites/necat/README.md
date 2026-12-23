@@ -22,3 +22,31 @@ rapd3-necat sender check --site sender.toml --since 2026-12-12T00:00
 - **`check`.** Reads the streams with `XRANGE` and `XINFO` only, so it changes nothing. For a time window it lists entries the stream holds that are not in the log, and shows every consumer group on each stream with its pending count and lag. It counts the signals by kind and state, which shows whether the stream says what is coming next (`anticipated`). It exits 1 if anything is missing.
 - **Sending.** With `[rapd3]` (`url`, `site`, `username`, `password_file`, `sentinel_password_file`, and for TLS `ca`, `cert` and `key`), each signal is added to rapd3's `signals` stream before its entry is logged and acknowledged, under a message id made from the stream and entry id. If rapd3's Redis is away, the entry stays unacknowledged and is read and sent again once it is back; the hub drops a signal it already has. The log line records the id the signal was given (`sent`). The `url` is one server or, through Sentinel, `redis+sentinel://S1,S2,S3/MASTER/0` (`rediss` for TLS); the sender then follows the master through a failover as the hub does. The sender's Redis user may add signals and nothing else; `rapd3 redis --site SITE --sender USER` prints the line an administrator runs on every server. Signals the hub cannot act on, such as a kind the site file does not map, are recorded at the hub with the reason.
 - **Credentials.** `password_file` names a file of mode 600 in `~/.config/rapd3/`. The sender refuses a file others can read.
+
+## `rapd3-necat copier`
+
+The copier puts each finished result's files in the user's process directory, beside the data they came from ([phase 1 plan](../../docs/research/rapd3-phase1-plan.md), section 3.3). It follows rapd3's `events` stream under its own consumer group and fetches the files from the hub over HTTP. It is the only part of rapd3 that writes to users' file space. **It is switched off until the site file says `enabled = true`**, which at NE-CAT waits for M6.
+
+```bash
+rapd3-necat copier follow --site copier.toml --dry-run   # say what it would write
+rapd3-necat copier follow --site copier.toml             # copy, if switched on
+rapd3-necat copier status --site copier.toml             # what was copied, and what was not and why
+rapd3-necat copier retry --site copier.toml [RESULT...]  # try results it refused or gave up again
+```
+
+[`examples/copier.toml`](examples/copier.toml) shows every setting, with placeholders.
+
+- **Where.** The data's own path, with the results folder in place of the data folder, then a folder for the run, `rapd`, and one for the result: `LAB/SESSION/data/SAMPLE/RUN.nxs` gives `LAB/SESSION/process/SAMPLE/RUN/rapd/PIPELINE_YYYYMMDD-HHMMSS/`, with the time the job finished, in UTC. Each result has its own folder, so processing again adds a folder and changes none. A result that supersedes another is added too, and names it.
+- **What.** Every file of a result, with the run's name in front (`RUN_merged.mtz`), `SHA256SUMS` for `sha256sum -c`, and `rapd3.json`, which names the result, its record hash, its job and each file's role. Results that answer `reduce` or `fit-ligand` are copied, negative ones included: those have only their log. `questions` changes this.
+- **Whole or not at all.** Files are written in a hidden folder, `.rapd3-RESULT.partial`, checked against their recorded size and sha256, and only then is the folder renamed. A name something else has is left alone, and the result's id is added to the copier's.
+- **Only where it should.** A path with `..`, one outside the `data` pattern, or a symbolic link anywhere below the storage's root is refused. The copier never makes a session's results folder: if that is missing, the storage may not be mounted, so it waits.
+- **Owner and modes.** Files belong to the account the copier runs as. Folders are 750 and files 640, and take their group from the folder they are in. The copier changes no owner or mode.
+- **Nothing lost, nothing twice.** Each event is kept in the copier's state (`copier.db`) before it is acknowledged. Events the stream no longer holds are read from the hub's log. After a crash, a folder already in place is recognised by its `rapd3.json`. The first start begins at the hub's newest event and copies nothing older.
+- **Trying again.** A result that cannot be copied is tried again after a minute, then less often, down to once an hour, for 30 days, while others go on. If the hub is away, everything waits for it. A result it refuses, such as one with a link on its path, is not tried again without `retry`. A storage that hangs, rather than failing, holds up the copier until it answers.
+- **Dry run.** `--dry-run` works with the copier switched off. It goes through the results still on the stream (a week's), then follows new ones. It writes no file and no state, and does not touch the consumer group.
+
+**What it needs.** A machine with the storage mounted writable; the account that owns the results folders; a local disk for its state; the hub's HTTP interface, with a token if it has sign-in; and a Redis user of its own, made on every server. `SITE` is the installation's name and `PASSWORD` a long random one. Redis before 7.2 refuses `+client|setinfo`: leave it out there.
+
+```
+ACL SETUSER rapd3-SITE-copier reset on resetchannels ~rapd3:SITE:events -@all +ping +hello +client|setname +client|setinfo +xgroup|create +xreadgroup +xack +xpending +xrange >PASSWORD
+```

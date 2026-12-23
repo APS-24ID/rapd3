@@ -126,6 +126,10 @@ _Avoid_: Notification, update
 A program in a site package that passes rapd3's events on to systems that listen somewhere other than the hub.
 _Avoid_: Forwarder, bridge, relay
 
+**Copier**:
+The program in a site package that puts each finished result's files where the site's users keep theirs. It is the only part of rapd3 that writes there.
+_Avoid_: Archiver, exporter, sync
+
 **Consumer**:
 Any person or system that receives rapd3's events and results, including systems outside rapd3 that display them.
 _Avoid_: Subscriber, client, listener
