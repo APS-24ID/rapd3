@@ -26,6 +26,7 @@ from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
 from rapd3.hub import overview, signals
+from rapd3.hub.connectors import Connectors
 from rapd3.hub.entry import Entry
 from rapd3.hub.errors import (
     BadSettings,
@@ -34,6 +35,7 @@ from rapd3.hub.errors import (
     NotFound,
     StaleReport,
 )
+from rapd3.hub.members import Members
 from rapd3.hub.models import (
     Anticipation,
     Dataset,
@@ -111,6 +113,8 @@ class Hub:
         self.clock = clock
         self.listeners: list[Callable[[dict], None]] = []
         self.records = Records(self)  # people and samples
+        self.connectors = Connectors(self)  # the systems some of them live in
+        self.members = Members(self)  # and who is in each group
         self.entry = Entry(self)  # many of them together, as from a sample sheet
 
     # Transactions and events
@@ -208,6 +212,7 @@ class Hub:
                 locations=[Location(storage=storage, key=key, original=True, added=now)],
             )
             tx.add(dataset)
+            self.connectors.want(tx, dataset.meta)
             self._event(
                 tx,
                 "dataset.complete",
@@ -413,6 +418,7 @@ class Hub:
                     ],
                 )
                 tx.add(dataset)
+                self.connectors.want(tx, dataset.meta)
                 self._dataset_event(tx, dataset, state)
                 return f"new dataset {dataset.id}, {dataset.state}"
             return self._advance(tx, dataset, state, meta, storage, key)

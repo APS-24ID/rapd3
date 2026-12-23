@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rapd3.hub.access import Access
-from rapd3.hub.api import API, WORKER_PATHS, make_app
+from rapd3.hub.api import API, CONNECTOR_PATHS, WORKER_PATHS, make_app
 from rapd3.hub.hub import Hub
 from rapd3.hub.store import open_store
 from rapd3.ids import new_id
@@ -61,7 +61,7 @@ def test_me_says_whose_view_it_is(world):
         "name": "Ada Example",
         "email": None,
         "staff": False,
-        "groups": [{"group_id": world.mine.group, "group_name": "mine"}],
+        "groups": [{"group_id": world.mine.group, "group_name": "mine", "admin": False}],
     }
     assert world.staff.get("me").json()["person"]["staff"] is True
 
@@ -184,7 +184,7 @@ def test_every_address_is_the_staffs_unless_it_has_a_rule(world):
     access = Access(world.hub)
     opened = set()
     for path, methods in make_app(world.hub, site=None).openapi()["paths"].items():
-        if path in WORKER_PATHS:
+        if path in WORKER_PATHS | CONNECTOR_PATHS:
             continue
         path = path.removeprefix(API)
         example = re.sub(r"\{[^}]*\}", "a", path)
@@ -222,6 +222,16 @@ def test_every_address_is_the_staffs_unless_it_has_a_rule(world):
         "PUT /projects/{project_id}/files/{name}",
         "GET /events",
         "GET /events/stream",
+        "PATCH /groups/{record_id}",
+        "GET /groups/{group_id}/members",
+        "POST /groups/{group_id}/members",
+        "PATCH /groups/{group_id}/members/{user_id}",
+        "DELETE /groups/{group_id}/members/{user_id}",
+        "GET /users/{record_id}",
+        "PATCH /users/{record_id}",
+        "GET /change-requests",
+        "POST /change-requests/{change_id}/withdraw",
+        "POST /change-requests/{change_id}/dismiss",
         f"POST {sheets}/read",
         f"POST {sheets}/check",
         f"POST {sheets}/save",
@@ -238,11 +248,12 @@ def test_a_stream_carries_only_the_members_events(world):
     events = world.hub.events_after(0, 500)
     seen = access.events(viewer, events)
     assert {e["dataset_id"] for e in seen} == {world.mine.dataset, None}
-    mine = vars(world.mine).values()
+    mine = {*vars(world.mine).values(), world.membership}
     assert all(e["record_id"] in mine for e in seen if e.get("record"))
-    assert not any(e.get("record") in ("user", "membership") for e in seen)
+    assert not any(e.get("record") == "user" for e in seen)
     assert {e["record"] for e in seen if e.get("record")} == {
         "group",
+        "membership",
         "session",
         "project",
         "sample",

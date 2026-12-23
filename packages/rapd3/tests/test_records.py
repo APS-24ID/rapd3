@@ -284,6 +284,6 @@ def test_a_list_comes_in_pages(client):
 def test_people_are_not_served(hub, client):
     """Until sign-in is on, whoever reaches the hub reads it (`people_api.py`)."""
     hub.records.create("user", {"user_name": "Ada", "email": "ada@example.org"}, by=ME)
-    assert client.get("users").status_code == 404
+    assert client.get("users").status_code == 403
     assert client.get("memberships").status_code == 404
     assert "ada" not in client.get("events").text.lower()

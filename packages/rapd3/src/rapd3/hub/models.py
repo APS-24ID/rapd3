@@ -410,6 +410,48 @@ class SheetUpload(Record):
     counts: dict = field(default_factory=dict)
 
 
+@dataclass(kw_only=True)
+class Connector(Record):
+    """A program that brings an outside system's records in, and carries changes back
+    (`connectors.py`, ADR 0021). Its name is the `source` of the records it sends."""
+
+    collection: ClassVar[str] = "connectors"
+    primary: ClassVar[str] = "name"
+
+    name: str
+    added: str
+    removed: str | None = None
+    token_hash: str | None = None  # sha256 of its token
+    description: dict = field(default_factory=dict)  # as `connectors.Description`
+    described: str | None = None
+    heard: str | None = None  # when it last asked for changes
+
+
+@dataclass(kw_only=True)
+class ChangeRequest(Record):
+    """A change asked of the system a record lives in, kept with its answer."""
+
+    collection: ClassVar[str] = "change_requests"
+    ids: ClassVar[frozenset[str]] = frozenset({"id", "record_id", "group_id"})
+
+    id: str
+    connector: str
+    record: str  # the record's kind
+    record_id: str  # for one to be made, the id it is to have
+    action: str  # make, change, retire, restore, or fetch: one the hub lacks
+    name: str | None = None  # what the record is called, for a person
+    group_id: str | None = None
+    values: dict = field(default_factory=dict)  # the home's fields, as asked for
+    was: dict = field(default_factory=dict)  # and as they were, of a change
+    own: dict = field(default_factory=dict)  # rapd3's own fields of a record to be made
+    by: dict
+    at: str
+    state: str = "waiting"  # then accepted, refused or withdrawn
+    reason: str | None = None
+    answered: str | None = None
+    seen: str | None = None  # when someone dismissed its refusal
+
+
 PEOPLE: dict[str, type[PeopleRecord]] = {
     c.kind: c for c in (User, Group, Membership, Session, Project, Sample)
 }
@@ -418,6 +460,8 @@ RECORDS: tuple[type[Record], ...] = (
     *PEOPLE.values(),
     Change,
     SheetUpload,
+    Connector,
+    ChangeRequest,
     Dataset,
     Job,
     Result,
