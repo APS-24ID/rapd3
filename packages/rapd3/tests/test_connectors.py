@@ -312,6 +312,34 @@ def test_what_the_home_no_longer_has_is_retired(world):
     assert world.ask.get("projects").json()["projects"] == []
 
 
+def test_many_records_at_once_each_stand_alone(world):
+    good, bad = new_id(), new_id()
+    records = {
+        good: {"group_id": world.group, "project_name": "a"},
+        bad: {"group_id": world.group, "project_name": "b", "colour": "red"},
+    }
+    done = world.home.put("records/project", json={"records": records})
+    assert list(done.json()["refused"]) == [bad] and "colour" in done.json()["refused"][bad]
+    names = {p["project_name"] for p in world.ask.get("projects").json()["projects"]}
+    assert names == {"lyso", "a"}
+
+
+def test_a_value_the_home_no_longer_gives_is_gone(world):
+    path = f"projects/{world.project}"
+    world.ask.patch(path, json={"ligand": "ATP"})  # rapd3's own
+    named = {"group_id": world.group, "project_name": "lyso"}
+    world.put("project", world.project, **named, spacegroup="P1")
+    assert world.ask.get(path).json()["spacegroup"] == "P1"
+    world.put("project", world.project, **named)
+    now = world.ask.get(path).json()
+    assert now["spacegroup"] is None and now["ligand"] == "ATP"
+    world.ask.patch(path, json={"spacegroup": "P21"})
+    (change,) = waiting(world)
+    answer(world, change)  # as asked: nothing is said of the rest
+    now = world.ask.get(path).json()
+    assert now["spacegroup"] == "P21" and now["project_name"] == "lyso"
+
+
 def test_waiting_for_a_change_ends_when_one_comes(world):
     import threading
     import time

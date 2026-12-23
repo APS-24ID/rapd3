@@ -120,6 +120,17 @@ def make_stand_in(stand: StandIn, token: str):
             stand.fault(f"{kind} {source_id}: {first_error(error)}")
             raise HTTPException(422, f"{kind}: {first_error(error)}") from None
 
+    @app.put(f"{base}/records/{{kind}}")
+    def put_many(kind: api.KINDS, many: api.ManyRecords) -> dict:
+        refused = {}
+        for source_id, values in many.records.items():
+            try:
+                stand.put(kind, source_id, values)
+            except ValidationError as error:
+                refused[source_id] = first_error(error)
+                stand.fault(f"{kind} {source_id}: {first_error(error)}")
+        return {"refused": refused}
+
     @app.delete(f"{base}/records/{{kind}}/{{source_id}}", status_code=204)
     def remove(kind: api.KINDS, source_id: str) -> Response:
         with stand.lock:

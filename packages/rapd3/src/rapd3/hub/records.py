@@ -295,11 +295,16 @@ class Records:
         by: dict | None = None,
         ours: bool = False,
         more: bool = False,
+        whole: bool = True,
     ) -> PeopleRecord:
         """`by`: who asked for it here, if someone did. `ours`: the links are by
-        rapd3's ids already. `more`: the fields sent join those the feed keeps."""
+        rapd3's ids already. `more`: the fields sent join those the feed keeps.
+        `whole`: this is all its home keeps of it, so a field left out has no value."""
         cls = _class(kind)
         given = dict(values)
+        home = self.hub.connectors.home(tx, kind) if whole else None
+        if home is not None and home.source == source:
+            given = dict.fromkeys(home.rules.fields) | given
         for name, linked in cls.fields_model.links.items():
             if ours:
                 break
@@ -312,7 +317,7 @@ class Records:
         now = self.hub.clock()
         record = tx.get(cls, record_id)
         if record is None:
-            checked = _checked(cls, given)
+            checked = _checked(cls, {k: v for k, v in given.items() if v is not None})
             self._check_unique(tx, cls, checked, fed=True)
             record = cls(
                 id=record_id,

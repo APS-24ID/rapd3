@@ -1357,6 +1357,7 @@ CONNECTOR_PATHS = frozenset(
         "/description",
         "/changes",
         "/changes/{change_id}/answer",
+        "/records/{kind}",
         "/records/{kind}/{source_id}",
         "/records/{kind}/compare",
     )

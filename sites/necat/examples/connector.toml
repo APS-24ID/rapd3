@@ -1,0 +1,24 @@
+# The settings of `rapd3-necat connector`, with placeholder values (ADR 0012).
+# NE-CAT's real file is in the private rapd3-necat-config repository.
+
+[rapd3]
+url = "http://rapd3.example.org:8730"
+# Written by `rapd3 connector add authenticator --token-file ...` on the hub's machine.
+token_file = "~/.config/rapd3/connector-authenticator.token"
+# ca = "~/.config/rapd3/ca.pem"     # for https with a certificate of NE-CAT's own
+
+# The Authenticator's database, read with an account that has the role `rapd3_feed`:
+# find and changeStream on users, groups, sessions, projects, samples and pucks only.
+[database]
+# A file of mode 600 holding the whole address, as the password is in it:
+# mongodb://USER:PASSWORD@db-1.example.org,db-2.example.org/?replicaSet=rs&authSource=admin
+url_file = "~/.config/rapd3/authenticator-database.url"
+name = "remote"
+compare_every_h = 24                 # how often everything is read and compared again
+
+# The Authenticator's HTTP interface, which every change goes through. Leave this
+# section out to begin with, and rapd3 only reads: its pages then say that these
+# records are changed in the Authenticator.
+[authenticator]
+url = "http://authenticator.example.org:3000"
+key_file = "~/.config/rapd3/authenticator-api.key"

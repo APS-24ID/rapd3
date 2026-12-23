@@ -71,6 +71,17 @@ class Taken(BaseModel):
     record_id: str = Field(description="its id in rapd3")
 
 
+class ManyRecords(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    records: dict[str, dict] = Field(
+        max_length=1000, description="source id: the fields the home keeps"
+    )
+
+
+class ManyTaken(BaseModel):
+    refused: dict[str, str] = Field(description="source id: why it was not taken")
+
+
 class Present(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_ids: list[str] = Field(description="every record of the kind the home has now")
@@ -168,6 +179,18 @@ def add_connectors(api: APIRouter, hub, found) -> None:
     def put_record(kind: KINDS, source_id: str, record: HomeRecord, name: Ours) -> dict:
         """A record as it now is in the home. The same again changes nothing."""
         return {"record_id": found(hub.records.feed, name, kind, source_id, record.values).id}
+
+    @api.put("/connector/records/{kind}", response_model=ManyTaken)
+    def put_records(kind: KINDS, many: ManyRecords, name: Ours) -> dict:
+        """Many records of a kind at once, as at a start. Each stands by itself: one that
+        is refused keeps none of the others from being taken."""
+        refused = {}
+        for source_id, values in many.records.items():
+            try:
+                found(hub.records.feed, name, kind, source_id, values)
+            except HTTPException as error:
+                refused[source_id] = str(error.detail)
+        return {"refused": refused}
 
     @api.delete("/connector/records/{kind}/{source_id}", status_code=204, response_class=Response)
     def remove_record(kind: KINDS, source_id: str, name: Ours) -> Response:

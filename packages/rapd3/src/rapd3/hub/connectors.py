@@ -297,6 +297,7 @@ class Connectors:
                 by=by,
                 ours=values is None,
                 more=request.action != "fetch",
+                whole=values is not None,
             )
             if record.id != request.record_id:
                 self._renamed(tx, request, record.id)

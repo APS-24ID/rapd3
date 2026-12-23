@@ -8,7 +8,7 @@ nothing of the system itself, so a site writes its own connector, in any languag
 speaks HTTP and JSON. A site with no such system needs none: its records then live in
 rapd3.
 
-The decision behind this is [ADR 0021](adr/0021-sample-sheets-and-the-connector.md).
+The decision behind this is [ADR 0021](adr/0021-a-connector-stands-between-rapd3-and-the-home-of-its-records.md).
 A complete small one, whose system is a folder of JSON files, is
 [folder_connector.py](../packages/rapd3/examples/folder_connector.py).
 
@@ -35,7 +35,9 @@ with `/api/v1/connector`.
 1. `GET /connector` gives your name, the `interface` version (now 1), and for each kind
    a JSON Schema of its fields.
 2. `PUT /description` says what your system keeps. Send it at every start, first.
-3. `PUT /records/{kind}/{source_id}` for every record you have.
+3. `PUT /records/{kind}/{source_id}` for every record you have, or, when there are many,
+   `PUT /records/{kind}` with up to 1,000 at once: `{"records": {"<source id>": {...}}}`.
+   It answers with those it `refused` and why, and takes the rest.
 4. `POST /records/{kind}/compare` with the `source_ids` of all of them, so that rapd3
    retires what went while the connector was not running.
 5. From then on, two things side by side: send what changes in your system (step 3, or
@@ -80,7 +82,7 @@ it be changed; yes if left out), `required`, `pattern` (the whole value must mat
 ## Records
 
 `PUT /records/{kind}/{source_id}` with `{"values": {...}}`: all the fields you keep, as
-they now are. Links (`group_id`, `project_id`, `user_id`, `session_ids`) are your own
+they now are; one left out has no value. Links (`group_id`, `project_id`, `user_id`, `session_ids`) are your own
 source ids. Order does not matter: a link to a record not yet sent is accepted. The same
 record again changes nothing, so when in doubt, send it. A value rapd3 cannot take is
 refused with 422 and says why; report it, and go on with the others.
