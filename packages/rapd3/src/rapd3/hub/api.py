@@ -160,6 +160,18 @@ class DatasetPage(Out):
     next: str | None = Field(description="the `before` of the next page; none on the last")
 
 
+class ProjectFileOut(Out):
+    """A file of a project, such as a model: kept by the hub, never changed."""
+
+    project_id: str
+    name: str
+    kind: str = Field(description="model, sequence, free_set or other")
+    sha256: str
+    size: int
+    added: str
+    goes_with: str | None = Field(description="the project file it is kept for")
+
+
 class ResultFigures(Out):
     """A result's key figures, as a list or a row shows them."""
 
@@ -1015,7 +1027,7 @@ def make_app(
             Path(part.name).unlink(missing_ok=True)
         return project_file_dict(record) | {"new": new}
 
-    @api.get("/projects/{project_id}/files")
+    @api.get("/projects/{project_id}/files", response_model=list[ProjectFileOut])
     def list_project_files(project_id: str) -> list[dict]:
         return [project_file_dict(f) for f in hub.project_files(project_id)]
 

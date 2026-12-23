@@ -29,6 +29,26 @@ export const routes: Routes = [
     loadComponent: () => import('./result/result-page').then((m) => m.ResultPage),
   },
   {
+    path: 'sessions',
+    title: 'rapd3 · sessions',
+    loadComponent: () => import('./people/sessions-page').then((m) => m.SessionsPage),
+  },
+  {
+    path: 'sessions/:id',
+    title: 'rapd3 · session',
+    loadComponent: () => import('./people/session-page').then((m) => m.SessionPage),
+  },
+  {
+    path: 'projects',
+    title: 'rapd3 · projects',
+    loadComponent: () => import('./people/projects-page').then((m) => m.ProjectsPage),
+  },
+  {
+    path: 'projects/:id',
+    title: 'rapd3 · project',
+    loadComponent: () => import('./people/project-page').then((m) => m.ProjectPage),
+  },
+  {
     path: 'infrastructure',
     title: 'rapd3 · infrastructure',
     loadComponent: () =>

@@ -113,6 +113,7 @@ function said(job: ProcessingJob): string {
               <td class="mono when">{{ when(r.dataset.created) }}</td>
               <td class="name">
                 <a [routerLink]="['/datasets', r.dataset.dataset_id]">{{ r.name }}</a>
+                @if (r.sample) { <span class="sub">{{ r.sample }}</span> }
                 @if (r.dataset.kind === 'snapshot') { <span class="chip tag">snapshot</span> }
                 @if (r.dataset.state !== 'complete') { <r-state [state]="r.dataset.state" /> }
               </td>
@@ -143,6 +144,7 @@ function said(job: ProcessingJob): string {
     .when { white-space: nowrap; }
     .name { overflow-wrap: anywhere; min-width: 110px; }
     .name r-state { margin-left: 6px; }
+    .name .sub { margin-left: 6px; }
     .chain { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
     .chain r-state { min-width: 0; --chip-wrap: normal; }
     .chain a:hover { text-decoration: none; filter: brightness(1.15); }
@@ -155,12 +157,15 @@ export class Rows {
   readonly beamlines = input(false);
   /** For a card beside others: without the images. */
   readonly narrow = input(false);
+  /** Names of samples by id, to say which each dataset is of. */
+  readonly samples = input<ReadonlyMap<string, string>>(new Map());
 
   protected readonly when = dateTime;
   protected readonly rows = computed(() =>
     this.datasets().map((p) => ({
       dataset: p.dataset,
       name: nameOf(p.dataset),
+      sample: this.samples().get(p.dataset.sample_id ?? ''),
       images: count(imagesOf(p.dataset)),
       chain: chain(p.jobs).map((c) => c.link),
       findings: findings(p.jobs),

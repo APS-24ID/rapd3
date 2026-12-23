@@ -29,6 +29,15 @@ export type Status = Schemas['StatusOut'];
 export type Beamline = Schemas['BeamlineOut'];
 export type Queue = Schemas['QueueOut'];
 export type JobPlace = Schemas['JobPlace'];
+export type Group = Schemas['GroupOut'];
+/** A group's block of time at a beamline; `Session` in `hub.ts` is who is signed in. */
+export type BeamSession = Schemas['SessionOut'];
+export type SessionPage = Schemas['SessionPage'];
+export type Project = Schemas['ProjectOut'];
+export type ProjectPage = Schemas['ProjectPage'];
+export type ProjectFile = Schemas['ProjectFileOut'];
+export type Sample = Schemas['SampleOut'];
+export type SamplePage = Schemas['SamplePage'];
 
 export const SEQ_HEADER = 'Rapd3-Event-Seq';
 /** The most events one read of `/events` gives. */
@@ -56,8 +65,18 @@ export interface DatasetQuery {
   session_id?: string;
   /** with kind, a sample's snapshots or runs (ADR 0018) */
   sample_id?: string;
+  /** the datasets of a project's samples */
+  project_id?: string;
   kind?: string;
   since?: string;
+  before?: string;
+  limit?: number;
+}
+
+/** What a list of sessions, projects or samples may be narrowed to. */
+export interface RecordQuery {
+  group_id?: string;
+  include_retired?: boolean;
   before?: string;
   limit?: number;
 }
@@ -73,6 +92,14 @@ export interface HubClient {
   queue(): Promise<Read<Queue>>;
   /** Every event of a dataset after `after`, oldest first, read page by page. */
   datasetEvents(datasetId: string, after?: number): Promise<HubEvent[]>;
+  group(groupId: string): Promise<Read<Group>>;
+  sessions(query?: RecordQuery): Promise<Read<SessionPage>>;
+  session(sessionId: string): Promise<Read<BeamSession>>;
+  projects(query?: RecordQuery): Promise<Read<ProjectPage>>;
+  project(projectId: string): Promise<Read<Project>>;
+  /** Its models, free sets and other files. */
+  projectFiles(projectId: string): Promise<Read<ProjectFile[]>>;
+  samples(query?: RecordQuery & { project_id?: string; session_id?: string }): Promise<Read<SamplePage>>;
   /** What of rapd3 runs where. */
   infrastructure(): Promise<Infrastructure>;
   /** Whether the hub has sign-in on, and who is signed in. */
@@ -151,6 +178,49 @@ export function hubClient(
       return { data: ok(got), seq: seqOf(got.response) };
     },
 
+    async group(groupId) {
+      const got = await api.GET('/api/v1/groups/{record_id}', {
+        params: { path: { record_id: groupId } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async sessions(query = {}) {
+      const got = await api.GET('/api/v1/sessions', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async session(sessionId) {
+      const got = await api.GET('/api/v1/sessions/{record_id}', {
+        params: { path: { record_id: sessionId } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async projects(query = {}) {
+      const got = await api.GET('/api/v1/projects', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async project(projectId) {
+      const got = await api.GET('/api/v1/projects/{record_id}', {
+        params: { path: { record_id: projectId } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async projectFiles(projectId) {
+      const got = await api.GET('/api/v1/projects/{project_id}/files', {
+        params: { path: { project_id: projectId } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async samples(query = {}) {
+      const got = await api.GET('/api/v1/samples', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
     async infrastructure() {
       return ok(await api.GET('/api/v1/infrastructure'));
     },
@@ -214,6 +284,11 @@ export function hubClient(
 /** Where a result's file is downloaded from. */
 export function resultFile(resultId: string, name: string, baseUrl = ''): string {
   return `${baseUrl}/api/v1/results/${encodeURIComponent(resultId)}/files/${encodeURIComponent(name)}`;
+}
+
+/** Where a project's file is downloaded from. */
+export function projectFile(projectId: string, name: string): string {
+  return `/api/v1/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(name)}`;
 }
 
 /** FastAPI's `{"detail": ...}`, as a sentence. */

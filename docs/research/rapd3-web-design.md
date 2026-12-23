@@ -68,8 +68,10 @@ flowchart LR
 | Beamline status | `/` for staff, also `/beamlines` | Staff | Built 2026-12-22, ahead of M4; `/` for everyone until sign-in says who is staff |
 | Datasets | `/datasets`, also `?beamline=` | Staff | Built 2026-12-22: every dataset with its processing, newest first (at `/` from M1 until then) |
 | My sessions and projects | `/` for a user, also `/me` | Users | M2 |
-| Session | `/sessions/{id}` | Members, staff | M2 |
-| Project | `/projects/{id}` | Members, staff | M2 |
+| Sessions | `/sessions`, also `?group_id=` | Staff | Built 2026-12-23, to look at only |
+| Session | `/sessions/{id}` | Members, staff | Built 2026-12-23, to look at only; for everyone until sign-in |
+| Projects | `/projects`, also `?group_id=` | Staff | Built 2026-12-23, to look at only |
+| Project | `/projects/{id}` | Members, staff | Built 2026-12-23, to look at only; for everyone until sign-in |
 | Dataset, with its live processing | `/datasets/{id}` | Members, staff | M1 |
 | Result | `/results/{id}` | Members, staff | M1 (`reduce/1`), M3 (`fit-ligand/1`) |
 | Infrastructure | `/infrastructure` | Staff | Built 2026-12-22: what runs where, ahead of the status and pool pages, which will hold the live queue and administration |
@@ -118,6 +120,8 @@ A row opens to show more, without leaving the page (decided 2026-12-20, after th
 - **DIMPLE's headline figures**: R-work, R-free and the number of unmodelled blobs, with a link to the result.
 
 The mockup also shows a "Run again with other settings…" button there. It appears only to people who may request jobs (section 13, question 3).
+
+*As built (2026-12-23):* what is known of the session, its datasets as on the datasets page with each one's sample, and its samples in the order of their pucks. Rows do not open yet, and the sample's picture waits for section 13.
 
 ### 5.4 Dataset, with its live processing
 
@@ -188,6 +192,8 @@ The queue in the order the hub will give jobs out, with priority, `standard`, an
 ### 5.10 Project (M2)
 
 The project's datasets and results across sessions and beamlines, with the project's files (models and free sets, `goes_with`), newest first. Uploading a model or free set is a form on this page (`PUT /projects/{id}/files/{name}`). In phase 2 strategies appear here too.
+
+*As built (2026-12-23):* what is known of the target, the project's files to download, its datasets across sessions and beamlines, and its samples. It only shows: making and editing projects and samples, and uploading files, come with the sample sheet's design and sign-in.
 
 ## 6. Live updates
 

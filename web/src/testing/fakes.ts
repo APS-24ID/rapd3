@@ -1,15 +1,20 @@
 import type {
+  BeamSession,
   DatasetPage,
+  Group,
   HubClient,
   HubEvent,
   Infrastructure,
   Me,
   Processing,
   ProcessingPage,
+  Project,
+  ProjectFile,
   Queue,
   Read,
   ResultContext,
   ResultDocument,
+  Sample,
   Status,
 } from '../app/api/client';
 import type { EventStream, Live, StreamOptions } from '../app/live/stream';
@@ -23,12 +28,12 @@ export class FakeHub implements HubClient {
   failWith?: Error;
 
   /** A sample's datasets of a kind, by `${sample_id}/${kind}`. */
-  samples = new Map<string, Read<DatasetPage>>();
+  sampleDatasets = new Map<string, Read<DatasetPage>>();
 
   async datasets(query: { before?: string; sample_id?: string; kind?: string } = {}) {
     if (query.sample_id) {
       this.asked.push(`datasets sample=${query.sample_id} kind=${query.kind}`);
-      const found = this.samples.get(`${query.sample_id}/${query.kind}`);
+      const found = this.sampleDatasets.get(`${query.sample_id}/${query.kind}`);
       if (!found) throw new Error(`no datasets of sample ${query.sample_id}`);
       return found;
     }
@@ -52,8 +57,15 @@ export class FakeHub implements HubClient {
   statusIs?: Read<Status>;
   queueIs?: Read<Queue>;
 
-  async processingPage(query: { before?: string; beamline?: string } = {}) {
-    this.asked.push(`page before=${query.before ?? ''} beamline=${query.beamline ?? ''}`);
+  async processingPage(
+    query: { before?: string; beamline?: string; session_id?: string; project_id?: string } = {},
+  ) {
+    const of = query.session_id ?? query.project_id;
+    this.asked.push(
+      of
+        ? `page before=${query.before ?? ''} of=${of}`
+        : `page before=${query.before ?? ''} beamline=${query.beamline ?? ''}`,
+    );
     if (this.failWith) throw this.failWith;
     const page = this.rows.get(query.before ?? '');
     if (!page) throw new Error(`no page before ${query.before}`);
@@ -78,6 +90,69 @@ export class FakeHub implements HubClient {
     this.asked.push(`events ${id}`);
     return this.past;
   }
+
+  /** Records of people and samples, newest first. */
+  groupsAre: Group[] = [];
+  sessionsAre: BeamSession[] = [];
+  projectsAre: Project[] = [];
+  samplesAre: Sample[] = [];
+  /** The event seq their reads were made at. */
+  recordsSeq = 1;
+
+  private one<T>(kind: string, id: string, all: T[], idOf: (r: T) => string): Read<T> {
+    this.asked.push(`${kind} ${id}`);
+    if (this.failWith) throw this.failWith;
+    const data = all.find((r) => idOf(r) === id);
+    if (!data) throw new Error(`404: no ${kind} ${id}`);
+    return { data, seq: this.recordsSeq };
+  }
+
+  async group(id: string) {
+    return this.one('group', id, this.groupsAre, (r) => r.group_id);
+  }
+
+  async session(id: string) {
+    return this.one('session', id, this.sessionsAre, (r) => r.session_id);
+  }
+
+  async project(id: string) {
+    return this.one('project', id, this.projectsAre, (r) => r.project_id);
+  }
+
+  async sessions(query: { group_id?: string; before?: string } = {}) {
+    this.asked.push(`sessions group=${query.group_id ?? ''} before=${query.before ?? ''}`);
+    if (this.failWith) throw this.failWith;
+    const sessions = this.sessionsAre.filter((r) => !query.group_id || r.group_id === query.group_id);
+    return { data: { sessions, next: this.nextIs }, seq: this.recordsSeq };
+  }
+
+  async projects(query: { group_id?: string; before?: string } = {}) {
+    this.asked.push(`projects group=${query.group_id ?? ''} before=${query.before ?? ''}`);
+    if (this.failWith) throw this.failWith;
+    const projects = this.projectsAre.filter((r) => !query.group_id || r.group_id === query.group_id);
+    return { data: { projects, next: this.nextIs }, seq: this.recordsSeq };
+  }
+
+  filesAre: ProjectFile[] = [];
+
+  async projectFiles(id: string) {
+    this.asked.push(`files ${id}`);
+    return { data: this.filesAre, seq: this.recordsSeq };
+  }
+
+  async samples(query: { project_id?: string; session_id?: string } = {}) {
+    this.asked.push(`samples of=${query.project_id ?? query.session_id ?? ''}`);
+    if (this.failWith) throw this.failWith;
+    const samples = this.samplesAre.filter(
+      (r) =>
+        (!query.project_id || r.project_id === query.project_id) &&
+        (!query.session_id || r.session_ids.includes(query.session_id)),
+    );
+    return { data: { samples, next: null }, seq: this.recordsSeq };
+  }
+
+  /** The `next` a list of sessions, projects or samples gives. */
+  nextIs: string | null = null;
 
   /** What runs where, if the test asks. */
   places?: Infrastructure;
