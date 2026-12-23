@@ -46,16 +46,21 @@ def make_master_fixture():
     return make_master
 
 
-def make_master(folder: Path, dtype) -> Path:
-    """An NXmx master over one data file of 5 frames of `dtype`."""
+def make_master(folder: Path, dtype, said=None) -> Path:
+    """An NXmx master over one data file of 5 frames of `dtype`.
+
+    With `said`, its virtual dataset is of that type instead, and reaches the frames
+    through the master's own links, as an EIGER's master may.
+    """
     folder.mkdir()
     with h5py.File(folder / "x_000001.h5", "w") as f:
         f["data"] = np.zeros((5, 4, 4), dtype=dtype)
     path = folder / "x_master.h5"
     with h5py.File(path, "w") as f:
         f["entry/data/data_000001"] = h5py.ExternalLink("x_000001.h5", "/data")
-        layout = h5py.VirtualLayout(shape=(5, 4, 4), dtype=dtype)
-        layout[:] = h5py.VirtualSource("x_000001.h5", "data", shape=(5, 4, 4))
+        layout = h5py.VirtualLayout(shape=(5, 4, 4), dtype=said or dtype)
+        source = (".", "/entry/data/data_000001") if said else ("x_000001.h5", "data")
+        layout[:] = h5py.VirtualSource(*source, shape=(5, 4, 4))
         f["entry/data"].create_virtual_dataset("data", layout)
         det = f.create_group("entry/instrument/detector")
         for key in ("x_pixel_size", "y_pixel_size"):

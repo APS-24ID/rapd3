@@ -202,14 +202,37 @@ def write_log(workdir: Path) -> Path:
 
 
 def frame_bits(master: Path) -> int | None:
-    """The bits of each pixel in the master's frames, from its data's type, or None."""
+    """The bits of each pixel in the frames `master` names, or None.
+
+    They are those of the frames as stored, which mxi reads: a master's virtual
+    dataset may be declared wider (int32 over an EIGER's uint16 files).
+    """
     try:
         with h5py.File(master, "r", locking=False) as f:
             data = f["/entry/data"]
             name = "data" if "data" in data else sorted(data)[0]
-            return data[name].dtype.itemsize * 8
+            return max(_stored_bits(data[name], Path(master).parent))
     except (OSError, KeyError, IndexError, ValueError, TypeError, AttributeError):
         return None
+
+
+def _stored_bits(frames: h5py.Dataset, folder: Path) -> set[int]:
+    """The bits of a dataset's pixels or, if it is virtual, of its sources'; its own
+    stand in for a source that cannot be opened."""
+    own = frames.dtype.itemsize * 8
+    if not frames.is_virtual:
+        return {own}
+    bits = set()
+    for file, name in {(v.file_name, v.dset_name) for v in frames.virtual_sources()}:
+        try:
+            if file == ".":
+                bits |= _stored_bits(frames.file[name], folder)
+            else:
+                with h5py.File(folder / file, "r", locking=False) as f:
+                    bits |= _stored_bits(f[name], (folder / file).parent)
+        except (OSError, KeyError):
+            bits.add(own)
+    return bits or {own}
 
 
 def pixel_size_mm(master: Path) -> tuple[float, float] | None:
