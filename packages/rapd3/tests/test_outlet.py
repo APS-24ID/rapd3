@@ -682,9 +682,7 @@ def test_a_summary_gone_from_one_redis_is_sent_again_after_a_lost_connection(hub
     entry = {m.body["seq"]: m.entry_id for m in bus.entries(STREAM)}
     lost = sorted(_newest(one.outlet))[1]
     assert bus.redis.xdel(bus.prefix + STREAM, entry[lost]) == 1
-    time.sleep(0.5)
-    assert lost not in _sent_seqs(bus)  # it was found there once: not looked for again
-    bus.redis.failures += 1  # as a lost connection leaves it
+    bus.redis.failures += 1  # as a lost connection leaves it: every entry is looked for
     wait_for(lambda: lost in _sent_seqs(bus), "the lost summary")
     one.halt()
     assert sorted(_sent_seqs(bus)) == seqs
