@@ -1,6 +1,6 @@
 # A connector stands between rapd3 and the home of its records
 
-*Decided by the maintainer on 2026-12-23. Details in `docs/research/rapd3-sample-sheet.md` section 6.8. Not yet built.*
+*Decided by the maintainer on 2026-12-23. Details in `docs/research/rapd3-sample-sheet.md` section 6.8. Built 2026-12-23; the interface is described in `docs/connector.md`.*
 
 Every kind of record of people and samples has one home, the system where it is made and changed. Where a site has no other system, that is rapd3. At NE-CAT, users, groups, sessions, projects and samples live in the Authenticator, and rapd3 holds copies to work from. rapd3 may keep more about a project than the Authenticator does.
 
@@ -18,6 +18,7 @@ People will enter projects and samples in remote and in rapd3 alike. Two systems
 
 ## Consequences
 
-- Until the connector exists, a field a feed sends cannot be changed in rapd3, and a sample sheet's check says so for each one.
-- The hub will need to keep changes until they are answered, and show them as waiting.
+- Where no connector takes changes, a field a feed sends cannot be changed in rapd3, and a sample sheet's check says so for each one.
+- The hub keeps changes until they are answered, and the pages show them as waiting or refused.
+- Users, groups and memberships may be changed through a connector as well as projects and samples, since rapd3's pages manage groups (maintainer, 2026-12-23).
 - ADR 0009's reading of the Authenticator's database becomes one part of NE-CAT's connector.

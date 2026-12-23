@@ -201,8 +201,12 @@ A research group: the unit that owns sessions, projects and samples, and decides
 _Avoid_: Lab, team, account
 
 **Membership**:
-That a user belongs to a group, and as what: a member, its PI, its contact, or more than one of these.
+That a user belongs to a group, and as what: a member, its PI, its contact, an admin of it, or more than one of these.
 _Avoid_: Role (for the membership itself), permission
+
+**Group admin**:
+A member who looks after the group's membership: who is in it, and who else is an admin or its contact. Its PI is not one unless made one.
+_Avoid_: Owner, manager
 
 **Session**:
 A group's block of time at a beamline.
@@ -235,6 +239,10 @@ _Avoid_: Master, source of truth
 **Connector**:
 A program of a site's own, between rapd3 and the system that is home to its records: it brings the records in, and carries changes asked for in rapd3 back.
 _Avoid_: Sync, bridge, plugin
+
+**Change request**:
+A change asked in rapd3 of a record that has its home elsewhere: it waits until that home accepts or refuses it, and only then does rapd3's copy change.
+_Avoid_: Pending edit, draft
 
 **Feed**:
 An outside system that supplies records of people, sessions, projects or samples to rapd3, and keeps up to date the fields it supplies.
