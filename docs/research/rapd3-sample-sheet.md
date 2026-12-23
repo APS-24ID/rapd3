@@ -7,8 +7,8 @@ References: PS = `rapd3-people-and-samples.md`, P = `rapd3-phase1-plan.md`, W = 
 ## 1. Summary
 
 1. **The sheet is remote2's own template**, `remote-as/assets/samplesheet.xlsx`, version 1.2 by its hidden list tab. The Authenticator already imports it. The copy examined is blank: it has headings, lists and instructions, and no group's data.
-2. **Most of it already has a place in rapd3.** Of its 24 columns (19 on the project tab, 5 on each puck tab), 21 map to fields rapd3 has. Two will be added (`collection_strategy` and `collection_energy`), and one, `puck_name`, should become a link.
-3. **A puck should become a record** (recommended). This reopens P decision 21. A puck is what people fill, name, reload and edit as one thing, and the same puck comes back with different samples in it.
+2. **Most of it already has a place in rapd3.** Of its 24 columns (19 on the project tab, 5 on each puck tab), 22 map to fields rapd3 has. Two will be added: `collection_strategy` and `collection_energy`.
+3. **rapd3 keeps no puck records** (*2026-12-23*). The Authenticator keeps them at NE-CAT. rapd3 needs only the puck's name and position on each sample, as now, so P decision 21 stands.
 4. **What the sheet lacks most** is a ligand for each sample and any identity that survives an edit. It also cannot carry the reference model that DIMPLE needs. The group is not in it either.
 5. **Upload and web entry are one thing.** Reading a sheet fills the same draft that the web grid edits. One check says what would change, and one save writes it, all together. An error can be corrected on the page instead of in Excel.
 6. **At NE-CAT, sheets can be uploaded in both places, remote and rapd3** (*decided by the maintainer, 2026-12-23*). Collection reads the Authenticator's records, and runs arrive carrying its sample ids, so what is entered in rapd3 is made in the Authenticator, through a connector that another site can replace (section 6.8).
@@ -72,7 +72,7 @@ There are no hidden rows or columns, cell comments or named ranges beyond a left
 
 | Column | rapd3 | State | On reading |
 |---|---|---|---|
-| `puck_name` | puck `puck_name`, reached by the sample's `puck_id` | **Changes** (question 2) | Read from A2. NE-CAT's one rule for puck names applies: look-alike dashes become `-`, spaces become `_`, upper case, then only `A-Z 0-9 _ -` |
+| `puck_name` | sample `puck_name` | Have | Read from A2. NE-CAT's one rule for puck names applies: look-alike dashes become `-`, spaces become `_`, upper case, then only `A-Z 0-9 _ -` |
 | `puck_pos` | sample `puck_pos` | Have | 1 to 16, once each in a puck |
 | `sample_name` | sample `sample_name` | Have | `empty` in any case, or blank, is no sample. Letters, digits and `_` only, as remote requires, because the name goes into file names |
 | `experiment_mode` | sample `experiment_mode` | Have | `manual` or `auto`; `automated` is taken as `auto` |
@@ -84,27 +84,16 @@ The rule for puck and sample names is NE-CAT's, so it is a setting of the site, 
 
 The sheet calls a project "a group of samples to be collected and processed in a similar manner (e.g. replicate crystals of same ligand complex)". rapd3's glossary calls it a group's study of one target. By the sheet's meaning, a screen of 300 ligands is 300 projects, each repeating the sequence, cell and model. rapd3 keeps its own meaning, and a ligand on each sample removes the need for the other. Sheets that do use one project for each ligand still work.
 
-## 4. Should a puck be a record?
+## 4. Pucks: a name and a position, not a record
 
-rapd3 has no puck kind. P decision 21 left pucks with NE-CAT, and a sample copies its puck's name. That was right while rapd3 only displayed samples. Creating and editing pucks changes the case.
+*The maintainer's rule, 2026-12-23:* the Authenticator keeps the puck records, and rapd3 stores information about pucks only if it needs it. An earlier draft of this note proposed a puck record in rapd3. By that rule it goes.
 
-| | A. As now: a name on each sample | B. A puck record (recommended) |
-|---|---|---|
-| Renaming a puck | Up to 16 edits and 16 history entries | One edit |
-| The same puck back with new samples | The two loads share a name, told apart only by each sample's `current` | Two records, one for each filling |
-| Two samples in one position | Looked for by name | One sample for each `puck_id` and position |
-| An address for the puck's page | Group and name, which is ambiguous after a reload | `/pucks/{id}` |
-| Fits "links by id, names never copied" | No: `puck_name` is a copied name | Yes |
-| The NE-CAT feed | Reads pucks to fill in names and follows renames | Copies pucks like any other kind; already allowed to read them (ADR 0009) |
-| Cost | None | One more kind, and decision 21 amended |
+- **Processing does not need pucks.** A run is matched to its sample, and results are grouped by sample and project. The puck's name and position help a person recognise the sample.
+- **Entering samples needs only the name and position.** A puck, for the grid and the sheet, is the group's *current* samples with the same `puck_name`.
+- **A puck filled again:** the samples of the earlier filling are marked not current. They are not retired, and their data stay with them. Where a feed sends its own puck id, the sample keeps it as a plain reference (PS 4.1), which also tells two fillings apart.
+- **At NE-CAT** the connector finds or makes the puck in the Authenticator from the name and position.
 
-**Recommendation: B, kept small.** At NE-CAT the record lives in the Authenticator, which has pucks already, and rapd3 holds a copy (6.8). At a site with no other system it is rapd3's own. A puck record is **one filling of one puck**:
-
-- **Puck:** `group_id`, `puck_name`, `status`, `current`, `comments`.
-- **Sample:** `puck_id` replaces `puck_name`; `puck_pos` stays. There is no list of samples on the puck.
-- Dewars, shipping and where a puck is in the robot stay with NE-CAT.
-
-It is cheap now because no real samples are in rapd3 yet and the feed has not been built.
+**What this gives up:** renaming a puck changes up to 16 samples instead of one record, saved together, and rapd3 has nowhere to keep a comment on a puck. If rapd3 later needs more about pucks, this is where to start again.
 
 ## 5. What is missing from the sheet
 
@@ -266,7 +255,7 @@ flowchart LR
 
 - rapd3 makes the id of a new record and sends it, so that runs match without translation and a repeated request cannot make a second record. The Authenticator's sample form lists `_id`; that its other kinds take one too is inferred from the code and must be tested.
 - It works record by record, in the order projects, pucks, samples, and never through the Authenticator's own sheet import, which marks a recent puck's samples deleted and makes them again (section 2).
-- Only projects, pucks and samples are changed from rapd3. Users, groups and sessions are only read.
+- Only projects and samples are changed from rapd3, and the connector makes any puck they need. Users, groups and sessions are only read.
 
 | Needed from the Authenticator | Why |
 |---|---|
@@ -318,7 +307,7 @@ All use the check of section 6.1, so a page and a sheet accept the same things a
 | Page | Address | For |
 |---|---|---|
 | Samples of a group | `/groups/{id}/samples` | Current pucks as cards, samples in none, "New puck", "Upload a sheet", "Download" |
-| Puck | `/pucks/{id}`, `/groups/{id}/pucks/new` | The grid |
+| Puck | `/groups/{id}/pucks/{name}`, `/groups/{id}/pucks/new` | The grid, of the puck's current samples |
 | Project, editing | on `/projects/{id}`; `/groups/{id}/projects/new` | A form in two parts, as in the sheet, with the model and free set beside it |
 | Upload | `/groups/{id}/samples/upload` | Choose a file; the preview; correct; save |
 
@@ -381,14 +370,14 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 
 **Work, once the design is agreed:**
 
-1. The puck kind, `puck_id` on samples, the two collection fields and the tighter checks on space group and element. A shape change for `samples`, with its step.
+1. The two collection fields on a project, and the tighter checks on space group and element.
 2. Draft, check and save, inside one transaction.
 3. The sheet reader and writer, tested with made-up workbooks that contain every fault listed here, and with the Authenticator's importer.
 4. The grid, the project form, then the upload page. These come after the session and project pages now being built in `web/`.
 5. The command line.
 6. The connector's interface, its example and tests; then NE-CAT's, supplying records first and carrying changes second, against a test copy of the Authenticator.
 
-**On agreement, amend:** P section 3.1 and decision 21 (pucks, uploaded sheets), PS sections 3, 4.1 and 4.2 (collection fields, pucks), `GLOSSARY.md` (puck, sample sheet), `GLOSSARY.md` again (home, connector), ADRs 0001 and 0009 (NE-CAT's connector makes changes in the Authenticator, through its HTTP interface only), and new ADRs for the puck record and for the connector.
+**On agreement, amend:** P section 3.1 (uploaded sheets), PS sections 3, 4.1 and 4.2 (collection fields), `GLOSSARY.md` (sample sheet), `GLOSSARY.md` again (home, connector), ADRs 0001 and 0009 (NE-CAT's connector makes changes in the Authenticator, through its HTTP interface only), and a new ADR for the connector.
 
 **Tell the Authenticator's maintainers:** `Pdbs` dropped, energy unchecked, partial cells dropped without a message, seven space groups refused. No issue has been filed.
 
@@ -397,7 +386,7 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 *All answered, 2026-12-23.*
 
 1. ~~**Where are sheets uploaded at NE-CAT?**~~ *Decided 2026-12-23:* in both places, remote and rapd3 (section 6.8). The recommendation had been remote only for now.
-2. ~~**Is a puck a record?**~~ *Taken as settled 2026-12-23:* pucks are among the records that live in the Authenticator at NE-CAT, so rapd3 needs the kind to hold a copy (sections 4 and 6.8).
+2. ~~**Is a puck a record?**~~ *Decided 2026-12-23:* not in rapd3, which does not need one (section 4).
 3. ~~**Where do projects live at NE-CAT?**~~ *Decided 2026-12-23:* in the Authenticator too, and rapd3 may keep more detail about them (section 6.8).
 4. ~~**Should rapd3 keep `collection_strategy` and `collection_energy`?**~~ *Follows from 1 and 3:* yes. They are the Authenticator's fields, and a sheet uploaded in rapd3 must reach it whole. Processing does not use them. The other collection settings, which are not in the sheet, stay out.
 5. ~~**May the sheet add columns?**~~ *Decided 2026-12-23:* yes, as a new version of the sheet that rapd3, the Authenticator and remote all use, each still reading the earlier versions (section 6.9).
