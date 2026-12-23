@@ -163,6 +163,114 @@ def test_operations_wait_while_redis_restarts_and_lose_nothing_unacknowledged(ow
     assert [m.entry_id for m in bus.read("hub", "hub", ["worker-events:w1"])] == [second]
 
 
+def test_entries_delivered_in_an_answer_that_never_arrived_are_read_again(redis_server):
+    """Redis gave the entries to the reader and marked them pending; the answer was
+    lost with the connection. A later read of new entries would never give them."""
+
+    class LosesAnAnswer(redis_py.Redis):
+        lost = 0
+
+        def xreadgroup(self, *args, **kwargs):
+            found = super().xreadgroup(*args, **kwargs)
+            if found and not self.lost:
+                self.lost += 1
+                raise redis_py.TimeoutError("Timeout reading from socket")
+            return found
+
+    client = LosesAnAnswer(port=redis_server.port, decode_responses=True)
+    prefix = f"rapd3:t{uuid.uuid4().hex[:8]}:"
+    bus = RedisBus(redis_server.url, prefix=prefix, client=client, retry_s=5)
+    first = bus.add("signals", "signal.dataset", {"n": 1}, sender="sender:x")
+    second = bus.add("signals", "signal.dataset", {"n": 2}, sender="sender:x")
+    assert [m.entry_id for m in bus.read("hub", "hub", ["signals"])] == [first, second]
+    assert client.lost == 1
+    bus.ack("hub", "signals", first)
+    bus.trim("signals", first)  # as the hub does: the second is still there to act on
+    assert [m.entry_id for m in bus.pending("hub", "signals")] == [second]
+    assert bus.read("hub", "hub", ["signals"]) == []  # and is not given a second time
+
+
+def test_a_pending_entry_trimmed_away_is_acknowledged_when_read_again(redis_server):
+    class FailsOnce(redis_py.Redis):
+        failed = 0
+
+        def xreadgroup(self, *args, **kwargs):
+            if not self.failed:
+                self.failed += 1
+                raise redis_py.ConnectionError("Connection reset by peer")
+            return super().xreadgroup(*args, **kwargs)
+
+    prefix = f"rapd3:t{uuid.uuid4().hex[:8]}:"
+    before = RedisBus(redis_server.url, prefix=prefix, retry_s=5)
+    gone = before.add("signals", "signal.dataset", {"n": 1}, sender="sender:x")
+    kept = before.add("signals", "signal.dataset", {"n": 2}, sender="sender:x")
+    before.read("hub", "hub", ["signals"])  # both delivered, neither acknowledged
+    before.trim("signals", gone)
+    client = FailsOnce(port=redis_server.port, decode_responses=True)
+    bus = RedisBus(redis_server.url, prefix=prefix, client=client, retry_s=5)
+    assert [m.entry_id for m in bus.read("hub", "hub", ["signals"])] == [kept]
+    assert before.redis.xpending(prefix + "signals", "hub")["pending"] == 1
+
+
+def test_a_blocked_read_follows_the_master_when_the_old_one_stops_answering(own_cluster):
+    """The master hangs without closing its connections, as a machine that froze or
+    dropped off the network does. A read in flight must not go on trying it once the
+    Sentinels name another: it used to, for as long as the retries lasted."""
+    import os
+    import signal
+    import threading
+    import time
+
+    bus = RedisBus(own_cluster.url, prefix="rapd3:t:", retry_s=60)
+    bus.read("hub", "hub", ["signals"])
+    old = own_cluster.server_at(own_cluster.master_port())
+    stop, got = threading.Event(), []
+
+    def follow():
+        while not stop.is_set():
+            got.extend(bus.read("hub", "hub", ["signals"], block_s=0.5))
+
+    reader = threading.Thread(target=follow, daemon=True)
+    reader.start()
+    time.sleep(1)
+    os.kill(old.process.pid, signal.SIGSTOP)
+    try:
+        deadline = time.monotonic() + 60
+        while True:  # until the Sentinels name another master
+            time.sleep(0.5)
+            assert time.monotonic() < deadline, "no failover in 60 s"
+            try:
+                if own_cluster.master_port() != old.port:
+                    break
+            except RuntimeError:
+                continue
+        writer = RedisBus(own_cluster.url, prefix="rapd3:t:", retry_s=30)
+        sent = writer.add("signals", "signal.dataset", {"n": 1}, sender="sender:x")
+        deadline = time.monotonic() + 30  # the socket timeout, and room to spare
+        while not got:
+            assert time.monotonic() < deadline, "the read is still on the old master"
+            time.sleep(0.1)
+        assert [m.entry_id for m in got] == [sent]
+    finally:
+        stop.set()
+        os.kill(old.process.pid, signal.SIGCONT)
+        reader.join(30)
+
+
+def test_a_key_set_once_does_not_wait_for_a_redis_that_is_away(own_redis):
+    import time
+
+    bus = RedisBus(own_redis.url, prefix="rapd3:t:", retry_s=30)
+    bus.set_key("outlet:hb", "{}", once=True)
+    own_redis.stop()
+    started = time.monotonic()
+    with pytest.raises(redis_py.ConnectionError):
+        bus.set_key("outlet:hb", "{}", once=True)
+    assert time.monotonic() - started < 5
+    own_redis.start()
+    bus.set_key("outlet:hb", "{}", once=True)
+
+
 def test_a_workers_user_saved_by_the_admin_outlives_a_restart(own_redis):
     hub = RedisBus(own_redis.url, prefix="rapd3:t:", retry_s=20)
     user, password = _add(own_redis, hub, "w1")

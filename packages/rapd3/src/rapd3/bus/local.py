@@ -211,7 +211,10 @@ class LocalBus:
 
     # Keys
 
-    def set_key(self, key: str, value: str, ttl_s: float | None = None) -> None:
+    def set_key(
+        self, key: str, value: str, ttl_s: float | None = None, *, once: bool = False
+    ) -> None:
+        """`once` is for Redis, where a write may wait; here none does."""
         expires = time.time() + ttl_s if ttl_s is not None else None
         with self._tx() as db:
             db.execute(

@@ -56,7 +56,11 @@ class Bus(Protocol):
     def entries(self, stream: str, after: str = "0") -> list[Message]:
         """Every entry after an id, without a group (XRANGE)."""
 
-    def set_key(self, key: str, value: str, ttl_s: float | None = None) -> None: ...
+    def set_key(
+        self, key: str, value: str, ttl_s: float | None = None, *, once: bool = False
+    ) -> None:
+        """Set a key, for `ttl_s` if given. `once`: do not wait for a message layer that
+        is away, for a key that is only shown."""
 
     def get_key(self, key: str) -> str | None: ...
 
