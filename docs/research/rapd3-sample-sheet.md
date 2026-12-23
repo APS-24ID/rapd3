@@ -115,7 +115,7 @@ Judged by what rapd3 does with the information.
 | Missing | Why | Where it should come from |
 |---|---|---|
 | **The group** | Every project and sample belongs to one, and it decides who sees them | Chosen when uploading, never guessed from the file |
-| **A ligand for each sample** | One target with a different ligand on each crystal cannot be described. rapd3's sample already has the field | New puck-tab column `ligand` |
+| **A ligand for each sample** | One target with a different ligand on each crystal cannot be described. rapd3's sample already has the field | Puck-tab column `ligand`, new in version 1.3 |
 | **An identity that survives an edit** | Without it a renamed sample looks like one removed and another added, and its data stay with the old one | Record ids in a hidden tab of every sheet downloaded from rapd3 |
 | **The reference model** | DIMPLE runs only for a project with a model *file*. A PDB code does not start it | A file on the project's page. The preview says which projects have none |
 
@@ -217,9 +217,9 @@ Each problem carries tab, cell, the value as read, what is wrong and what would 
 
 ### 6.7 Downloading
 
-A sheet from rapd3 has the same tabs and headings, with the columns of section 5 added **after** the present ones, a list tab, and a hidden tab of ids and the download time. Its A2 is left empty, so the Authenticator's importer passes over it, and it takes only the headings it knows. By reading, one file therefore works in both places; this must be tested against the real importer before it is promised.
+A sheet from rapd3 has the same tabs and headings, as version 1.3 has them (6.9), and a second hidden tab of ids and the download time. That tab's A2 is left empty, so the Authenticator's importer passes over it, and it takes only the headings it knows. By reading, one file therefore works in both places; this must be tested against the real importer before it is promised.
 
-The workbook is written from code, not by filling in remote2's file. Loading and saving that file with `openpyxl` was tried: every dropdown list and every instruction box is lost, because Excel stored them in a form it does not keep. Numbers are written in full; remote2's download rounds cells and resolutions to one decimal.
+The sheet must not be filled in by loading and saving the template with a library. Tried with `openpyxl`, that lost every dropdown list and every instruction box, because Excel stored them in a form it does not keep. The cells are filled in the file's own XML instead, as version 1.3 was made. Numbers are written in full; remote2's download rounds cells and resolutions to one decimal.
 
 ### 6.8 Where the records live, and the connector
 
@@ -276,6 +276,40 @@ flowchart LR
 | Setting a sample aside without deleting it | Retiring in rapd3 must not erase it there |
 
 It also needs sign-in, so that the person who uploaded is recorded as the maker. Until the connector can carry changes, uploads at NE-CAT stay in remote.
+
+### 6.9 Version 1.3 of the sheet
+
+*Decided 2026-12-23:* one sheet for all three systems. Its version goes up, the Authenticator and remote are changed to use it, and earlier versions can still be read.
+
+**The version** is where it was, in `Sheet2!A3`. Three are known: `1.0.0` (text, in the copy remote's front end ships), `1.2` (a number, in `remote-as`) and now `1.3`. A reader takes it as text or a number.
+
+| Changed in 1.3 | Why |
+|---|---|
+| Five optional columns on each puck tab, F to J: `ligand`, `group_label`, `sample_priority`, `conditions`, `comments` | Section 5 |
+| The heading `Pdbs` is now `pdbs` | It is the field's name; under the old one the codes appear to be dropped |
+| Sample names, ligands, PDB codes, labels, conditions and comments are text cells | Excel leaves `1E10`, `3-4` and `004` as typed |
+| `min_res` and `required_res` must be above 0 and `sample_priority` a whole number from 1, each with its own message | They showed the energy's message, and nothing was checked |
+| The puck tabs' instructions are below the 16 rows and describe the new columns | The new columns need the space |
+
+Nothing else moved: tabs, the other headings, lists and protection are as in 1.2.
+
+**Reading each version**
+
+- Columns are found by heading, so an earlier sheet is one without the new columns. `Pdbs` and `pdbs` are the same column.
+- A column that a sheet's version does not have is *not given*, never *cleared*. Uploading a 1.2 sheet again does not empty ligands entered since.
+- A version newer than the reader knows is refused, saying so. A sheet with no version is read by its headings, with a warning.
+
+**What the Authenticator and remote need**
+
+| System | Change |
+|---|---|
+| Authenticator | Read the version and either spelling of `pdbs`, split at commas; add `ligand` and `group_label` to the sample's schema; have the importer pass on both, with `conditions` and `comments`, which the schema has already |
+| remote2 (`remote-as`) | The new file; the script that fills in a download copies `Puck1` and lists its own columns, so it needs the five |
+| remote's front end | The new file in place of its 1.0.0 copy; the new fields in its sample dialogs |
+
+Then a sample's ligand lives in the Authenticator, and rapd3 holds a copy (6.8). **Order:** the readers first, then the file that people download, so nobody fills in columns that are not kept.
+
+`sample_priority` runs from low to high in remote's queue, which counts a blank as 0, ahead of 1. The instructions say to number every sample or none.
 
 ## 7. The web pages
 
@@ -364,7 +398,7 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 2. ~~**Is a puck a record?**~~ *Taken as settled 2026-12-23:* pucks are among the records that live in the Authenticator at NE-CAT, so rapd3 needs the kind to hold a copy (sections 4 and 6.8).
 3. ~~**Where do projects live at NE-CAT?**~~ *Decided 2026-12-23:* in the Authenticator too, and rapd3 may keep more detail about them (section 6.8).
 4. ~~**Should rapd3 keep `collection_strategy` and `collection_energy`?**~~ *Follows from 1 and 3:* yes. They are the Authenticator's fields, and a sheet uploaded in rapd3 must reach it whole. Processing does not use them. The other collection settings, which are not in the sheet, stay out.
-5. **May rapd3's sheet add columns?** *Recommendation: yes: `ligand`, `group_label`, `sample_priority`, `conditions` and `comments` for each sample, all optional, after the present columns.*
+5. ~~**May the sheet add columns?**~~ *Decided 2026-12-23:* yes, as a new version of the sheet that rapd3, the Authenticator and remote all use, each still reading the earlier versions (section 6.9).
 6. **When a position is emptied in a corrected puck, retire its sample?** *Recommendation: yes, shown apart in the preview, and never for a sample that has data.*
 
 Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded file is kept (6.5), and only `.xlsx` is read (6.2).
