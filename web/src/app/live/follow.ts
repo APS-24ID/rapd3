@@ -39,6 +39,11 @@ export const RECORDS = [
   'record.changed',
   'record.retired',
   'record.restored',
+  'change.asked',
+  'change.accepted',
+  'change.refused',
+  'change.withdrawn',
+  'change.dismissed',
 ] as const;
 
 export interface Followed<T> {

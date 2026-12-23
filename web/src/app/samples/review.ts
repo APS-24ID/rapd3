@@ -74,6 +74,9 @@ import type { Editor } from './editor';
         }
       }
     }
+    @if (editor().plan()?.waiting; as n) {
+      <p class="note">{{ n }} earlier {{ n === 1 ? 'change waits' : 'changes wait' }} for {{ editor().plan()?.system }}. This can be saved once {{ n === 1 ? 'it is' : 'they are' }} answered or withdrawn, on the group’s samples page. <button type="button" class="btn small" (click)="editor().check()">Look again</button></p>
+    }
     <div class="save">
       <span class="sub" role="status">{{ state() }}</span>
       <ng-content />
@@ -124,8 +127,12 @@ export class Review {
     const plan = this.editor().plan();
     return plan?.errors ? Math.max(plan.left_out, 1) : 0;
   });
-  protected readonly ready = computed(() => this.editor().checked() && !this.editor().saving());
+  protected readonly ready = computed(
+    () => this.editor().checked() && !this.editor().saving() && !this.editor().plan()?.waiting,
+  );
   protected readonly state = computed(() => {
+    const asking = this.editor().asking();
+    if (asking) return `Waiting for ${asking}…`;
     if (this.editor().saving()) return 'Saving…';
     if (this.editor().error()) return '';
     if (!this.editor().checked()) return 'Checking…';

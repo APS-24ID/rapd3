@@ -99,12 +99,13 @@ class GroupFields(Fields):
 
 
 class MembershipFields(Fields):
-    """That a user belongs to a group, and as what."""
+    """That a user belongs to a group, and as what. An `admin` looks after the group's
+    members (`access.py`)."""
 
     links = {"user_id": "user", "group_id": "group"}
     user_id: Id
     group_id: Id
-    roles: list[Literal["member", "pi", "contact"]] = Field(["member"], min_length=1)
+    roles: list[Literal["member", "pi", "contact", "admin"]] = Field(["member"], min_length=1)
 
 
 class SessionFields(Fields):

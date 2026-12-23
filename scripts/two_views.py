@@ -8,6 +8,11 @@ unless told otherwise. It runs its own MongoDB in a folder deleted at the end, s
 never touches a rapd3 that is in use, and whatever is changed in it is gone when it
 stops (Ctrl-C).
 
+The people and samples live in another system, as they may at a site: a folder of files,
+with the example connector (`packages/rapd3/examples/folder_connector.py`) beside it.
+Changes are asked of it, and it answers in a second or so. `--slow 30` has it take that
+many seconds, to see what waits; `--no-home` keeps the records in rapd3 alone.
+
 To look from other computers, give this machine's address and the network to answer:
 `--listen ADDRESS --allow NETWORK/24`. There is no sign-in: whoever is on that network
 can see and change the made-up records, as staff too. Anyone else is refused.
@@ -31,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BY = {"kind": "person", "id": "two-views"}
 RULE = {"kind": "rule", "id": "standard-reduce@1.0.0"}
 WORKER = "example-worker"
+EXAMPLE = ROOT / "packages/rapd3/examples/folder_connector.py"
 
 
 def _load(name: str, path: Path):
@@ -64,10 +70,11 @@ def bound(address: str, port: int) -> socket.socket:
 
 
 class World:
-    """Three groups: two of Ada's, one with beamtime now, and one she is not in."""
+    """Three groups: one whose members Ada looks after, with beamtime now; one she is a
+    plain member of; and one she is not in. `home`: the example system they live in."""
 
-    def __init__(self, hub, folder: Path):
-        self.hub, self.folder = hub, folder
+    def __init__(self, hub, folder: Path, home=None):
+        self.hub, self.folder, self.home = hub, folder, home
         self.made = _load("contract_data", ROOT / "packages/rapd3/tests/contract_data.py")
         self.count = itertools.count(1)
         self.offset = timedelta()
@@ -77,25 +84,54 @@ class World:
         return datetime.now(UTC) - self.offset - timedelta(**ago)
 
     def make(self, kind: str, **values) -> str:
+        if self.home is not None:
+            from rapd3.ids import new_id
+
+            made = new_id()
+            if kind == "membership":  # as that system knows them
+                made = f"{values['group_id']}:{values['user_id']}"
+            self.home.write(kind, made, values)
+            return made
         return self.hub.records.create(kind, values, by=BY).id
 
-    def fill(self) -> None:
-        make, hub = self.make, self.hub
-        hub.add_worker(WORKER)
-        self.staff = make("user", user_name="Stan Example", staff=True)
-        self.member = make("user", user_name="Ada Example")
+    def fill_records(self) -> None:
+        make = self.make
+        people = {
+            name: make(
+                "user", user_name=f"{name} Example", email=f"{name.lower()}@example.org", **more
+            )
+            for name, more in {
+                "Stan": {"staff": True},
+                "Ada": {},
+                "Bob": {},
+                "Cleo": {"status": "PROBATION"},
+                "Dev": {},
+                "Eve": {},
+                "Finn": {},
+            }.items()
+        }
+        self.staff, self.member = people["Stan"], people["Ada"]
         groups = {}
-        for name, theirs in (("Example group", 1), ("Second example group", 1), ("Other group", 0)):
+        for name, members in {
+            "Example group": {"Bob": ["pi"], "Ada": ["admin", "contact"], "Cleo": []},
+            "Second example group": {"Dev": ["pi", "admin"], "Ada": []},
+            "Other group": {"Eve": ["pi", "admin"], "Finn": []},
+        }.items():
             groups[name] = make("group", group_name=name, institution="Example University")
-            if theirs:
-                make("membership", user_id=self.member, group_id=groups[name])
+            for person, roles in members.items():
+                make(
+                    "membership",
+                    user_id=people[person],
+                    group_id=groups[name],
+                    roles=["member", *roles],
+                )
         hours = lambda n: self.at(hours=-n).isoformat()  # noqa: E731
         plan = (  # group, its projects with their samples, beamline, sessions as hours from now
             ("Example group", {"lysozyme": 5, "thaumatin": 3}, "X", ((-600, -576), (-5, 19))),
             ("Second example group", {"insulin": 4}, "Y", ((-200, -176), (400, 424))),
             ("Other group", {"kinase": 6, "protease": 4}, "Y", ((-300, -276), (-3, 21))),
         )
-        self.running = []
+        self.running, self.past = [], []
         numbers = itertools.count(41)
         for g, (name, projects, beamline, times) in enumerate(plan, 1):
             sessions = [
@@ -132,13 +168,17 @@ class World:
                             session_ids=[sessions[-1] if times[-1][0] < 0 else sessions[0]],
                         )
                     )
-            past = (sessions[0], beamline, itertools.cycle(samples))
-            for n in range(4):
-                self.offset = timedelta(hours=-times[0][0] - 2 - n)
-                self.finish(self.start(self.collect(*past)))
-            self.offset = timedelta()
+            self.past.append((times[0][0], sessions[0], beamline, itertools.cycle(samples)))
             if times[-1][0] < 0:
                 self.running.append((sessions[-1], beamline, itertools.cycle(samples)))
+
+    def fill_datasets(self) -> None:
+        hub = self.hub
+        hub.add_worker(WORKER)
+        for began, *past in self.past:
+            for n in range(4):
+                self.offset = timedelta(hours=-began - 2 - n)
+                self.finish(self.start(self.collect(*past)))
         for now in self.running:
             for minutes in (90, 60, 30):
                 self.offset = timedelta(minutes=minutes)
@@ -215,6 +255,10 @@ def main() -> int:
     parser.add_argument("--staff-port", type=int, default=8751)
     parser.add_argument("--user-port", type=int, default=8752)
     parser.add_argument("--every", type=float, default=60, help="seconds between new datasets")
+    parser.add_argument("--no-home", action="store_true", help="keep the records in rapd3 alone")
+    parser.add_argument(
+        "--slow", type=float, default=0, metavar="SECONDS", help="how long their system takes"
+    )
     parser.add_argument("--listen", metavar="ADDRESS", help="also answer on this address")
     parser.add_argument(
         "--allow",
@@ -240,10 +284,12 @@ def main() -> int:
         mongo = _load("workspace_conftest", ROOT / "conftest.py").MongoServer(folder / "mongo")
         try:
             hub = Hub(open_store(mongo.url, "rapd3_two_views"))
-            world = World(hub, folder)
-            world.fill()
+            example = _load("folder_connector", EXAMPLE)
+            home = None if args.no_home else example.Home(folder / "home")
+            world = World(hub, folder, home)
+            world.fill_records()
             storages = {"results": folder / "results", "projects": folder / "projects"}
-            servers = []
+            servers, where = [], []
             for user, port, whose in (
                 (world.staff, args.staff_port, "staff"),
                 (world.member, args.user_port, "a user"),
@@ -262,8 +308,22 @@ def main() -> int:
                 )
                 thread.start()
                 servers.append((server, thread))
-                for address in addresses:
-                    print(f"as {whose}: http://{address}:{port}", flush=True)
+                where += [f"as {whose}: http://{address}:{port}" for address in addresses]
+            if home is not None:
+                carried = home.carry_out
+                home.carry_out = lambda change: (stop.wait(args.slow), carried(change))[1]
+                reached = example.Hub(
+                    f"http://127.0.0.1:{args.staff_port}", hub.connectors.add("example-home")
+                )
+                connector = example.FolderConnector(home, reached)
+                while not servers[0][0].started and servers[0][1].is_alive():
+                    stop.wait(0.1)
+                connector.start()
+                threading.Thread(
+                    target=connector.run, args=(stop.is_set,), kwargs={"wait": 1}, daemon=True
+                ).start()
+            world.fill_datasets()
+            print("\n".join(where), flush=True)
             work = threading.Thread(target=world.go_on, args=(stop, args.every), daemon=True)
             work.start()
             while not stop.wait(1):

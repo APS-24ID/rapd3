@@ -43,6 +43,8 @@ from rapd3.hub.models import (
     RECORDS,
     Anticipation,
     Change,
+    ChangeRequest,
+    Connector,
     Dataset,
     Event,
     Job,
@@ -198,6 +200,17 @@ INDEXES[Sample] += [
     ([("project_id", ASCENDING), ("_id", DESCENDING)], {}),
 ]
 INDEXES[SheetUpload] = [([("group_id", ASCENDING), ("_id", DESCENDING)], {})]
+INDEXES[Connector] = [
+    (
+        [("token_hash", ASCENDING)],
+        {"unique": True, "partialFilterExpression": {"token_hash": {"$type": "string"}}},
+    )
+]
+INDEXES[ChangeRequest] = [
+    ([("connector", ASCENDING), ("state", ASCENDING), ("_id", ASCENDING)], {}),
+    ([("group_id", ASCENDING), ("state", ASCENDING), ("_id", DESCENDING)], {}),
+    ([("record_id", ASCENDING), ("state", ASCENDING)], {}),
+]
 INDEXES[Change] = [([("record_id", ASCENDING), ("_id", ASCENDING)], {})]
 
 

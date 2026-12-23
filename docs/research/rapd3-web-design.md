@@ -69,6 +69,9 @@ flowchart LR
 | Datasets | `/datasets`, also `?beamline=` | Staff | Built 2026-12-22: every dataset with its processing, newest first (at `/` from M1 until then) |
 | My sessions and projects | `/` for a user, also `/me` | Users | Built 2026-12-23, seen only where the hub is told whose view to show (section 7) |
 | Samples: a group's pucks, the grid, a sheet's upload | `/samples`, `/groups/{id}/samples`, `/groups/{id}/pucks/{name}`, `/groups/{id}/samples/upload` | Everyone, for their groups | Built 2026-12-23 (sample sheet note, sections 7 and 10) |
+| Groups | `/groups`, also `?search=` | Everyone: all of them for staff, their own for others | Built 2026-12-23 |
+| Group: its members and details | `/groups/{id}` | Members to see, its admins and staff to change | Built 2026-12-23 |
+| Users, and one user | `/users`, also `?search=`; `/users/{id}` | Staff | Built 2026-12-23 |
 | Sessions | `/sessions`, also `?group_id=` | Staff | Built 2026-12-23, to look at only |
 | Session | `/sessions/{id}` | Members, staff | Built 2026-12-23, to look at only; for everyone until sign-in |
 | Projects | `/projects`, also `?group_id=` | Staff | Built 2026-12-23, to look at only |
@@ -195,6 +198,12 @@ The queue in the order the hub will give jobs out, with priority, `standard`, an
 The project's datasets and results across sessions and beamlines, with the project's files (models and free sets, `goes_with`), newest first. Uploading a model or free set is a form on this page (`PUT /projects/{id}/files/{name}`). In phase 2 strategies appear here too.
 
 *As built (2026-12-23):* what is known of the target, the project's files to download, its datasets across sessions and beamlines, and its samples. It only shows: making and editing projects and samples, and uploading files, come with the sample sheet's design and sign-in.
+
+### 5.11 Groups and users
+
+*Built 2026-12-23.* A group's page lists its members with what each is (PI, group admin, contact), and links to its samples, sessions and projects. Its admins and staff add someone by email there, change roles and remove people, each after a second press. A name is asked for only when rapd3 knows no one by the email. Staff also make, rename and retire groups, and have the same for users. Everyone may correct their own name on "My work". Who may do what is in the people and samples note, section 6.
+
+Where the records live in another system, the page that shows a record also shows what was asked for and still waits, with a button to withdraw it, and what was refused and why, until someone dismisses it.
 
 ## 6. Live updates
 
