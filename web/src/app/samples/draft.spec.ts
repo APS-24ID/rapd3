@@ -116,6 +116,8 @@ describe('cells to and from Excel', () => {
 
 describe('a plan', () => {
   const plan = (over: Partial<Plan>): Plan => ({
+    system: null,
+    waiting: 0,
     fingerprint: '', items: [], pucks: [], problems: [], errors: 0, left_out: 0, names: {}, ...over,
   });
   const item = (over: object) => ({ where: null, kind: 'sample', id: null, name: 'a', action: 'same', changes: {}, ...over }) as Plan['items'][0];

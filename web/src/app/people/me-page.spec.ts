@@ -11,7 +11,7 @@ import { HUB, OPEN_STREAM } from '../hub';
 const NOW = Date.now();
 const hours = (n: number) => new Date(NOW + n * 3_600_000).toISOString();
 
-function hubOf(staff: boolean, groups = [{ group_id: 'g1', group_name: 'Example group' }]): FakeHub {
+function hubOf(staff: boolean, groups = [{ group_id: 'g1', group_name: 'Example group', admin: false }]): FakeHub {
   const hub = new FakeHub();
   const person = { sub: 'p1', name: 'Ada Example', email: null, staff, groups };
   hub.meIs = { sign_in: false, view_as: true, person };

@@ -100,7 +100,12 @@ export class ProjectEditPage implements Unsaved {
 
   protected async save(): Promise<void> {
     const name = said(this.editor.draft().projects[0].values['project_name']).trim();
-    if (!(await this.editor.save(false))) return;
+    const saved = await this.editor.save(false);
+    if (!saved) return;
+    if (saved.refused) {
+      this.editor.error.set(saved.refused); // what was typed is still here
+      return;
+    }
     this.done = true;
     const project = this.project() ?? (await this.made(name));
     await this.router.navigate(project ? ['/projects', project] : ['/groups', this.group(), 'samples']);

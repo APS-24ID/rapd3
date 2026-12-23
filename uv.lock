@@ -1062,12 +1062,16 @@ name = "rapd3-necat"
 version = "0.0.1.dev0"
 source = { editable = "sites/necat" }
 dependencies = [
+    { name = "httpx" },
+    { name = "pymongo" },
     { name = "rapd3" },
     { name = "redis" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "pymongo", specifier = ">=4.10" },
     { name = "rapd3", editable = "packages/rapd3" },
     { name = "redis", specifier = ">=5" },
 ]

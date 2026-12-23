@@ -4,12 +4,12 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 
 import { FakeHub, FakeStreams } from '../../testing/fakes';
-import { group, project, session } from '../../testing/fixtures';
+import { asked, group, project, session } from '../../testing/fixtures';
 import { type Draft, HubError, type Plan } from '../api/client';
 import { routes } from '../app.routes';
 import { HUB, OPEN_STREAM } from '../hub';
 import { EMPTY, said } from './draft';
-import { CHECK_AFTER } from './editor';
+import { ANSWER, CHECK_AFTER } from './editor';
 
 function filled(): FakeHub {
   const hub = new FakeHub();
@@ -50,6 +50,7 @@ async function open(hub: FakeHub, url: string) {
       { provide: HUB, useValue: hub },
       { provide: OPEN_STREAM, useValue: new FakeStreams().open },
       { provide: CHECK_AFTER, useValue: 1 },
+      { provide: ANSWER, useValue: { everyMs: 1, times: 3 } },
     ],
   });
   const harness = await RouterTestingHarness.create(url);
@@ -277,8 +278,61 @@ describe('a group’s samples', () => {
 
   it('open at once for someone in one group', async () => {
     const hub = filled();
-    hub.meIs = { sign_in: false, view_as: true, person: { sub: 'u', name: 'Ada Example', email: null, staff: false, groups: [{ group_id: 'g1', group_name: 'Example group' }] } };
+    hub.meIs = { sign_in: false, view_as: true, person: { sub: 'u', name: 'Ada Example', email: null, staff: false, groups: [{ group_id: 'g1', group_name: 'Example group', admin: false }] } };
     const { url } = await open(hub, '/samples');
     expect(url()).toBe('/groups/g1/samples');
+  });
+});
+
+describe('samples that live in another system', () => {
+  const home = (hub: FakeHub, waiting = 0) => {
+    hub.planOf = (draft) => ({ ...making(draft), system: 'Example home', waiting });
+    hub.asksHome = 1;
+    return hub;
+  };
+
+  it('waits for it, and says it is saved once it is done', async () => {
+    const hub = home(filled());
+    const { cell, type, press, page } = await open(hub, '/groups/g1/pucks/P1');
+    await type(cell('2-0'), 'c');
+    await press(/Save 1/);
+    expect(page().textContent).toContain('Saved P1.');
+  });
+
+  it('goes to the group’s samples when it does not answer', async () => {
+    const hub = home(filled());
+    hub.nowIs.waiting = 1;
+    const { cell, type, press } = await open(hub, '/groups/g1/pucks/P1');
+    await type(cell('2-0'), 'c');
+    await press(/Save 1/);
+    expect(TestBed.inject(Router).url).toBe('/groups/g1/samples');
+  });
+
+  it('keeps a project as typed when it is refused, and says why', async () => {
+    const hub = home(filled());
+    hub.planOf = () => ({
+      system: 'Example home',
+      items: [{ where: 'projects/0', kind: 'project', id: 'p1', name: 'lysozyme', action: 'change', changes: {} }],
+    });
+    const save = hub.saveDraft.bind(hub);
+    hub.saveDraft = (id, s) => {
+      hub.requestsAre = [asked({ record: 'project', action: 'change', name: 'lysozyme', fields: ['ligand'], state: 'refused', reason: 'no such ligand' })];
+      return save(id, s);
+    };
+    const { page, type, press } = await open(hub, '/projects/p1/edit');
+    const ligand = () => page().querySelector<HTMLInputElement>('[data-field="ligand"]')!;
+    await type(ligand(), 'QQQ');
+    await press(/Save 1/);
+    expect(page().textContent).toContain('Example home refused to change the project lysozyme: ligand: no such ligand.');
+    expect(ligand().value).toBe('QQQ');
+  });
+
+  it('saves nothing more while earlier changes wait', async () => {
+    const hub = home(filled(), 2);
+    const { cell, type, page } = await open(hub, '/groups/g1/pucks/P1');
+    await type(cell('2-0'), 'c');
+    expect(page().textContent).toContain('2 earlier changes wait for Example home');
+    const save = [...page().querySelectorAll('button')].find((b) => /^\s*Save/.test(b.textContent ?? ''))!;
+    expect(save.disabled).toBe(true);
   });
 });

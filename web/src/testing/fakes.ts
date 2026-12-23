@@ -1,13 +1,19 @@
 import type {
+  Asked,
   BeamSession,
   DatasetPage,
   Draft,
+  Fields,
   Group,
   HubClient,
   HubEvent,
+  InGroup,
   Infrastructure,
   Me,
+  Member,
+  NewMember,
   Now,
+  PeopleQuery,
   Plan,
   Processing,
   ProcessingPage,
@@ -22,6 +28,7 @@ import type {
   Saved,
   Status,
   Upload,
+  User,
 } from '../app/api/client';
 import type { EventStream, Live, StreamOptions } from '../app/live/stream';
 
@@ -139,8 +146,90 @@ export class FakeHub implements HubClient {
     return { data: { projects, next: this.nextIs }, seq: this.recordsSeq };
   }
 
-  async groups() {
-    this.asked.push('groups');
+  usersAre: User[] = [];
+  membersAre: Member[] = [];
+  inGroups: InGroup[] = [];
+  requestsAre: Asked[] = [];
+  /** What was changed of people and groups, in order; and what the hub gives or throws. */
+  did: string[] = [];
+  answers: (Asked[] | Error)[] = [];
+
+  private async does(what: string): Promise<Asked[]> {
+    this.did.push(what);
+    const answer = this.answers.shift() ?? [];
+    if (answer instanceof Error) throw answer;
+    return answer;
+  }
+
+  async users(query: PeopleQuery = {}) {
+    this.asked.push(`users search=${query.search ?? ''} retired=${!!query.include_retired}`);
+    return { data: { users: this.usersAre, next: this.nextIs }, seq: this.recordsSeq };
+  }
+
+  async user(id: string) {
+    return this.one('user', id, this.usersAre, (r) => r.user_id);
+  }
+
+  async groupsOf() {
+    return { data: this.inGroups, seq: this.recordsSeq };
+  }
+
+  async members(id: string) {
+    this.asked.push(`members ${id}`);
+    return { data: this.membersAre, seq: this.recordsSeq };
+  }
+
+  addMember(group: string, who: NewMember) {
+    return this.does(`add ${group} ${who.email} ${who.user_name ?? '-'} ${who.roles.join('+')}`);
+  }
+
+  setRoles(group: string, user: string, roles: string[]) {
+    return this.does(`roles ${group} ${user} ${roles.join('+')}`);
+  }
+
+  removeMember(group: string, user: string) {
+    return this.does(`remove ${group} ${user}`);
+  }
+
+  async makeUser(values: Fields) {
+    return { waiting: await this.does(`make user ${JSON.stringify(values)}`), id: 'new' };
+  }
+
+  async makeGroup(values: Fields) {
+    return { waiting: await this.does(`make group ${JSON.stringify(values)}`), id: 'new' };
+  }
+
+  editUser(id: string, changes: Fields) {
+    return this.does(`edit user ${id} ${JSON.stringify(changes)}`);
+  }
+
+  editGroup(id: string, changes: Fields) {
+    return this.does(`edit group ${id} ${JSON.stringify(changes)}`);
+  }
+
+  retire(kind: string, id: string) {
+    return this.does(`retire ${kind} ${id}`);
+  }
+
+  restore(kind: string, id: string) {
+    return this.does(`restore ${kind} ${id}`);
+  }
+
+  async changeRequests(of: { group_id?: string; record_id?: string }) {
+    const data = this.requestsAre.filter((r) => !of.record_id || r.record_id === of.record_id);
+    return { data, seq: this.recordsSeq };
+  }
+
+  async withdraw(id: string) {
+    await this.does(`withdraw ${id}`);
+  }
+
+  async dismiss(id: string) {
+    await this.does(`dismiss ${id}`);
+  }
+
+  async groups(query: PeopleQuery = {}) {
+    this.asked.push(`groups search=${query.search ?? ''}`);
     return { data: { groups: this.groupsAre, next: this.nextIs }, seq: this.recordsSeq };
   }
 
@@ -152,6 +241,7 @@ export class FakeHub implements HubClient {
     unplaced: [],
     choices: { experiment_mode: ['manual', 'auto'], collection_type: ['Native', 'Anomalous'] },
     positions: 16,
+    waiting: 0,
   };
   sheetIs?: Draft;
   checked: Draft[] = [];
@@ -161,6 +251,8 @@ export class FakeHub implements HubClient {
   /** What the hub says of a draft; by default that it has nothing to say. */
   planOf: (draft: Draft) => Partial<Plan> = () => ({});
   saveFails?: Error;
+  /** How many changes a save asks of the system the records live in. */
+  asksHome = 0;
 
   async sheetNow(id: string, pucks?: string[]) {
     this.asked.push(`now ${id} ${pucks?.join(',') ?? 'all'}`);
@@ -176,7 +268,7 @@ export class FakeHub implements HubClient {
   }
 
   private plan(draft: Draft): Plan {
-    const none = { items: [], pucks: [], problems: [], errors: 0, left_out: 0, names: {} };
+    const none = { system: null, waiting: 0, items: [], pucks: [], problems: [], errors: 0, left_out: 0, names: {} };
     return { fingerprint: `f${this.checked.length}`, ...none, ...this.planOf(draft) };
   }
 
@@ -188,7 +280,7 @@ export class FakeHub implements HubClient {
   async saveDraft(_: string, save: SaveDraft): Promise<Saved> {
     if (this.saveFails) throw this.saveFails;
     this.saves.push(save);
-    return { plan: this.plan(save.draft), upload_id: null };
+    return { plan: this.plan(save.draft), asked: this.asksHome, upload_id: null };
   }
 
   async sheetUploads() {

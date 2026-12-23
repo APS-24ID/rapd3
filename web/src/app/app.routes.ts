@@ -37,6 +37,32 @@ export const routes: Routes = [
     loadComponent: () => import('./samples/samples-page').then((m) => m.SamplesPage),
   },
   {
+    path: 'groups',
+    title: 'rapd3 · groups',
+    canMatch: [known],
+    loadComponent: () => import('./groups/groups-page').then((m) => m.GroupsPage),
+  },
+  {
+    path: 'groups/:id',
+    title: 'rapd3 · group',
+    canMatch: [known],
+    loadComponent: () => import('./groups/group-page').then((m) => m.GroupPage),
+  },
+  {
+    path: 'users',
+    title: 'rapd3 · users',
+    canMatch: [staff],
+    loadComponent: () => import('./groups/users-page').then((m) => m.UsersPage),
+  },
+  {
+    path: 'users/:id',
+    title: 'rapd3 · user',
+    canMatch: [staff],
+    loadComponent: () => import('./groups/user-page').then((m) => m.UserPage),
+  },
+  { path: 'users', title: 'rapd3', loadComponent: forStaff },
+  { path: 'users/:id', title: 'rapd3', loadComponent: forStaff },
+  {
     path: 'groups/:id/samples',
     title: 'rapd3 · samples',
     loadComponent: () => import('./samples/group-samples-page').then((m) => m.GroupSamplesPage),

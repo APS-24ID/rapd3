@@ -3,6 +3,7 @@
 import argparse
 
 from rapd3_necat import __version__
+from rapd3_necat.connector import command as connector
 from rapd3_necat.sender import command as sender
 
 
@@ -11,6 +12,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"rapd3-necat {__version__}")
     commands = parser.add_subparsers(title="commands", metavar="COMMAND")
     sender.add_parser(commands)
+    connector.add_parser(commands)
     return parser
 
 

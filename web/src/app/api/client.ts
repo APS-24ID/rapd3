@@ -39,6 +39,17 @@ export type ProjectFile = Schemas['ProjectFileOut'];
 export type Sample = Schemas['SampleOut'];
 export type SamplePage = Schemas['SamplePage'];
 export type GroupPage = Schemas['GroupPage'];
+export type User = Schemas['UserOut'];
+export type UserPage = Schemas['UserPage'];
+/** Someone in a group, and one of the groups of a user. */
+export type Member = Schemas['MemberOut'];
+export type Role = Member['roles'][number];
+export type InGroup = Schemas['MembershipsOf'];
+export type NewMember = Pick<Schemas['NewMember'], 'email' | 'user_name'> & { roles: Role[] };
+/** A change asked of the system a record lives in (`docs/connector.md`). */
+export type Asked = Schemas['RequestOut'];
+/** A user or group as someone fills it in. */
+export type Fields = Record<string, string | boolean | null>;
 /** Projects and pucks of samples someone means to save (`sheet.py`). */
 export type Draft = Schemas['Draft'];
 export type Cell = string | number | Schemas['Spoilt'] | null;
@@ -96,6 +107,14 @@ export interface RecordQuery {
   limit?: number;
 }
 
+/** What the lists of groups and of users may also be searched for. */
+export interface PeopleQuery {
+  search?: string;
+  include_retired?: boolean;
+  before?: string;
+  limit?: number;
+}
+
 export interface SaveDraft {
   draft: Draft;
   fingerprint: string;
@@ -117,7 +136,30 @@ export interface HubClient {
   /** Every event of a dataset after `after`, oldest first, read page by page. */
   datasetEvents(datasetId: string, after?: number): Promise<HubEvent[]>;
   group(groupId: string): Promise<Read<Group>>;
-  groups(query?: RecordQuery): Promise<Read<GroupPage>>;
+  groups(query?: PeopleQuery): Promise<Read<GroupPage>>;
+  users(query?: PeopleQuery): Promise<Read<UserPage>>;
+  user(userId: string): Promise<Read<User>>;
+  groupsOf(userId: string): Promise<Read<InGroup[]>>;
+  members(groupId: string): Promise<Read<Member[]>>;
+  /**
+   * These change people and groups, or ask it of the system they live in: then they give
+   * the changes that wait.
+   */
+  addMember(groupId: string, who: NewMember): Promise<Asked[]>;
+  setRoles(groupId: string, userId: string, roles: Role[]): Promise<Asked[]>;
+  removeMember(groupId: string, userId: string): Promise<Asked[]>;
+  makeUser(values: Fields): Promise<{ id: string; waiting: Asked[] }>;
+  makeGroup(values: Fields): Promise<{ id: string; waiting: Asked[] }>;
+  editUser(userId: string, changes: Fields): Promise<Asked[]>;
+  editGroup(groupId: string, changes: Fields): Promise<Asked[]>;
+  retire(kind: 'user' | 'group', id: string): Promise<Asked[]>;
+  restore(kind: 'user' | 'group', id: string): Promise<Asked[]>;
+  /** Changes asked of other systems: those waiting, and those refused and not dismissed. */
+  changeRequests(of: { group_id?: string; record_id?: string }): Promise<Read<Asked[]>>;
+  /** Asks for a change no more. */
+  withdraw(changeId: string): Promise<void>;
+  /** A refusal has been read. */
+  dismiss(changeId: string): Promise<void>;
   /** The group's projects and its current pucks, or those named that it has, as a draft. */
   sheetNow(groupId: string, pucks?: string[]): Promise<Read<Now>>;
   /** The draft in an .xlsx sheet. Writes nothing. */
@@ -208,6 +250,17 @@ export function hubClient(
     return answer as T;
   }
 
+  /** What a change to one record gave: it is done, or it waits (202). */
+  function waiting(got: { data?: unknown; error?: unknown; response: Response }): Asked[] {
+    const data = ok(got);
+    return got.response.status === 202 ? [data as Asked] : [];
+  }
+
+  const one = (id: string) => ({ params: { path: { record_id: id } } });
+  const member = (group: string, user: string) => ({
+    params: { path: { group_id: group, user_id: user } },
+  });
+
   return {
     async datasets(query = {}) {
       const got = await api.GET('/api/v1/datasets', { params: { query } });
@@ -239,6 +292,95 @@ export function hubClient(
     async groups(query = {}) {
       const got = await api.GET('/api/v1/groups', { params: { query } });
       return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async users(query = {}) {
+      const got = await api.GET('/api/v1/users', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async user(userId) {
+      const got = await api.GET('/api/v1/users/{record_id}', one(userId));
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async groupsOf(userId) {
+      const got = await api.GET('/api/v1/users/{user_id}/groups', {
+        params: { path: { user_id: userId } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async members(groupId) {
+      const got = await api.GET('/api/v1/groups/{group_id}/members', {
+        params: { path: { group_id: groupId } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async addMember(groupId, who) {
+      const got = await api.POST('/api/v1/groups/{group_id}/members', {
+        params: { path: { group_id: groupId } },
+        body: who,
+      });
+      return ok(got).waiting;
+    },
+
+    async setRoles(groupId, userId, roles) {
+      const at = '/api/v1/groups/{group_id}/members/{user_id}';
+      return ok(await api.PATCH(at, { ...member(groupId, userId), body: { roles } })).waiting;
+    },
+
+    async removeMember(groupId, userId) {
+      const at = '/api/v1/groups/{group_id}/members/{user_id}';
+      return ok(await api.DELETE(at, member(groupId, userId))).waiting;
+    },
+
+    async makeUser(values) {
+      const got = await api.POST('/api/v1/users', { body: values as Schemas['NewUser'] });
+      const data = ok(got);
+      const id = got.response.status === 202 ? (data as Asked).record_id : (data as User).user_id;
+      return { id, waiting: waiting(got) };
+    },
+
+    async makeGroup(values) {
+      const got = await api.POST('/api/v1/groups', { body: values as Schemas['NewGroup'] });
+      const data = ok(got);
+      const id = got.response.status === 202 ? (data as Asked).record_id : (data as Group).group_id;
+      return { id, waiting: waiting(got) };
+    },
+
+    async editUser(userId, changes) {
+      const body = changes as Schemas['UserEdit'];
+      return waiting(await api.PATCH('/api/v1/users/{record_id}', { ...one(userId), body }));
+    },
+
+    async editGroup(groupId, changes) {
+      const body = changes as Schemas['GroupEdit'];
+      return waiting(await api.PATCH('/api/v1/groups/{record_id}', { ...one(groupId), body }));
+    },
+
+    async retire(kind, id) {
+      return waiting(await api.POST(`/api/v1/${kind}s/{record_id}/retire`, one(id)));
+    },
+
+    async restore(kind, id) {
+      return waiting(await api.POST(`/api/v1/${kind}s/{record_id}/restore`, one(id)));
+    },
+
+    async changeRequests(query) {
+      const got = await api.GET('/api/v1/change-requests', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async withdraw(changeId) {
+      const params = { path: { change_id: changeId } };
+      ok(await api.POST('/api/v1/change-requests/{change_id}/withdraw', { params }));
+    },
+
+    async dismiss(changeId) {
+      const params = { path: { change_id: changeId } };
+      ok(await api.POST('/api/v1/change-requests/{change_id}/dismiss', { params }));
     },
 
     async sheetNow(groupId, pucks) {
