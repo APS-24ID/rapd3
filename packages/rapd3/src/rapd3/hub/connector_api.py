@@ -27,7 +27,7 @@ class RequestOut(BaseModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     change_id: str
-    system: str = Field(description="the connector it was asked of")
+    system: str = Field(description="the system it was asked of, by name")
     record: str = Field(description="the record's kind")
     record_id: str
     group_id: str | None
@@ -123,7 +123,7 @@ class Answer(BaseModel):
 def request_dict(r: ChangeRequest) -> dict:
     return {
         "change_id": r.id,
-        "system": r.connector,
+        "system": r.system or r.connector,
         "record": r.record,
         "record_id": r.record_id,
         "group_id": r.group_id,

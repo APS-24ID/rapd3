@@ -439,6 +439,7 @@ class ChangeRequest(Record):
     record: str  # the record's kind
     record_id: str  # for one to be made, the id it is to have
     action: str  # make, change, retire, restore, or fetch: one the hub lacks
+    system: str | None = None  # the home's name, for people, when it was asked
     name: str | None = None  # what the record is called, for a person
     group_id: str | None = None
     values: dict = field(default_factory=dict)  # the home's fields, as asked for

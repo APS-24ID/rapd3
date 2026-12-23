@@ -70,6 +70,7 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
 .part > p { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--run); text-transform: uppercase; }
 .pager { display: flex; gap: 12px; margin-top: 12px; align-items: center; }
 .problem { color: var(--bad); }
+.problem::first-letter { text-transform: uppercase; }
 @media (max-width: 640px) {
   main { padding: 12px 12px 24px; }
   .hs { display: none; }

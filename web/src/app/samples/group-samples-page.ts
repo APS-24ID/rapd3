@@ -11,6 +11,7 @@ import { RouterLink } from '@angular/router';
 
 import { type Puck, sheetDownload, sheetUpload } from '../api/client';
 import { fullDate } from '../format';
+import { AskedView } from '../groups/asked';
 import { HUB } from '../hub';
 import { RECORDS, follow } from '../live/follow';
 import { together } from '../people/read';
@@ -20,7 +21,7 @@ import { said } from './draft';
 @Component({
   selector: 'r-group-samples-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink],
+  imports: [RouterLink, AskedView],
   template: `
     <main>
       <div class="crumb"><a routerLink="/samples">Samples</a></div>
@@ -36,6 +37,8 @@ import { said } from './draft';
             <a class="btn" [href]="download()" download>Download as a sheet</a>
           </span>
         </div>
+        <p class="sub"><a [routerLink]="['/groups', id()]">The group and its members</a></p>
+        <r-asked [changes]="p.asked" (ended)="reread()" />
         <div class="pucks">
           @for (puck of p.now.draft.pucks; track puck.name) {
             <section class="card" [attr.aria-label]="'Puck ' + puck.name">
@@ -106,8 +109,13 @@ export class GroupSamplesPage {
   private readonly followed = follow(async () => {
     const id = this.id();
     const uploads = this.hub.sheetUploads(id);
-    const { data, seq } = await together(this.hub.group(id), this.hub.sheetNow(id));
-    return { data: { group: data[0], now: data[1], uploads: await uploads }, seq };
+    const { data, seq } = await together(
+      this.hub.group(id),
+      this.hub.sheetNow(id),
+      this.hub.changeRequests({ group_id: id }),
+    );
+    const asked = data[2].filter((c) => ['sample', 'project'].includes(c.record));
+    return { data: { group: data[0], now: data[1], asked, uploads: await uploads }, seq };
   }, RECORDS);
   protected readonly page = computed(() => {
     const got = this.followed.data();
@@ -124,6 +132,10 @@ export class GroupSamplesPage {
       this.id();
       untracked(() => this.followed.restart());
     });
+  }
+
+  protected reread(): void {
+    this.followed.restart();
   }
 
   protected sheet(upload: string): string {

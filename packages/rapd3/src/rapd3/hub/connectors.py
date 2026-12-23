@@ -365,6 +365,7 @@ class Connectors:
         request = ChangeRequest(
             id=new_id(),
             connector=home.source,
+            system=home.said,
             record=home.kind,
             record_id=record_id,
             action=action,
