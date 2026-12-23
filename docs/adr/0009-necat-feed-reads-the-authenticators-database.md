@@ -1,5 +1,7 @@
 # The NE-CAT feed reads the Authenticator's database directly
 
+_Amended 2026-12-23 by ADR 0021: the adapter becomes part of NE-CAT's connector, which also asks the Authenticator for changes made in rapd3, through its HTTP interface only. Its access to the database stays read-only._
+
 *Decided by the maintainer on 2026-12-03. Details in `docs/research/rapd3-people-and-samples.md` section 4.2. Settles item 2 of section 8.2 in `docs/research/rapd3-phase1-plan.md`.*
 
 The NE-CAT adapter in `rapd3-necat` reads users, groups, sessions, projects, samples and pucks straight from the Authenticator's `remote` MongoDB database, not through the Authenticator's HTTP interface. It connects as a user whose custom role, `rapd3_feed`, grants `find` and `changeStream` on those six collections and nothing else. Change streams carry each change as it happens, with their resume tokens kept in the hub's store. A full comparison runs at start-up, whenever a resume token has expired, and nightly. A record deleted on a stream, or missing from a full comparison, is retired in rapd3, never erased.

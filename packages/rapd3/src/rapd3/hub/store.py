@@ -54,6 +54,7 @@ from rapd3.hub.models import (
     Result,
     Sample,
     Session,
+    SheetUpload,
     User,
     Worker,
 )
@@ -196,6 +197,7 @@ INDEXES[Sample] += [
     ([("group_id", ASCENDING), ("_id", DESCENDING)], {}),
     ([("project_id", ASCENDING), ("_id", DESCENDING)], {}),
 ]
+INDEXES[SheetUpload] = [([("group_id", ASCENDING), ("_id", DESCENDING)], {})]
 INDEXES[Change] = [([("record_id", ASCENDING), ("_id", ASCENDING)], {})]
 
 

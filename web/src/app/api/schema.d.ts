@@ -768,6 +768,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups/{group_id}/sample-sheet/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Sheet
+         * @description The draft in an .xlsx sheet, sent as the body. Writes nothing.
+         */
+        post: operations["read_sheet_api_v1_groups__group_id__sample_sheet_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{group_id}/sample-sheet/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Draft
+         * @description What saving a draft would change, and what is wrong with it. Writes nothing.
+         */
+        post: operations["check_draft_api_v1_groups__group_id__sample_sheet_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{group_id}/sample-sheet/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Draft
+         * @description Save what was checked, all together. 409 if the plan would now be another;
+         *     422 if it has errors, unless told to leave those rows out.
+         */
+        post: operations["save_draft_api_v1_groups__group_id__sample_sheet_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{group_id}/sample-sheet/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Sheet
+         * @description A sheet of the group's projects and current pucks, or of the pucks named;
+         *     or a blank one.
+         */
+        get: operations["download_sheet_api_v1_groups__group_id__sample_sheet_download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{group_id}/sample-sheet/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Uploads
+         * @description The sheets saved for the group, newest first.
+         */
+        get: operations["list_uploads_api_v1_groups__group_id__sample_sheet_uploads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{group_id}/sample-sheet/uploads/{upload_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Upload
+         * @description A sheet as it was uploaded.
+         */
+        get: operations["get_upload_api_v1_groups__group_id__sample_sheet_uploads__upload_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/files/{name}": {
         parameters: {
             query?: never;
@@ -1203,6 +1325,58 @@ export interface components {
             total: number;
         };
         /**
+         * Draft
+         * @description Projects, and pucks of samples, that someone means to save.
+         */
+        Draft: {
+            /**
+             * Version
+             * @description of the sheet it was read from
+             */
+            version?: string | null;
+            /**
+             * Taken
+             * @description when its values were taken from rapd3: a blank then means cleared
+             */
+            taken?: string | null;
+            /**
+             * Group Id
+             * @description the group a downloaded sheet was for
+             */
+            group_id?: string | null;
+            /**
+             * Session Id
+             * @description the session its samples are for
+             */
+            session_id?: string | null;
+            /**
+             * Projects
+             * @default []
+             */
+            projects: components["schemas"]["Row"][];
+            /**
+             * Pucks
+             * @default []
+             */
+            pucks: components["schemas"]["Puck"][];
+            /**
+             * Columns
+             * @description tab: field: its column, to name the cell of a problem
+             * @default {}
+             */
+            columns: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            /**
+             * Ignored
+             * @description headings and tabs that rapd3 does not keep
+             * @default []
+             */
+            ignored: string[];
+        };
+        /**
          * EventOut
          * @description One event of the log. Its other fields depend on its kind.
          */
@@ -1356,6 +1530,43 @@ export interface components {
             /** Workers */
             workers: components["schemas"]["WorkerPlace"][];
             queue: components["schemas"]["QueueCounts"];
+        };
+        /**
+         * Item
+         * @description What saving would do to one record.
+         */
+        Item: {
+            /**
+             * Where
+             * @description its row in the draft; none if it has none
+             */
+            where: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "project" | "sample";
+            /**
+             * Id
+             * @description none for a record still to be made
+             */
+            id: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Action
+             * @description set_aside: an earlier filling's sample, kept but no longer current
+             * @enum {string}
+             */
+            action: "create" | "change" | "same" | "retire" | "set_aside";
+            /**
+             * Changes
+             * @description field: [before, after]
+             * @default {}
+             */
+            changes: {
+                [key: string]: unknown[];
+            };
         };
         /** JobOut */
         JobOut: {
@@ -1627,6 +1838,16 @@ export interface components {
             /** Structure Solution Type */
             structure_solution_type?: string | null;
             /**
+             * Collection Strategy
+             * @description how it is to be collected
+             */
+            collection_strategy?: string | null;
+            /**
+             * Collection Energy
+             * @description eV, for its collection
+             */
+            collection_energy?: number | null;
+            /**
              * Processingtoggle
              * @description whether its data are processed
              * @default true
@@ -1759,6 +1980,64 @@ export interface components {
             name: string;
             /** Email */
             email: string | null;
+        };
+        /** Plan */
+        Plan: {
+            /**
+             * Fingerprint
+             * @description give this back to save exactly this
+             */
+            fingerprint: string;
+            /** Items */
+            items: components["schemas"]["Item"][];
+            /** Pucks */
+            pucks: components["schemas"]["PuckPlan"][];
+            /** Problems */
+            problems: components["schemas"]["Problem"][];
+            /** Errors */
+            errors: number;
+            /**
+             * Left Out
+             * @description rows that would not be saved, for their errors
+             */
+            left_out: number;
+            /**
+             * Names
+             * @description project id: its name, for the changes; `new:` and a row is one to be made
+             */
+            names: {
+                [key: string]: string;
+            };
+        };
+        /** Problem */
+        Problem: {
+            /**
+             * Level
+             * @description an error leaves its row out; the others do not
+             * @enum {string}
+             */
+            level: "error" | "warning" | "note";
+            /**
+             * Where
+             * @description `projects/0`, `pucks/1`, `pucks/1/4` or `sheet`: places in the draft
+             */
+            where: string;
+            /** Field */
+            field?: string | null;
+            /** Tab */
+            tab?: string | null;
+            /**
+             * Cell
+             * @description such as `C7`, for a draft read from a sheet
+             */
+            cell?: string | null;
+            /**
+             * Read
+             * @description the value as given
+             */
+            read?: string | null;
+            /** Message */
+            message: string;
         };
         /** Processing */
         Processing: {
@@ -1895,6 +2174,10 @@ export interface components {
             collection_type?: string | null;
             /** Structure Solution Type */
             structure_solution_type?: string | null;
+            /** Collection Strategy */
+            collection_strategy?: string | null;
+            /** Collection Energy */
+            collection_energy?: number | null;
             /** Processingtoggle */
             processingToggle?: boolean | null;
             /** Structuresolutiontoggle */
@@ -1951,6 +2234,16 @@ export interface components {
             /** Structure Solution Type */
             structure_solution_type: string | null;
             /**
+             * Collection Strategy
+             * @description how it is to be collected
+             */
+            collection_strategy: string | null;
+            /**
+             * Collection Energy
+             * @description eV, for its collection
+             */
+            collection_energy: number | null;
+            /**
              * Processingtoggle
              * @description whether its data are processed
              * @default true
@@ -1999,6 +2292,56 @@ export interface components {
              * @description the `before` that gives the next page
              */
             next: string | null;
+        };
+        /** Puck */
+        Puck: {
+            /** Name */
+            name?: string | number | components["schemas"]["Spoilt"] | null;
+            /** Tab */
+            tab?: string | null;
+            /**
+             * Filling
+             * @description `same`: these are corrections to the puck's present samples; `new`: it has been filled again; none: as rapd3 suggests
+             */
+            filling?: ("same" | "new") | null;
+            /**
+             * Samples
+             * @default []
+             */
+            samples: components["schemas"]["SampleRow"][];
+            /**
+             * Keep
+             * @description ids of samples not to retire though not listed
+             * @default []
+             */
+            keep: string[];
+        };
+        /** PuckPlan */
+        PuckPlan: {
+            /** Where */
+            where: string;
+            /** Name */
+            name: string;
+            /**
+             * Filling
+             * @enum {string}
+             */
+            filling: "same" | "new";
+            /**
+             * Suggested
+             * @enum {string}
+             */
+            suggested: "same" | "new";
+            /**
+             * Present
+             * @description its samples in rapd3 now
+             */
+            present: number;
+            /**
+             * With Data
+             * @description and how many of them have data
+             */
+            with_data: number;
         };
         /** QueueCounts */
         QueueCounts: {
@@ -2177,6 +2520,37 @@ export interface components {
              */
             superseded_by: string | null;
         };
+        /**
+         * Row
+         * @description One project or sample as given: a field left out is not given, and one that is
+         *     None is blank.
+         */
+        Row: {
+            /**
+             * Id
+             * @description the record it is, if known
+             */
+            id?: string | null;
+            /**
+             * Row
+             * @description its row in the sheet, from 1
+             */
+            row?: number | null;
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: string | number | components["schemas"]["Spoilt"] | null;
+            };
+            /**
+             * Take
+             * @default {}
+             */
+            take: {
+                [key: string]: "mine" | "theirs";
+            };
+        };
         /** SampleEdit */
         SampleEdit: {
             /** Group Id */
@@ -2289,6 +2663,64 @@ export interface components {
              * @description the `before` that gives the next page
              */
             next: string | null;
+        };
+        /** SampleRow */
+        SampleRow: {
+            /**
+             * Id
+             * @description the record it is, if known
+             */
+            id?: string | null;
+            /**
+             * Row
+             * @description its row in the sheet, from 1
+             */
+            row?: number | null;
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: string | number | components["schemas"]["Spoilt"] | null;
+            };
+            /**
+             * Take
+             * @default {}
+             */
+            take: {
+                [key: string]: "mine" | "theirs";
+            };
+            /**
+             * Position
+             * @description in the puck
+             */
+            position?: number | null;
+        };
+        /** Save */
+        Save: {
+            draft: components["schemas"]["Draft"];
+            /**
+             * Fingerprint
+             * @description of the plan `check` gave
+             */
+            fingerprint: string;
+            /**
+             * Leave Out
+             * @description save the good rows although others have errors
+             * @default false
+             */
+            leave_out: boolean;
+            /** @description the sheet it was read from, to be kept */
+            file?: components["schemas"]["SheetFile"] | null;
+        };
+        /** Saved */
+        Saved: {
+            plan: components["schemas"]["Plan"];
+            /**
+             * Upload Id
+             * @description the kept sheet, if one changed anything
+             */
+            upload_id: string | null;
         };
         /** ServicePlace */
         ServicePlace: {
@@ -2428,6 +2860,34 @@ export interface components {
              */
             next: string | null;
         };
+        /** SheetFile */
+        SheetFile: {
+            /** Name */
+            name: string;
+            /**
+             * Content
+             * Format: base64
+             * @description the sheet, in base64
+             */
+            content: string;
+        };
+        /**
+         * Spoilt
+         * @description A cell whose value is not what was typed, or cannot be read.
+         */
+        Spoilt: {
+            /**
+             * Spoilt
+             * @description what is wrong with it
+             */
+            spoilt: string;
+            /**
+             * Read
+             * @description what it holds
+             * @default
+             */
+            read: string;
+        };
         /**
          * StatusOut
          * @description Every beamline now, and what needs attention (web design, 5.1).
@@ -2467,6 +2927,25 @@ export interface components {
             beta: number;
             /** Gamma */
             gamma: number;
+        };
+        /** UploadOut */
+        UploadOut: {
+            /** Upload Id */
+            upload_id: string;
+            /** At */
+            at: string;
+            /** By */
+            by: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+            /** Sha256 */
+            sha256: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
         };
         /** ValidationError */
         ValidationError: {
@@ -4025,6 +4504,204 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ChangeOut"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_sheet_api_v1_groups__group_id__sample_sheet_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Draft"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_draft_api_v1_groups__group_id__sample_sheet_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_draft_api_v1_groups__group_id__sample_sheet_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Save"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_sheet_api_v1_groups__group_id__sample_sheet_download_get: {
+        parameters: {
+            query?: {
+                blank?: boolean;
+                puck?: string[] | null;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_uploads_api_v1_groups__group_id__sample_sheet_uploads_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_upload_api_v1_groups__group_id__sample_sheet_uploads__upload_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

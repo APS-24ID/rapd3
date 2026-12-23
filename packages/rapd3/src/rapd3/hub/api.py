@@ -38,12 +38,13 @@ from rapd3.bus.redis_bus import WorkerUserNotPrepared
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.files import FileRef
 from rapd3.contract.result import file_sha256
+from rapd3.hub.entry_api import add_entry
 from rapd3.hub.errors import BadSettings, Conflict, JobStateError, NotFound
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
 from rapd3.hub.hub import Hub
 from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
-from rapd3.hub.people_api import add_records
+from rapd3.hub.people_api import _by, add_records
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
 from rapd3.outlet.health import reading as outlet_health
 
@@ -974,6 +975,7 @@ def make_app(
     # Groups, sessions, projects and samples
 
     add_records(api, hub, found)
+    add_entry(api, hub, found, _by)
 
     # Project files
 

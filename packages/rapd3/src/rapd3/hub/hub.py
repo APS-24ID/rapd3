@@ -26,6 +26,7 @@ from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
 from rapd3.hub import overview, signals
+from rapd3.hub.entry import Entry
 from rapd3.hub.errors import (
     BadSettings,
     Conflict,
@@ -109,6 +110,7 @@ class Hub:
         self.clock = clock
         self.listeners: list[Callable[[dict], None]] = []
         self.records = Records(self)  # people and samples
+        self.entry = Entry(self)  # many of them together, as from a sample sheet
 
     # Transactions and events
 

@@ -1,13 +1,13 @@
 # rapd3: the sample sheet, and entering projects, pucks and samples
 
-*Started 2026-12-23. A design, not yet built. It covers NE-CAT's spreadsheet of projects, pucks and samples, uploading it to rapd3, and creating and editing the same information on rapd3's website. The maintainer's decisions are in section 9; everything else is a recommendation.*
+*Started 2026-12-23. The records and the sheet are built (section 10); the web pages, the connector and the changes in other systems are not. It covers NE-CAT's spreadsheet of projects, pucks and samples, uploading it to rapd3, and creating and editing the same information on rapd3's website. The maintainer's decisions are in section 9; everything else is a recommendation.*
 
 References: PS = `rapd3-people-and-samples.md`, P = `rapd3-phase1-plan.md`, W = `rapd3-web-design.md`, ADR = `docs/adr/`. Read from these commits: the Authenticator's `main` at `954266c2`, and remote2's `remote-as` at `9d48715`. Statements about their behaviour come from reading the code, not from running it. All names in examples are made up.
 
 ## 1. Summary
 
 1. **The sheet is remote2's own template**, `remote-as/assets/samplesheet.xlsx`, version 1.2 by its hidden list tab. The Authenticator already imports it. The copy examined is blank: it has headings, lists and instructions, and no group's data.
-2. **Most of it already has a place in rapd3.** Of its 24 columns (19 on the project tab, 5 on each puck tab), 22 map to fields rapd3 has. Two will be added: `collection_strategy` and `collection_energy`.
+2. **Most of it already has a place in rapd3.** Of its 24 columns (19 on the project tab, 5 on each puck tab), 22 map to fields rapd3 had. Two were added: `collection_strategy` and `collection_energy`.
 3. **rapd3 keeps no puck records** (*2026-12-23*). The Authenticator keeps them at NE-CAT. rapd3 needs only the puck's name and position on each sample, as now, so P decision 21 stands.
 4. **What the sheet lacks most** is a ligand for each sample and any identity that survives an edit. It also cannot carry the reference model that DIMPLE needs. The group is not in it either.
 5. **Upload and web entry are one thing.** Reading a sheet fills the same draft that the web grid edits. One check says what would change, and one save writes it, all together. An error can be corrected on the page instead of in Excel.
@@ -162,7 +162,7 @@ Always within the chosen group, in this order:
 
 1. **By id**, if the sheet was downloaded from rapd3. An id that belongs to another group is an error that does not say whose it is.
 2. **Projects by name.** One match is that project; none is a new project; several is a question for the user in the preview.
-3. **Pucks by name**, among the group's current pucks. If any of its samples has a dataset, the preview suggests a *new filling*; otherwise it suggests *correcting this one*. The user can switch. This replaces the Authenticator's 7-day rule with the fact that matters.
+3. **Pucks by name**, among the group's current pucks. If any of its samples has a dataset, the preview suggests a *new filling*; otherwise it suggests *correcting this one*. The user can switch. *As built:* ids from a downloaded sheet that are those of the puck's present samples mean the same filling, data or not. This replaces the Authenticator's 7-day rule with the fact that matters.
 4. **Samples by name within that puck.** The same name in another position is a move and keeps its id. A different name in an occupied position is a different sample, unless the sheet's ids or the user say it was renamed.
 
 ADR 0001's rule stands for feeds: they are matched by id only. Names are used here because a person sees each match before it is saved.
@@ -208,7 +208,7 @@ Each problem carries tab, cell, the value as read, what is wrong and what would 
 
 A sheet from rapd3 has the same tabs and headings, as version 1.3 has them (6.9), and a second hidden tab of ids and the download time. That tab's A2 is left empty, so the Authenticator's importer passes over it, and it takes only the headings it knows. By reading, one file therefore works in both places; this must be tested against the real importer before it is promised.
 
-The sheet must not be filled in by loading and saving the template with a library. Tried with `openpyxl`, that lost every dropdown list and every instruction box, because Excel stored them in a form it does not keep. The cells are filled in the file's own XML instead, as version 1.3 was made. Numbers are written in full; remote2's download rounds cells and resolutions to one decimal.
+The sheet must not be filled in by loading and saving the template with a library. Tried with `openpyxl`, that lost every dropdown list and every instruction box, because Excel stored them in a form it does not keep. *As built*, rapd3 does not use the template at all: it makes the whole workbook, with the same tabs, headings, lists and checks, from code. Its instructions are on a tab of their own, `Help`, instead of in text boxes, and no copy of the template is in the repository. Numbers are written in full; remote2's download rounds cells and resolutions to one decimal.
 
 ### 6.8 Where the records live, and the connector
 
@@ -377,7 +377,7 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 5. The command line.
 6. The connector's interface, its example and tests; then NE-CAT's, supplying records first and carrying changes second, against a test copy of the Authenticator.
 
-**On agreement, amend:** P section 3.1 (uploaded sheets), PS sections 3, 4.1 and 4.2 (collection fields), `GLOSSARY.md` (sample sheet), `GLOSSARY.md` again (home, connector), ADRs 0001 and 0009 (NE-CAT's connector makes changes in the Authenticator, through its HTTP interface only), and a new ADR for the connector.
+**On agreement, amend:** P section 3.1 (uploaded sheets), PS sections 3, 4.1 and 4.2 (collection fields), `GLOSSARY.md` (sample sheet), `GLOSSARY.md` again (home, connector), ADRs 0001 and 0009 (NE-CAT's connector makes changes in the Authenticator, through its HTTP interface only), and a new ADR for the connector. *Done 2026-12-23; the new one is ADR 0021.*
 
 **Tell the Authenticator's maintainers:** `Pdbs` dropped, energy unchecked, partial cells dropped without a message, seven space groups refused. No issue has been filed.
 
@@ -393,3 +393,18 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 6. ~~**When a position is emptied in a corrected puck, retire its sample?**~~ *Decided 2026-12-23:* yes, but never a sample that has data (section 6.4).
 
 Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded file is kept (6.5), and only `.xlsx` is read (6.2).
+
+## 10. As built
+
+*2026-12-23: steps 1, 2, 3 and 5 of section 8.* In `rapd3.hub`: `sheet.py` reads and writes the workbook, `entry.py` checks and saves a draft, `entry_api.py` is the HTTP interface, and `samples_command.py` the command line (`rapd3 samples check`, `save` and `download`). A web grid uses the same `check` and `save`.
+
+- **Space group and element** are checked in what a person gives, not in what a feed sends. A feed's odd value is still what its own system holds, and refusing it would lose the whole record.
+- **A choice is part of the draft**: a puck's `filling`, a sample to `keep`, and `mine` or `theirs` for a field changed on both sides. So it is checked again like everything else.
+- **A plan has a fingerprint** over all it would do and all its problems. Saving works the plan out again within its transaction and refuses if the two differ, as when data has come for a sample that was to be retired.
+- **When rows are left out**, a sample is not retired for a new one that is not saved, and no two samples end up at one position. This can stop a good row, which is then reported.
+- **A sample a sheet cannot show**, because its position is not 1 to 16 or is shared, is never retired for being absent.
+- **Ids are believed only in a sheet from rapd3**, known by its hidden tab. The ids and checksums in a sheet that remote filled in are passed over, and its rows matched by name.
+- **Fields another system keeps** are reported and left alone; asking for the change there waits for the connector.
+- **An upload is kept** when it changed something: the file, its sha256, who, when and counts. Each change in the history names it.
+
+**Not yet checked:** a sheet from rapd3 in Excel itself, and in the Authenticator's real importer. SheetJS, the library that importer reads with, gets the right values from one.
