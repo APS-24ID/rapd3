@@ -67,6 +67,10 @@ ANNOUNCED_LIMIT = 1000  # series whose files were announced before their end was
 REDELIVERED = "already logged; delivered again (after a failover or a crash before XACK)"
 
 
+class TargetAway(redis.ConnectionError):
+    """A signal could not be sent: rapd3's own Redis is away, not the beamline's."""
+
+
 def connect(config: SenderConfig) -> redis.Redis:
     """A client for the master: one fixed server, or the one the sentinels name."""
     options = {
@@ -200,6 +204,10 @@ class Follower:
             self.log.write(record)
             self._saw(stream, entry_id)
             ids.append(entry_id)
+            # Only now that its signal is sent and logged is the held one let go: were
+            # it forgotten before a send that fails, the entry, read again, would find
+            # nothing held and the collection's end would never be sent.
+            self.waiting.pop(record.get("settles"), None)
             if "waiting" in record:
                 held = Waiting.from_dict(stream, entry_id, record["waiting"])
                 self.waiting[held.signal["msg_id"]] = held
@@ -212,14 +220,17 @@ class Follower:
     def _send(self, record: dict[str, Any]) -> None:
         signal = record.get("signal")
         if signal is not None and self.target is not None:
-            record["sent"] = self.target.add(
-                "signals",
-                signal["type"],
-                signal["body"],
-                sender=signal["from"],
-                v=signal["v"],
-                msg_id=signal["msg_id"],
-            )
+            try:
+                record["sent"] = self.target.add(
+                    "signals",
+                    signal["type"],
+                    signal["body"],
+                    sender=signal["from"],
+                    v=signal["v"],
+                    msg_id=signal["msg_id"],
+                )
+            except (redis.ConnectionError, redis.TimeoutError) as e:
+                raise TargetAway(f"rapd3's Redis: {e}") from e
             self.signals_sent += 1
 
     def look_again(self, now: datetime | None = None) -> None:
@@ -306,8 +317,7 @@ class Follower:
             _put(record, reading)
             return record
         msg_id = held.signal["msg_id"]
-        del self.waiting[msg_id]
-        record["settles"] = msg_id
+        record["settles"] = msg_id  # `handle` lets go of it once the signal is sent
         _put(record, settle(self.config, held, files, datetime.now(UTC)))
         return record
 
@@ -446,6 +456,13 @@ class Follower:
                     continue
                 self.step()
                 backoff = 1.0
+            except TargetAway as e:
+                # The entry is neither logged nor acknowledged: it is read again below,
+                # with the beamline's pending entries, and its signal sent then.
+                log.warning("could not send a signal (%s); retrying in %.0f s", e, backoff)
+                stop.wait(backoff)
+                backoff = min(backoff * 2, MAX_BACKOFF_S)
+                drained = False
             except (redis.ConnectionError, redis.TimeoutError) as e:
                 log.warning("lost the beamline's Redis (%s); retrying in %.0f s", e, backoff)
                 self.beat("cannot reach the beamline's Redis")

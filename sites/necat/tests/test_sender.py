@@ -648,6 +648,9 @@ class Flaky:
             raise redis.ConnectionError("rapd3's Redis is away")
         return self.bus.add(*args, **kw)
 
+    def __getattr__(self, name):  # all else is the message layer's own
+        return getattr(self.bus, name)
+
 
 def sending(server, tmp_path, target):
     data = example(tmp_path)
@@ -1286,6 +1289,38 @@ def test_files_that_failed_end_the_collection_aborted_with_the_reason(told):
     (_, _, last) = told.bus.entries("signals")
     assert last.body["state"] == "aborted"
     assert last.body["reason"] == "files not written: ERROR-missing"
+
+
+def test_a_runs_end_that_could_not_be_sent_is_sent_when_its_files_entry_is_read_again(told):
+    told.say(*RUN, RUN_END)
+    told.f.target = Flaky(told.bus)  # rapd3's Redis is away as the files are announced
+    with pytest.raises(redis.ConnectionError):
+        told.say(files("files_ready", master_file="/data/project_x/other_name.nxs"))
+    assert told.ended() == [] and len(told.f.waiting) == 1  # not sent, so still held
+    told.f.drain_pending()  # as `run` does after a send that failed
+    assert told.ended() == [("complete", "S1", "project_x/other_name.nxs")]
+    assert told.f.waiting == {}
+    assert told.r.xpending(STREAM, "rapd3-sender")["pending"] == 0
+
+
+def test_run_goes_on_after_a_signal_could_not_be_sent(server, tmp_path):
+    from rapd3.bus import LocalBus
+
+    bus = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+    f = sending(server, tmp_path, Flaky(bus))
+    client(server).xadd(STREAM, REQUESTED)
+    stop = threading.Event()
+    thread = threading.Thread(target=f.run, args=(stop,))
+    thread.start()
+    for _ in range(500):
+        if f.signals_sent:
+            break
+        stop.wait(0.01)
+    stop.set()
+    thread.join(timeout=5)
+    f.log.close()
+    assert [m.body["state"] for m in bus.entries("signals")] == ["anticipated"]
+    assert client(server).xpending(STREAM, "rapd3-sender")["pending"] == 0
 
 
 def test_a_signal_held_for_its_files_is_held_again_after_a_restart(told):
