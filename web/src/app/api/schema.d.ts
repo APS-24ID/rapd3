@@ -119,7 +119,8 @@ export interface paths {
          * List Datasets
          * @description Datasets, newest first. `next`, when there may be more, is the `before`
          *     that gives the next page. `sample_id` and `kind` find a sample's snapshots or
-         *     runs, as a run's page links to the snapshots of its sample (ADR 0018).
+         *     runs, as a run's page links to the snapshots of its sample (ADR 0018);
+         *     `project_id` finds the datasets of a project's samples.
          */
         get: operations["list_datasets_api_v1_datasets_get"];
         put?: never;
@@ -327,6 +328,438 @@ export interface paths {
         };
         /** Get Result File */
         get: operations["get_result_file_api_v1_results__result_id__files__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read All Group
+         * @description Groups, newest first.
+         */
+        get: operations["read_all_group_api_v1_groups_get"];
+        put?: never;
+        /**
+         * Make Group
+         * @description Make a group.
+         */
+        post: operations["make_group_api_v1_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Group
+         * @description One group.
+         */
+        get: operations["read_group_api_v1_groups__record_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Group
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         */
+        patch: operations["edit_group_api_v1_groups__record_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/groups/{record_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire Group
+         * @description Offer it for no new work.
+         */
+        post: operations["retire_group_api_v1_groups__record_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{record_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Group
+         * @description Bring it back into use.
+         */
+        post: operations["restore_group_api_v1_groups__record_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{record_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Group
+         * @description Every change to it, oldest first.
+         */
+        get: operations["history_group_api_v1_groups__record_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read All Session
+         * @description Sessions, newest first.
+         */
+        get: operations["read_all_session_api_v1_sessions_get"];
+        put?: never;
+        /**
+         * Make Session
+         * @description Make a session.
+         */
+        post: operations["make_session_api_v1_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Session
+         * @description One session.
+         */
+        get: operations["read_session_api_v1_sessions__record_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Session
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         */
+        patch: operations["edit_session_api_v1_sessions__record_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/sessions/{record_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire Session
+         * @description Offer it for no new work.
+         */
+        post: operations["retire_session_api_v1_sessions__record_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{record_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Session
+         * @description Bring it back into use.
+         */
+        post: operations["restore_session_api_v1_sessions__record_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{record_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Session
+         * @description Every change to it, oldest first.
+         */
+        get: operations["history_session_api_v1_sessions__record_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read All Project
+         * @description Projects, newest first.
+         */
+        get: operations["read_all_project_api_v1_projects_get"];
+        put?: never;
+        /**
+         * Make Project
+         * @description Make a project.
+         */
+        post: operations["make_project_api_v1_projects_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Project
+         * @description One project.
+         */
+        get: operations["read_project_api_v1_projects__record_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Project
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         */
+        patch: operations["edit_project_api_v1_projects__record_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{record_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire Project
+         * @description Offer it for no new work.
+         */
+        post: operations["retire_project_api_v1_projects__record_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{record_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Project
+         * @description Bring it back into use.
+         */
+        post: operations["restore_project_api_v1_projects__record_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{record_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Project
+         * @description Every change to it, oldest first.
+         */
+        get: operations["history_project_api_v1_projects__record_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read All Sample
+         * @description Samples, newest first.
+         */
+        get: operations["read_all_sample_api_v1_samples_get"];
+        put?: never;
+        /**
+         * Make Sample
+         * @description Make a sample.
+         */
+        post: operations["make_sample_api_v1_samples_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Sample
+         * @description One sample.
+         */
+        get: operations["read_sample_api_v1_samples__record_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Sample
+         * @description Change the fields given; one given as null goes back to its default. The fields its feed keeps (`fed`) are refused (409).
+         */
+        patch: operations["edit_sample_api_v1_samples__record_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/samples/{record_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire Sample
+         * @description Offer it for no new work.
+         */
+        post: operations["retire_sample_api_v1_samples__record_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{record_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Sample
+         * @description Bring it back into use.
+         */
+        post: operations["restore_sample_api_v1_samples__record_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{record_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Sample
+         * @description Every change to it, oldest first.
+         */
+        get: operations["history_sample_api_v1_samples__record_id__history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -618,6 +1051,33 @@ export interface components {
             by: string;
         };
         /**
+         * ChangeOut
+         * @description One change to a record, with each field's value before and after.
+         */
+        ChangeOut: {
+            /** At */
+            at: string;
+            /**
+             * By
+             * @description who or what made it: a person or a feed
+             */
+            by: {
+                [key: string]: unknown;
+            };
+            /**
+             * Action
+             * @description created, changed, retired or restored
+             */
+            action: string;
+            /**
+             * Changes
+             * @description field: [before, after]
+             */
+            changes: {
+                [key: string]: unknown[];
+            };
+        };
+        /**
          * Coming
          * @description A dataset its sender says is about to be collected.
          */
@@ -779,6 +1239,70 @@ export interface components {
             format: string;
             /** Where */
             where: components["schemas"]["OnHub"] | components["schemas"]["OnStorage"];
+        };
+        /** GroupEdit */
+        GroupEdit: {
+            /** Group Name */
+            group_name?: string | null;
+            /** Short Name */
+            short_name?: string | null;
+            /** Institution */
+            institution?: string | null;
+            /** Inst Short */
+            inst_short?: string | null;
+            /** Status */
+            status?: ("ACTIVE" | "INACTIVE") | null;
+        };
+        /**
+         * GroupOut
+         * @description A research group: it owns sessions, projects and samples, and decides who sees them.
+         */
+        GroupOut: {
+            /** Group Name */
+            group_name: string;
+            /** Short Name */
+            short_name: string | null;
+            /** Institution */
+            institution: string | null;
+            /** Inst Short */
+            inst_short: string | null;
+            /**
+             * Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "INACTIVE";
+            /**
+             * Source
+             * @description the feed it came from; none if made in rapd3
+             */
+            source: string | null;
+            /**
+             * Fed
+             * @description the fields its feed keeps, which rapd3 cannot edit
+             */
+            fed: string[];
+            /**
+             * Retired
+             * @description when it was retired; none if in use
+             */
+            retired: string | null;
+            /** Created */
+            created: string;
+            /** Updated */
+            updated: string;
+            /** Group Id */
+            group_id: string;
+        };
+        /** GroupPage */
+        GroupPage: {
+            /** Groups */
+            groups: components["schemas"]["GroupOut"][];
+            /**
+             * Next
+             * @description the `before` that gives the next page
+             */
+            next: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -996,6 +1520,23 @@ export interface components {
             /** Last */
             last?: number | null;
         };
+        /** NewGroup */
+        NewGroup: {
+            /** Group Name */
+            group_name: string;
+            /** Short Name */
+            short_name?: string | null;
+            /** Institution */
+            institution?: string | null;
+            /** Inst Short */
+            inst_short?: string | null;
+            /**
+             * Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "INACTIVE";
+        };
         /** NewJob */
         NewJob: {
             /** Pipeline */
@@ -1039,6 +1580,151 @@ export interface components {
              * @description the wrong result this job corrects
              */
             supersedes?: string | null;
+        };
+        /** NewProject */
+        NewProject: {
+            /** Group Id */
+            group_id: string;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Status
+             * @default CREATED
+             */
+            status: string;
+            /** Comments */
+            comments?: string | null;
+            /** Project Priority */
+            project_priority?: number | null;
+            /**
+             * Protein Seq
+             * @description the target's sequences
+             * @default []
+             */
+            protein_seq: string[];
+            /**
+             * Pdbs
+             * @description PDB codes of related structures
+             * @default []
+             */
+            pdbs: string[];
+            /** Ligand */
+            ligand?: string | null;
+            /**
+             * Element
+             * @description the anomalous scatterer
+             */
+            element?: string | null;
+            /** Spacegroup */
+            spacegroup?: string | null;
+            unit_cell?: components["schemas"]["UnitCell"] | null;
+            /** Min Res */
+            min_res?: number | null;
+            /** Required Res */
+            required_res?: number | null;
+            /** Collection Type */
+            collection_type?: string | null;
+            /** Structure Solution Type */
+            structure_solution_type?: string | null;
+            /**
+             * Processingtoggle
+             * @description whether its data are processed
+             * @default true
+             */
+            processingToggle: boolean;
+            /**
+             * Structuresolutiontoggle
+             * @description whether structures are solved
+             * @default true
+             */
+            structureSolutionToggle: boolean;
+            /**
+             * Session Ids
+             * @description the sessions it was planned for
+             * @default []
+             */
+            session_ids: string[];
+        };
+        /** NewSample */
+        NewSample: {
+            /** Group Id */
+            group_id: string;
+            /** Project Id */
+            project_id?: string | null;
+            /** Sample Name */
+            sample_name: string;
+            /** Puck Name */
+            puck_name?: string | null;
+            /** Puck Pos */
+            puck_pos?: string | null;
+            /**
+             * Status
+             * @default CREATED
+             * @enum {string}
+             */
+            status: "CREATED" | "LOADED" | "QUEUED" | "SKIPPED" | "SCREENED" | "COLLECTED";
+            /**
+             * Current
+             * @default true
+             */
+            current: boolean;
+            /** Conditions */
+            conditions?: string | null;
+            /**
+             * Comments
+             * @default []
+             */
+            comments: string[];
+            /** Experiment Mode */
+            experiment_mode?: string | null;
+            /** Sample Priority */
+            sample_priority?: number | null;
+            /**
+             * Session Ids
+             * @description the sessions it was planned or shipped for
+             * @default []
+             */
+            session_ids: string[];
+            /** Ligand */
+            ligand?: string | null;
+            /**
+             * Group Label
+             * @description samples whose datasets belong together
+             */
+            group_label?: string | null;
+        };
+        /** NewSession */
+        NewSession: {
+            /** Group Id */
+            group_id: string;
+            /** Session Number */
+            session_number?: number | null;
+            /** Beamline */
+            beamline?: string | null;
+            /** Start Time */
+            start_time?: string | null;
+            /** End Time */
+            end_time?: string | null;
+            /**
+             * Status
+             * @default CREATED
+             */
+            status: string;
+            /**
+             * Proprietary
+             * @default false
+             */
+            proprietary: boolean;
+            /**
+             * Filespace
+             * @description where its data are written
+             */
+            filespace?: string | null;
+            /**
+             * Support Id
+             * @description the staff member supporting it
+             */
+            support_id?: string | null;
         };
         /** OnHub */
         OnHub: {
@@ -1175,6 +1861,168 @@ export interface components {
             /**
              * Next
              * @description the `before` of the next page; none on the last
+             */
+            next: string | null;
+        };
+        /** ProjectEdit */
+        ProjectEdit: {
+            /** Group Id */
+            group_id?: string | null;
+            /** Project Name */
+            project_name?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Comments */
+            comments?: string | null;
+            /** Project Priority */
+            project_priority?: number | null;
+            /** Protein Seq */
+            protein_seq?: string[] | null;
+            /** Pdbs */
+            pdbs?: string[] | null;
+            /** Ligand */
+            ligand?: string | null;
+            /** Element */
+            element?: string | null;
+            /** Spacegroup */
+            spacegroup?: string | null;
+            unit_cell?: components["schemas"]["UnitCell"] | null;
+            /** Min Res */
+            min_res?: number | null;
+            /** Required Res */
+            required_res?: number | null;
+            /** Collection Type */
+            collection_type?: string | null;
+            /** Structure Solution Type */
+            structure_solution_type?: string | null;
+            /** Processingtoggle */
+            processingToggle?: boolean | null;
+            /** Structuresolutiontoggle */
+            structureSolutionToggle?: boolean | null;
+            /** Session Ids */
+            session_ids?: string[] | null;
+        };
+        /**
+         * ProjectFileOut
+         * @description A file of a project, such as a model: kept by the hub, never changed.
+         */
+        ProjectFileOut: {
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @description model, sequence, free_set or other
+             */
+            kind: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /** Added */
+            added: string;
+            /**
+             * Goes With
+             * @description the project file it is kept for
+             */
+            goes_with: string | null;
+        };
+        /**
+         * ProjectOut
+         * @description A group's study of one target, and what is known about it.
+         */
+        ProjectOut: {
+            /** Group Id */
+            group_id: string;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Status
+             * @default CREATED
+             */
+            status: string;
+            /** Comments */
+            comments: string | null;
+            /** Project Priority */
+            project_priority: number | null;
+            /**
+             * Protein Seq
+             * @description the target's sequences
+             * @default []
+             */
+            protein_seq: string[];
+            /**
+             * Pdbs
+             * @description PDB codes of related structures
+             * @default []
+             */
+            pdbs: string[];
+            /** Ligand */
+            ligand: string | null;
+            /**
+             * Element
+             * @description the anomalous scatterer
+             */
+            element: string | null;
+            /** Spacegroup */
+            spacegroup: string | null;
+            unit_cell: components["schemas"]["UnitCell"] | null;
+            /** Min Res */
+            min_res: number | null;
+            /** Required Res */
+            required_res: number | null;
+            /** Collection Type */
+            collection_type: string | null;
+            /** Structure Solution Type */
+            structure_solution_type: string | null;
+            /**
+             * Processingtoggle
+             * @description whether its data are processed
+             * @default true
+             */
+            processingToggle: boolean;
+            /**
+             * Structuresolutiontoggle
+             * @description whether structures are solved
+             * @default true
+             */
+            structureSolutionToggle: boolean;
+            /**
+             * Session Ids
+             * @description the sessions it was planned for
+             * @default []
+             */
+            session_ids: string[];
+            /**
+             * Source
+             * @description the feed it came from; none if made in rapd3
+             */
+            source: string | null;
+            /**
+             * Fed
+             * @description the fields its feed keeps, which rapd3 cannot edit
+             */
+            fed: string[];
+            /**
+             * Retired
+             * @description when it was retired; none if in use
+             */
+            retired: string | null;
+            /** Created */
+            created: string;
+            /** Updated */
+            updated: string;
+            /** Project Id */
+            project_id: string;
+        };
+        /** ProjectPage */
+        ProjectPage: {
+            /** Projects */
+            projects: components["schemas"]["ProjectOut"][];
+            /**
+             * Next
+             * @description the `before` that gives the next page
              */
             next: string | null;
         };
@@ -1355,6 +2203,119 @@ export interface components {
              */
             superseded_by: string | null;
         };
+        /** SampleEdit */
+        SampleEdit: {
+            /** Group Id */
+            group_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Sample Name */
+            sample_name?: string | null;
+            /** Puck Name */
+            puck_name?: string | null;
+            /** Puck Pos */
+            puck_pos?: string | null;
+            /** Status */
+            status?: ("CREATED" | "LOADED" | "QUEUED" | "SKIPPED" | "SCREENED" | "COLLECTED") | null;
+            /** Current */
+            current?: boolean | null;
+            /** Conditions */
+            conditions?: string | null;
+            /** Comments */
+            comments?: string[] | null;
+            /** Experiment Mode */
+            experiment_mode?: string | null;
+            /** Sample Priority */
+            sample_priority?: number | null;
+            /** Session Ids */
+            session_ids?: string[] | null;
+            /** Ligand */
+            ligand?: string | null;
+            /** Group Label */
+            group_label?: string | null;
+        };
+        /**
+         * SampleOut
+         * @description One holder position of a group's material, such as a loop in a puck.
+         */
+        SampleOut: {
+            /** Group Id */
+            group_id: string;
+            /** Project Id */
+            project_id: string | null;
+            /** Sample Name */
+            sample_name: string;
+            /** Puck Name */
+            puck_name: string | null;
+            /** Puck Pos */
+            puck_pos: string | null;
+            /**
+             * Status
+             * @default CREATED
+             * @enum {string}
+             */
+            status: "CREATED" | "LOADED" | "QUEUED" | "SKIPPED" | "SCREENED" | "COLLECTED";
+            /**
+             * Current
+             * @default true
+             */
+            current: boolean;
+            /** Conditions */
+            conditions: string | null;
+            /**
+             * Comments
+             * @default []
+             */
+            comments: string[];
+            /** Experiment Mode */
+            experiment_mode: string | null;
+            /** Sample Priority */
+            sample_priority: number | null;
+            /**
+             * Session Ids
+             * @description the sessions it was planned or shipped for
+             * @default []
+             */
+            session_ids: string[];
+            /** Ligand */
+            ligand: string | null;
+            /**
+             * Group Label
+             * @description samples whose datasets belong together
+             */
+            group_label: string | null;
+            /**
+             * Source
+             * @description the feed it came from; none if made in rapd3
+             */
+            source: string | null;
+            /**
+             * Fed
+             * @description the fields its feed keeps, which rapd3 cannot edit
+             */
+            fed: string[];
+            /**
+             * Retired
+             * @description when it was retired; none if in use
+             */
+            retired: string | null;
+            /** Created */
+            created: string;
+            /** Updated */
+            updated: string;
+            /** Sample Id */
+            sample_id: string;
+        };
+        /** SamplePage */
+        SamplePage: {
+            /** Samples */
+            samples: components["schemas"]["SampleOut"][];
+            /**
+             * Next
+             * @description the `before` that gives the next page
+             */
+            next: string | null;
+        };
         /** ServicePlace */
         ServicePlace: {
             /**
@@ -1405,6 +2366,94 @@ export interface components {
             /** Hosts */
             hosts: string[];
         };
+        /** SessionEdit */
+        SessionEdit: {
+            /** Group Id */
+            group_id?: string | null;
+            /** Session Number */
+            session_number?: number | null;
+            /** Beamline */
+            beamline?: string | null;
+            /** Start Time */
+            start_time?: string | null;
+            /** End Time */
+            end_time?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Proprietary */
+            proprietary?: boolean | null;
+            /** Filespace */
+            filespace?: string | null;
+            /** Support Id */
+            support_id?: string | null;
+        };
+        /**
+         * SessionOut
+         * @description A group's block of time at a beamline.
+         */
+        SessionOut: {
+            /** Group Id */
+            group_id: string;
+            /** Session Number */
+            session_number: number | null;
+            /** Beamline */
+            beamline: string | null;
+            /** Start Time */
+            start_time: string | null;
+            /** End Time */
+            end_time: string | null;
+            /**
+             * Status
+             * @default CREATED
+             */
+            status: string;
+            /**
+             * Proprietary
+             * @default false
+             */
+            proprietary: boolean;
+            /**
+             * Filespace
+             * @description where its data are written
+             */
+            filespace: string | null;
+            /**
+             * Support Id
+             * @description the staff member supporting it
+             */
+            support_id: string | null;
+            /**
+             * Source
+             * @description the feed it came from; none if made in rapd3
+             */
+            source: string | null;
+            /**
+             * Fed
+             * @description the fields its feed keeps, which rapd3 cannot edit
+             */
+            fed: string[];
+            /**
+             * Retired
+             * @description when it was retired; none if in use
+             */
+            retired: string | null;
+            /** Created */
+            created: string;
+            /** Updated */
+            updated: string;
+            /** Session Id */
+            session_id: string;
+        };
+        /** SessionPage */
+        SessionPage: {
+            /** Sessions */
+            sessions: components["schemas"]["SessionOut"][];
+            /**
+             * Next
+             * @description the `before` that gives the next page
+             */
+            next: string | null;
+        };
         /**
          * StatusOut
          * @description Every beamline now, and what needs attention (web design, 5.1).
@@ -1429,6 +2478,21 @@ export interface components {
              */
             oldest_waiting: string | null;
             attention: components["schemas"]["Attention"];
+        };
+        /** UnitCell */
+        UnitCell: {
+            /** A */
+            a: number;
+            /** B */
+            b: number;
+            /** C */
+            c: number;
+            /** Alpha */
+            alpha: number;
+            /** Beta */
+            beta: number;
+            /** Gamma */
+            gamma: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1654,6 +2718,7 @@ export interface operations {
                 beamline?: string | null;
                 session_id?: string | null;
                 sample_id?: string | null;
+                project_id?: string | null;
                 kind?: string | null;
                 since?: string | null;
                 before?: string | null;
@@ -1789,6 +2854,7 @@ export interface operations {
                 beamline?: string | null;
                 session_id?: string | null;
                 sample_id?: string | null;
+                project_id?: string | null;
                 kind?: string | null;
                 since?: string | null;
                 before?: string | null;
@@ -2091,6 +3157,912 @@ export interface operations {
             };
         };
     };
+    read_all_group_api_v1_groups_get: {
+        parameters: {
+            query?: {
+                include_retired?: boolean;
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_group_api_v1_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewGroup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_group_api_v1_groups__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_group_api_v1_groups__record_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retire_group_api_v1_groups__record_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_group_api_v1_groups__record_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_group_api_v1_groups__record_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_all_session_api_v1_sessions_get: {
+        parameters: {
+            query?: {
+                include_retired?: boolean;
+                before?: string | null;
+                limit?: number;
+                group_id?: string | null;
+                beamline?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_session_api_v1_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_session_api_v1_sessions__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_session_api_v1_sessions__record_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retire_session_api_v1_sessions__record_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_session_api_v1_sessions__record_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_session_api_v1_sessions__record_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_all_project_api_v1_projects_get: {
+        parameters: {
+            query?: {
+                include_retired?: boolean;
+                before?: string | null;
+                limit?: number;
+                group_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_project_api_v1_projects_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProject"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_project_api_v1_projects__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_project_api_v1_projects__record_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retire_project_api_v1_projects__record_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_project_api_v1_projects__record_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_project_api_v1_projects__record_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_all_sample_api_v1_samples_get: {
+        parameters: {
+            query?: {
+                include_retired?: boolean;
+                before?: string | null;
+                limit?: number;
+                group_id?: string | null;
+                project_id?: string | null;
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamplePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_sample_api_v1_samples_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSample"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_sample_api_v1_samples__record_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_sample_api_v1_samples__record_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SampleEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retire_sample_api_v1_samples__record_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_sample_api_v1_samples__record_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_sample_api_v1_samples__record_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_project_file_api_v1_projects__project_id__files__name__get: {
         parameters: {
             query?: never;
@@ -2177,9 +4149,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["ProjectFileOut"][];
                 };
             };
             /** @description Validation Error */

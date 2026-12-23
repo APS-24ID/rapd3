@@ -180,7 +180,7 @@ describe('the dataset page', () => {
     hub.reads = [{ data: { ...processing([]), dataset: snapshot }, seq: 3 }];
     const later = dataset({ dataset_id: 'r2', created: '2026-12-21T20:50:00+00:00' });
     const earlier = dataset({ dataset_id: 'r1', created: '2026-12-21T19:56:00+00:00' });
-    hub.samples.set('sample-1/run', { data: { datasets: [later, earlier], next: null }, seq: 3 });
+    hub.sampleDatasets.set('sample-1/run', { data: { datasets: [later, earlier], next: null }, seq: 3 });
     const { page, card, settle } = await open(hub);
     await settle();
     expect(page.textContent).toContain('Snapshot · 2 images: 290° and 380°, 1° each');
@@ -193,7 +193,7 @@ describe('the dataset page', () => {
     const hub = new FakeHub();
     const run = dataset({ sample_id: 'sample-1', created: '2026-12-21T20:30:00+00:00' });
     hub.reads = [{ data: { ...processing([]), dataset: run }, seq: 3 }];
-    hub.samples.set('sample-1/snapshot', { data: { datasets: [], next: null }, seq: 3 });
+    hub.sampleDatasets.set('sample-1/snapshot', { data: { datasets: [], next: null }, seq: 3 });
     const { page, card, settle } = await open(hub);
     await settle();
     expect(page.textContent).not.toContain('Snapshot ·');

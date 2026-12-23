@@ -26,6 +26,13 @@ from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
 from rapd3.hub import overview, signals
+from rapd3.hub.errors import (
+    BadSettings,
+    Conflict,
+    JobStateError,
+    NotFound,
+    StaleReport,
+)
 from rapd3.hub.models import (
     Anticipation,
     Dataset,
@@ -35,9 +42,11 @@ from rapd3.hub.models import (
     Location,
     ProjectFile,
     Result,
+    Sample,
     Worker,
     oid,
 )
+from rapd3.hub.records import Records
 from rapd3.hub.store import Store, Tx
 from rapd3.ids import new_id
 from rapd3.runner.pipeline import find_pipeline, needs, required
@@ -54,33 +63,7 @@ DEFAULT_TIME_LIMIT_S = 3600.0
 
 T = TypeVar("T")
 
-
-class HubError(Exception):
-    pass
-
-
-class NotFound(HubError):
-    pass
-
-
-class JobStateError(HubError):
-    """The change does not apply to a job in its present condition."""
-
-
-class StaleReport(HubError):
-    """A report about an attempt the sender does not hold: dropped, with a warning."""
-
-
-class BadSettings(HubError, ValueError):
-    pass
-
-
-class Conflict(HubError):
-    """The change would contradict what the hub already holds."""
-
-
 PROJECT_FILE_KINDS = frozenset({"model", "sequence", "free_set", "other"})
-
 
 # What a dataset's events carry of its meta.
 EVENT_META = ("beamline", "series_unique_id", "expected_frames", "frames_written")
@@ -125,6 +108,7 @@ class Hub:
         self.project_id = project_id
         self.clock = clock
         self.listeners: list[Callable[[dict], None]] = []
+        self.records = Records(self)  # people and samples
 
     # Transactions and events
 
@@ -253,6 +237,7 @@ class Hub:
         beamline: str | None = None,
         session_id: str | None = None,
         sample_id: str | None = None,
+        project_id: str | None = None,
         kind: str | None = None,
         since: str | None = None,
         before: str | None = None,
@@ -277,6 +262,9 @@ class Hub:
 
         def body(tx: Tx) -> list[Dataset]:
             where = list(clauses)
+            if project_id:  # a dataset is a project's by its sample
+                samples = [s.id for s in tx.find(Sample, {"project_id": project_id})]
+                where.append({"meta.sample_id": {"$in": samples}})
             if before:
                 last = tx.get(Dataset, before)
                 if last is None:

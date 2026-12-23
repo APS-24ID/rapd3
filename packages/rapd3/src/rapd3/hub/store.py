@@ -39,15 +39,22 @@ from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
 from rapd3.hub.models import (
+    PEOPLE,
     RECORDS,
     Anticipation,
+    Change,
     Dataset,
     Event,
     Job,
     LedgerEntry,
+    Membership,
+    Project,
     ProjectFile,
     Record,
     Result,
+    Sample,
+    Session,
+    User,
     Worker,
 )
 
@@ -161,6 +168,35 @@ INDEXES: dict[type[Record], list[tuple[list[tuple[str, int]], dict]]] = {
         ),
     ],
 }
+
+# A feed's own id names one record of a kind.
+for _cls in PEOPLE.values():
+    INDEXES[_cls] = [
+        (
+            [("source", ASCENDING), ("source_id", ASCENDING)],
+            {"unique": True, "partialFilterExpression": {"source": {"$type": "string"}}},
+        )
+    ]
+INDEXES[User].append(
+    (
+        [("subject", ASCENDING)],
+        {"unique": True, "partialFilterExpression": {"subject": {"$type": "string"}}},
+    )
+)
+INDEXES[Membership] += [
+    ([("user_id", ASCENDING), ("group_id", ASCENDING)], {"unique": True}),
+    ([("group_id", ASCENDING)], {}),
+]
+INDEXES[Session] += [
+    ([("group_id", ASCENDING), ("_id", DESCENDING)], {}),
+    ([("beamline", ASCENDING), ("_id", DESCENDING)], {}),
+]
+INDEXES[Project].append(([("group_id", ASCENDING), ("_id", DESCENDING)], {}))
+INDEXES[Sample] += [
+    ([("group_id", ASCENDING), ("_id", DESCENDING)], {}),
+    ([("project_id", ASCENDING), ("_id", DESCENDING)], {}),
+]
+INDEXES[Change] = [([("record_id", ASCENDING), ("_id", ASCENDING)], {})]
 
 
 def mongo_password(user: str | None, path: Path | None = None) -> str | None:

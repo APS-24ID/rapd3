@@ -34,6 +34,7 @@ npm run client         # after changing the hub's API: the typed client again
 | `src/app/status/` | Beamline status, the start page: each beamline's newest datasets, and what needs attention |
 | `src/app/datasets/` | Every dataset with its processing, newest first, a page at a time |
 | `src/app/jobs/` | What runs, what waits and why, and the last day's jobs without a result |
+| `src/app/people/` | Sessions and projects: their lists, and a page for each with its datasets and samples |
 | `src/app/ui/rows.ts` | Datasets as rows, each with its pipelines' latest jobs and what they found |
 | `src/app/dataset/` | A dataset with its processing, live: its state is a pure function of the read and the events after it (`dataset-state.ts`) |
 | `src/testing/` | Made-up records in the hub's shapes, and a fake hub and streams |

@@ -190,7 +190,7 @@ Field names are the Authenticator's (decision 8). Every record also carries the 
 | Kind | Fields | Left out, and why |
 |---|---|---|
 | User | `user_name`, `short_name`, `email`, `staff`, `status`, sign-in subject | `role`: in the data but not the Authenticator's schema, and rapd3 decides access from `staff` and membership. Passwords, phone, SMS, `login_attempts`: rapd3 stores no credentials. `group_ids`, `group_names`: membership is its own record. POSIX ids: not used in phase 1. |
-| Membership | `user_id`, `group_id`, `role` (`member`, `pi`, `contact`) | Replaces `group.user_ids`, `user.group_ids`, `pi_id` and `contact_id`. |
+| Membership | `user_id`, `group_id`, `roles` (`member`, `pi`, `contact`) | Replaces `group.user_ids`, `user.group_ids`, `pi_id` and `contact_id`. |
 | Group | `group_name`, `short_name`, `institution`, `inst_short`, `status` | All id lists (derived); `dewar_names`, `puck_names`, `upload_ids` (shipping stays with NE-CAT); `posix_name`, `gid_number` (not used in phase 1, but see section 6); `last_login`. |
 | Session | `session_number`, `beamline`, `start_time`, `end_time`, `group_id`, `status`, `proprietary`, `filespace`, `support_id` | `group_name`, `support_name` (copies). `request_id` (never set). `chat_messages` is remote2's. `status` and `proprietary` are kept although no session uses them yet. |
 | Project | `project_name`, `group_id`, `status`, `comments`, `project_priority`, `protein_seq`, `pdbs`, `ligand`, `element`, `spacegroup`, `unit_cell`, `min_res`, `required_res`, `collection_type`, `structure_solution_type`, `processingToggle`, `structureSolutionToggle`, `session_ids` | "How to collect" fields; `sample_ids`, `result_ids`, `upload_ids` (derived or replaced by project files); `sha1`. |
@@ -199,6 +199,8 @@ Field names are the Authenticator's (decision 8). Every record also carries the 
 | Crystal | `sample_id`, `label` | As in the design note, section 5.9. |
 
 `group_id` stays on the sample as well as on its project because a sample can exist before it is placed in a project, and access is decided by group.
+
+*As built (2026-12-22, `rapd3.hub.people` and `rapd3.hub.records`):* the six kinds above other than project files, which were there already, and crystals, which wait for a signal that names one. Four things differ from the table. A membership has `roles`, a list, since one person can be both PI and contact. A record's history is a `Change` for each change, with the values before and after; its event names only the fields, because the event log is read more widely. A record made here cannot move to another group. The time of the last feed is not kept: a feed that sends the same again writes nothing. Users and memberships have no HTTP address, and access by group is not enforced, until sign-in is on.
 
 ### 4.2 The NE-CAT feed
 

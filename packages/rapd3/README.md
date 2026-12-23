@@ -325,6 +325,18 @@ token once; the hub keeps only its hash. A worker uploads a result's files with
 `PUT /jobs/{id}/{attempt}/files/{name}` and its token, which works only for the
 job it holds. Reads never wait on writes: each reads one snapshot of the database.
 
+**People and samples** (`rapd3.hub.records`, their fields in `rapd3.hub.people`).
+`/groups`, `/sessions`, `/projects` and `/samples` each take `GET` (a list, filtered
+by `group_id` and, where it applies, `project_id`, `session_id` or `beamline`) and
+`POST`; `/{id}` takes `GET` and `PATCH`, and has `POST /{id}/retire` and `/restore`
+and `GET /{id}/history`, every change with the values before and after, and who made
+it. Records are retired, never deleted. A record a feed sent (`Records.feed`) names
+the fields its feed keeps in `fed`: those are refused to anyone else, and the rest
+can be edited here. `GET /datasets` and `/processing` take `project_id`, for the
+datasets of a project's samples. Users and memberships are kept but have no address,
+and nothing is limited by group yet: both wait for sign-in, and **no feed should
+fill these records on a hub that others can read before then**.
+
 Every address outside `/api/` is the website (`web/` in the repository), whose
 built files the wheel carries in `rapd3/web/static/`: the hub sends a file that is
 there, and `index.html` for any page address, such as `/datasets/{id}`. A rapd3

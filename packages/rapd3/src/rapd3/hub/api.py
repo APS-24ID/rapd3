@@ -38,10 +38,12 @@ from rapd3.bus.redis_bus import WorkerUserNotPrepared
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.files import FileRef
 from rapd3.contract.result import file_sha256
+from rapd3.hub.errors import BadSettings, Conflict, JobStateError, NotFound
 from rapd3.hub.files import NAME, PROJECTS, held_path, project_path, resolve
-from rapd3.hub.hub import BadSettings, Conflict, Hub, JobStateError, NotFound
+from rapd3.hub.hub import Hub
 from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
+from rapd3.hub.people_api import add_records
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
 from rapd3.outlet.health import reading as outlet_health
 
@@ -156,6 +158,18 @@ class DatasetOut(Out):
 class DatasetPage(Out):
     datasets: list[DatasetOut] = Field(description="newest first")
     next: str | None = Field(description="the `before` of the next page; none on the last")
+
+
+class ProjectFileOut(Out):
+    """A file of a project, such as a model: kept by the hub, never changed."""
+
+    project_id: str
+    name: str
+    kind: str = Field(description="model, sequence, free_set or other")
+    sha256: str
+    size: int
+    added: str
+    goes_with: str | None = Field(description="the project file it is kept for")
 
 
 class ResultFigures(Out):
@@ -820,6 +834,7 @@ def make_app(
         beamline: str | None = None,
         session_id: str | None = None,
         sample_id: str | None = None,
+        project_id: str | None = None,
         kind: str | None = None,
         since: str | None = None,
         before: str | None = None,
@@ -827,13 +842,15 @@ def make_app(
     ) -> dict:
         """Datasets, newest first. `next`, when there may be more, is the `before`
         that gives the next page. `sample_id` and `kind` find a sample's snapshots or
-        runs, as a run's page links to the snapshots of its sample (ADR 0018)."""
+        runs, as a run's page links to the snapshots of its sample (ADR 0018);
+        `project_id` finds the datasets of a project's samples."""
         page = found(
             hub.find_datasets,
             state=state,
             beamline=beamline,
             session_id=session_id,
             sample_id=sample_id,
+            project_id=project_id,
             kind=kind,
             since=since,
             before=before,
@@ -861,6 +878,7 @@ def make_app(
         beamline: str | None = None,
         session_id: str | None = None,
         sample_id: str | None = None,
+        project_id: str | None = None,
         kind: str | None = None,
         since: str | None = None,
         before: str | None = None,
@@ -873,6 +891,7 @@ def make_app(
             beamline=beamline,
             session_id=session_id,
             sample_id=sample_id,
+            project_id=project_id,
             kind=kind,
             since=since,
             before=before,
@@ -964,6 +983,10 @@ def make_app(
         path = (root / where["path"]).resolve()
         return path if path.is_relative_to(root.resolve()) else None
 
+    # Groups, sessions, projects and samples
+
+    add_records(api, hub, found)
+
     # Project files
 
     @api.put("/projects/{project_id}/files/{name}")
@@ -1004,7 +1027,7 @@ def make_app(
             Path(part.name).unlink(missing_ok=True)
         return project_file_dict(record) | {"new": new}
 
-    @api.get("/projects/{project_id}/files")
+    @api.get("/projects/{project_id}/files", response_model=list[ProjectFileOut])
     def list_project_files(project_id: str) -> list[dict]:
         return [project_file_dict(f) for f in hub.project_files(project_id)]
 
