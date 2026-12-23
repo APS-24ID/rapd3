@@ -7,7 +7,7 @@ References: PS = `rapd3-people-and-samples.md`, P = `rapd3-phase1-plan.md`, W = 
 ## 1. Summary
 
 1. **The sheet is remote2's own template**, `remote-as/assets/samplesheet.xlsx`, version 1.2 by its hidden list tab. The Authenticator already imports it. The copy examined is blank: it has headings, lists and instructions, and no group's data.
-2. **Most of it already has a place in rapd3.** Of its 24 columns (19 on the project tab, 5 on each puck tab), 21 map to fields rapd3 has. Two do not (`collection_strategy` and `collection_energy`), and one, `puck_name`, should become a link.
+2. **Most of it already has a place in rapd3.** Of its 24 columns (19 on the project tab, 5 on each puck tab), 21 map to fields rapd3 has. Two will be added (`collection_strategy` and `collection_energy`), and one, `puck_name`, should become a link.
 3. **A puck should become a record** (recommended). This reopens P decision 21. A puck is what people fill, name, reload and edit as one thing, and the same puck comes back with different samples in it.
 4. **What the sheet lacks most** is a ligand for each sample and any identity that survives an edit. It also cannot carry the reference model that DIMPLE needs. The group is not in it either.
 5. **Upload and web entry are one thing.** Reading a sheet fills the same draft that the web grid edits. One check says what would change, and one save writes it, all together. An error can be corrected on the page instead of in Excel.
@@ -56,8 +56,8 @@ There are no hidden rows or columns, cell comments or named ranges beyond a left
 | `project_name` | project `project_name` | Have | Mandatory; unique in the sheet |
 | `collection_type` | `collection_type` | Have | `Native`, `Anomalous` → upper case. The Authenticator's enum says otherwise (PS 2.8) |
 | `structure_solution_type` | `structure_solution_type` | Have | `MR`, `SAD` |
-| `collection_strategy` | — | **Add** (question 4) | `Single point`, `Multiple point` |
-| `collection_energy` | — | **Add** (question 4) | eV, 6,000 to 20,000; blank stays blank, never filled with the default |
+| `collection_strategy` | — | **Add** | `Single point`, `Multiple point` |
+| `collection_energy` | — | **Add** | eV, 6,000 to 20,000; blank stays blank, never filled with the default |
 | `element` | `element` | Have | Must be an element's symbol |
 | `min_res` | `min_res` | Have | Å. The poorest diffraction worth collecting automatically |
 | `required_res` | `required_res` | Have | Å. Once reached, the project's remaining samples are skipped |
@@ -223,7 +223,7 @@ The workbook is written from code, not by filling in remote2's file. Loading and
 
 ### 6.8 Where the records live, and the connector
 
-*Decided by the maintainer, 2026-12-23:* people may upload in remote or in rapd3. At NE-CAT, users, groups, sessions, pucks and samples live in the Authenticator, where they are now. A discrete piece of software sits at the interface between the two systems, so that another site can write its own version for its own system. *What follows is a recommendation for how.*
+*Decided by the maintainer, 2026-12-23:* people may upload in remote or in rapd3. At NE-CAT, users, groups, sessions, projects, pucks and samples live in the Authenticator, where they are now. rapd3 may keep more about a project than the Authenticator does, where that is needed or helpful. A discrete piece of software sits at the interface between the two systems, so that another site can write its own version for its own system. *What follows is a recommendation for how.*
 
 **A home for each kind.** Every kind of record has one home. Where a site has no other system, that is rapd3. Where it has one, rapd3 holds a copy to work from: to place a run, decide who sees it, and draw a page. The copy is never a second original.
 
@@ -250,13 +250,23 @@ flowchart LR
 
 **Fields the home lacks**, such as a sample's ligand, live in rapd3, as now. If the home gains such a field, the connector says so and it moves there.
 
+**What rapd3 may add to a project.** Edited on the project's page and never sent to the home. Each is added when something uses it, not before:
+
+| Addition | Use | State |
+|---|---|---|
+| Model files and reference free sets | DIMPLE | Have, as project files |
+| Which model to use, when there are several | DIMPLE takes the newest today | Proposed |
+| How to process: whether to use the expected space group and cell, keep Friedel mates apart, or set a resolution limit | The reduction's settings (5.3) | Proposed, with that work |
+| Ligands with their restraints or SMILES | Ligand fitting | Later |
+| Expected contents of the asymmetric unit | Molecular replacement, phasing | Later |
+
 **What another site gets:** the interface's description, a small example connector that reads a folder of files, and a set of tests to run against its own. A site that needs only to supply records leaves out the changes, and rapd3's pages then show those fields as locked. A site without a connector uses rapd3 as the home.
 
 **For NE-CAT's connector:**
 
 - rapd3 makes the id of a new record and sends it, so that runs match without translation and a repeated request cannot make a second record. The Authenticator's sample form lists `_id`; that its other kinds take one too is inferred from the code and must be tested.
 - It works record by record, in the order projects, pucks, samples, and never through the Authenticator's own sheet import, which marks a recent puck's samples deleted and makes them again (section 2).
-- Only pucks, samples and, if question 3 is agreed, projects are changed from rapd3. Users, groups and sessions are only read.
+- Only projects, pucks and samples are changed from rapd3. Users, groups and sessions are only read.
 
 | Needed from the Authenticator | Why |
 |---|---|
@@ -352,8 +362,8 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 
 1. ~~**Where are sheets uploaded at NE-CAT?**~~ *Decided 2026-12-23:* in both places, remote and rapd3 (section 6.8). The recommendation had been remote only for now.
 2. ~~**Is a puck a record?**~~ *Taken as settled 2026-12-23:* pucks are among the records that live in the Authenticator at NE-CAT, so rapd3 needs the kind to hold a copy (sections 4 and 6.8).
-3. **Where do projects live at NE-CAT?** The maintainer named users, groups, sessions, pucks and samples. *Recommendation: in the Authenticator too. Its samples each name a project, and remote shows and edits the project's collection settings beside them. Model files, free sets and fields the Authenticator lacks stay in rapd3.*
-4. **Should rapd3 keep `collection_strategy` and `collection_energy`?** PS section 3 says collection settings are not rapd3's. *Recommendation: keep these two, unused by processing, so that no column is lost between upload and download. The other settings stay out.*
+3. ~~**Where do projects live at NE-CAT?**~~ *Decided 2026-12-23:* in the Authenticator too, and rapd3 may keep more detail about them (section 6.8).
+4. ~~**Should rapd3 keep `collection_strategy` and `collection_energy`?**~~ *Follows from 1 and 3:* yes. They are the Authenticator's fields, and a sheet uploaded in rapd3 must reach it whole. Processing does not use them. The other collection settings, which are not in the sheet, stay out.
 5. **May rapd3's sheet add columns?** *Recommendation: yes: `ligand`, `group_label`, `sample_priority`, `conditions` and `comments` for each sample, all optional, after the present columns.*
 6. **When a position is emptied in a corrected puck, retire its sample?** *Recommendation: yes, shown apart in the preview, and never for a sample that has data.*
 
