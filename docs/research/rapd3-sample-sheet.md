@@ -11,7 +11,7 @@ References: PS = `rapd3-people-and-samples.md`, P = `rapd3-phase1-plan.md`, W = 
 3. **A puck should become a record** (recommended). This reopens P decision 21. A puck is what people fill, name, reload and edit as one thing, and the same puck comes back with different samples in it.
 4. **What the sheet lacks most** is a ligand for each sample and any identity that survives an edit. It also cannot carry the reference model that DIMPLE needs. The group is not in it either.
 5. **Upload and web entry are one thing.** Reading a sheet fills the same draft that the web grid edits. One check says what would change, and one save writes it, all together. An error can be corrected on the page instead of in Excel.
-6. **At NE-CAT, an upload to rapd3 alone does not reach the beamline.** Collection reads the Authenticator's records, and runs arrive carrying its sample ids. What the upload is for at NE-CAT is therefore the first question (section 9).
+6. **At NE-CAT, sheets can be uploaded in both places, remote and rapd3** (*decided by the maintainer, 2026-12-23*). Collection reads the Authenticator's records, and runs arrive carrying its sample ids, so what is entered in rapd3 must also be sent to the Authenticator (section 6.8).
 
 ## 2. What is in the workbook
 
@@ -193,7 +193,7 @@ ADR 0001's rule stands for feeds: they are matched by id only. Names are used he
 ### 6.5 Fitting the rules on feeds, history and retiring
 
 - **An upload is a person's edit, not a feed.** If the sheet were a feed it would own its fields, and the web page could not then edit them.
-- **Fields a feed keeps are not changed.** For a record from the Authenticator, a differing value is reported as "kept by remote; change it there", and the same row's other fields are still saved. That is how a ligand for each sample can be added to a fed sample.
+- **Fields a feed keeps still have one owner.** Where a site can send changes back to its feed, as NE-CAT will (6.8), a differing value is sent there and is settled when the feed returns it. Where it cannot, the value is reported as "kept by the feed; change it there". Either way the row's other fields, such as a sample's ligand, are rapd3's and are saved here.
 - **History** gains one entry for each record changed, by the person, naming the upload. The upload is a small record: who, when, group, file name, sha256 and counts. The file itself is kept with it, readable by the group only, so that "what did we send?" has an answer.
 - **Retired, never deleted**, and an upload's retirements can be restored like any other.
 - **One transaction.** The hub's `create`, `edit` and `retire` each open their own today. Their bodies move into functions that take the transaction, so an upload uses the same checks. A full sheet is about 150 projects and 112 samples.
@@ -220,6 +220,30 @@ Each problem carries tab, cell, the value as read, what is wrong and what would 
 A sheet from rapd3 has the same tabs and headings, with the columns of section 5 added **after** the present ones, a list tab, and a hidden tab of ids and the download time. Its A2 is left empty, so the Authenticator's importer passes over it, and it takes only the headings it knows. By reading, one file therefore works in both places; this must be tested against the real importer before it is promised.
 
 The workbook is written from code, not by filling in remote2's file. Loading and saving that file with `openpyxl` was tried: every dropdown list and every instruction box is lost, because Excel stored them in a form it does not keep. Numbers are written in full; remote2's download rounds cells and resolutions to one decimal.
+
+### 6.8 Both places at NE-CAT
+
+*Decided 2026-12-23: people may upload in remote or in rapd3. How it works is a recommendation.*
+
+**Remote to rapd3** is the feed already planned (ADR 0009). **rapd3 to the Authenticator** is new, and ends the rule that rapd3 never writes there:
+
+- **The Authenticator stays the owner of the fields it has.** Two owners would drift apart. rapd3 asks it for a change, and the feed brings back what it accepted. If both sides change a field, the Authenticator's value stands and the page says so.
+- **One id in both.** rapd3 makes the record id and sends it with the new record, so runs match without translation (ADR 0001) and a repeated send cannot make a second record. The Authenticator's sample form lists `_id`; that projects and pucks take it too is inferred from the code and must be tested.
+- **Saved here first, then sent.** The save of 6.1 also queues what must be sent, in the same transaction. A sender in `rapd3-necat` delivers projects, then pucks, then samples, and tries again if the Authenticator is down. The core only knows that a site may have such a sender.
+- **The page shows how far it has got**: "sent", "waiting to send", or "refused" with the Authenticator's reason. A puck is marked "ready for the beamline" only when all of it has been accepted. One transaction cannot cover both systems, so a refusal after saving is possible; rapd3 applies the Authenticator's known rules in the preview to make it rare.
+- **Record by record, never through the Authenticator's own sheet import**, which marks a recent puck's samples deleted and makes them again (section 2).
+- **Fields the Authenticator lacks**, such as a sample's ligand, stay in rapd3.
+
+What the Authenticator has to provide or confirm:
+
+| Need | Why |
+|---|---|
+| A key limited to making and editing projects, pucks and samples | Its one shared key allows everything (ADR 0009). rapd3 should not hold that |
+| Accepting rapd3's `_id` for all three kinds | One id in both |
+| Its 7-day rule | It refuses a second puck, or sample, of the same name within 7 days, so a new filling that soon is refused |
+| Setting a sample aside without deleting it | Retiring in rapd3 must not erase it there |
+
+It also needs sign-in, so that the person who uploaded is recorded as the maker in both. Until the sender works, uploads at NE-CAT stay in remote.
 
 ## 7. The web pages
 
@@ -261,7 +285,7 @@ For filling 16 positions quickly:
 - **Move or swap** positions, keeping each sample's identity.
 - **Copy a puck** as the start of the next.
 
-Checks run as the user types, a moment after the last key. A cell shows its problem in words, not by colour alone. A field a feed keeps is shown locked, saying who keeps it. The draft stays in the page's memory, not in the browser's storage, and leaving with unsaved work asks first.
+Checks run as the user types, a moment after the last key. A cell shows its problem in words, not by colour alone. A field a feed keeps is locked, saying who keeps it, unless the site can send the change back (6.8). The draft stays in the page's memory, not in the browser's storage, and leaving with unsaved work asks first.
 
 The grid is a table of inputs written for the site, not a grid library, in keeping with W section 9. On a phone it becomes a list, one sample at a time.
 
@@ -281,7 +305,7 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 ├ Changes ──────────────────────────────────────────────────────────────────────────┤
 │ lysozyme    required_res   2.0 → 1.8                                              │
 │ lyso_02     ligand         — → NAG                                                │
-│ lyso_05     sample_name    kept by remote; change it there                        │
+│ lyso_05     sample_name    lyso_5 → lyso_05   (sent to remote on saving)          │
 └───────────────────────────────────── [Edit in the grid] [Save, leaving out 3] ────┘
 ```
 
@@ -296,14 +320,15 @@ The grid is a table of inputs written for the site, not a grid library, in keepi
 3. The sheet reader and writer, tested with made-up workbooks that contain every fault listed here, and with the Authenticator's importer.
 4. The grid, the project form, then the upload page. These come after the session and project pages now being built in `web/`.
 5. The command line.
+6. The NE-CAT feed, then the sender of 6.8, first against a test copy of the Authenticator.
 
-**On agreement, amend:** P section 3.1 and decision 21 (pucks, uploaded sheets), PS sections 3, 4.1 and 4.2 (collection fields, pucks), `GLOSSARY.md` (puck, sample sheet), and an ADR for the puck record.
+**On agreement, amend:** P section 3.1 and decision 21 (pucks, uploaded sheets), PS sections 3, 4.1 and 4.2 (collection fields, pucks), `GLOSSARY.md` (puck, sample sheet), ADRs 0001 and 0009 (rapd3 now writes to the Authenticator, through its interface only), and new ADRs for the puck record and for sending changes back.
 
 **Tell the Authenticator's maintainers:** `Pdbs` dropped, energy unchecked, partial cells dropped without a message, seven space groups refused. No issue has been filed.
 
 ## 9. Questions for the maintainer
 
-1. **What is the upload for at NE-CAT?** The beamline collects from the Authenticator's records and sends its sample ids with each run. A sample made only in rapd3 is never matched to its data. Either (a) remote stays where NE-CAT's sheets are uploaded, the feed brings the records, and rapd3's upload serves other sites and adds what remote lacks to fed records; or (b) rapd3 becomes where sheets are uploaded and passes them on to the Authenticator, which ends the rule that rapd3 never writes to it. *Recommendation: (a) now. The design allows (b) later, as an exporter in the site package (PS 4.2).*
+1. ~~**Where are sheets uploaded at NE-CAT?**~~ *Decided 2026-12-23:* in both places, remote and rapd3 (section 6.8). The recommendation had been remote only for now.
 2. **Is a puck a record?** *Recommendation: yes, one for each filling (section 4).*
 3. **Should rapd3 keep `collection_strategy` and `collection_energy`?** PS section 3 says collection settings are not rapd3's. *Recommendation: keep these two, unused by processing, so that no column is lost between upload and download. The other settings stay out.*
 4. **May rapd3's sheet add columns?** *Recommendation: yes: `ligand`, `group_label`, `sample_priority`, `conditions` and `comments` for each sample, all optional, after the present columns.*
