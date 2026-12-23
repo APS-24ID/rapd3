@@ -9,7 +9,7 @@ from rapd3.contract.summaries import validate_summary
 from rapd3.contract.verify import verify
 from rapd3.runner.job import run_job
 from rapd3.runner.pipeline import describe, find_pipeline
-from rapd3_pipelines.mxi_reduce import MxiReduce
+from rapd3_pipelines.mxi_reduce import MxiReduce, frame_bits
 from rapd3_pipelines.mxi_reduce import summary as s
 from rapd3_pipelines.wrappers.mxi import parse_version, read_summary
 
@@ -308,6 +308,30 @@ def test_32_bit_frames_are_found_and_integrated_without_the_gpu(fake_mxi, make_m
     assert done.outcome == "succeeded", done.problems
     calls = (work / "calls.txt").read_text().splitlines()
     assert not any("--gpu" in c for c in calls)
+
+
+def test_16_bit_frames_go_to_the_gpu_though_the_master_says_32(fake_mxi, make_master, tmp_path):
+    work = tmp_path / "w"
+    master = make_master(tmp_path / "d", np.uint16, said=np.int32)
+    done = run_job(MxiReduce, _job(master), work, gpu=True)
+    assert done.outcome == "succeeded", done.problems
+    calls = (work / "calls.txt").read_text().splitlines()
+    assert [c.split()[0] for c in calls if "--gpu" in c] == ["find", "integrate"]
+
+
+@pytest.mark.parametrize("said", [None, np.int32, np.uint16])
+@pytest.mark.parametrize(("stored", "bits"), [(np.uint16, 16), (np.uint32, 32)])
+def test_the_bits_are_those_of_the_stored_frames(make_master, tmp_path, stored, bits, said):
+    assert frame_bits(make_master(tmp_path / "d", stored, said=said)) == bits
+
+
+@pytest.mark.parametrize("said", [None, np.int32])
+def test_the_bits_are_the_masters_word_when_the_frames_cannot_be_opened(
+    make_master, tmp_path, said
+):
+    master = make_master(tmp_path / "d", np.uint16, said=said)
+    (tmp_path / "d" / "x_000001.h5").unlink()
+    assert frame_bits(master) == (32 if said else 16)
 
 
 def test_no_spots_is_no_diffraction(fake_mxi, master, tmp_path):
