@@ -14,6 +14,7 @@ import { bytes, fullDate } from '../format';
 import { HUB } from '../hub';
 import { EVERYTHING, RECORDS, follow } from '../live/follow';
 import { DATASETS_PAGE, SAMPLES_MOST, groupNames, together } from './read';
+import { AddFile } from './add-file';
 import { WorkView } from './work';
 
 /** What is known of a project's target and wanted of its data, in words; what was not given is left out. */
@@ -30,6 +31,8 @@ export function facts(p: Project): [string, string][] {
     ['Minimum resolution', p.min_res === null ? null : `${p.min_res} Å`],
     ['Resolution wanted', p.required_res === null ? null : `${p.required_res} Å`],
     ['Collection', p.collection_type?.toLowerCase() ?? null],
+    ['Strategy', p.collection_strategy?.toLowerCase() ?? null],
+    ['Energy', p.collection_energy == null ? null : `${p.collection_energy} eV`],
     ['Structure solution', p.structure_solution_type?.toLowerCase() ?? null],
     ['Processing', p.processingToggle ? null : 'switched off'],
     ['Solving structures', p.structureSolutionToggle ? null : 'switched off'],
@@ -42,7 +45,7 @@ export function facts(p: Project): [string, string][] {
 @Component({
   selector: 'r-project-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, WorkView],
+  imports: [RouterLink, WorkView, AddFile],
   template: `
     <main>
       <div class="crumb"><a routerLink="/projects">Projects</a></div>
@@ -53,6 +56,7 @@ export function facts(p: Project): [string, string][] {
         <h1>
           {{ p.project.project_name }}
           @if (p.project.retired) { <span class="chip tag">retired</span> }
+          @else { <a class="btn" [routerLink]="['/projects', id(), 'edit']">Edit</a> }
         </h1>
         <div class="g2">
           <section class="card" aria-label="About">
@@ -60,6 +64,7 @@ export function facts(p: Project): [string, string][] {
               <dt>Group</dt>
               <dd>
                 <a routerLink="/projects" [queryParams]="{ group_id: p.project.group_id }">{{ p.groups.get(p.project.group_id) ?? p.project.group_id }}</a>
+                · <a [routerLink]="['/groups', p.project.group_id, 'samples']">its pucks and samples</a>
               </dd>
               @for (f of facts(); track f[0]) { <dt>{{ f[0] }}</dt><dd class="said">{{ f[1] }}</dd> }
             </dl>
@@ -80,6 +85,7 @@ export function facts(p: Project): [string, string][] {
             } @empty {
               <p class="sub">No models or free sets yet.</p>
             }
+            <r-add-file [project]="id()" [files]="p.files" (added)="reread()" />
           </section>
         </div>
         <r-work [work]="p" [address]="['/projects', id()]" [before]="before()" [beamlines]="true" />
@@ -140,6 +146,10 @@ export class ProjectPage {
       this.before();
       untracked(() => this.followed.restart());
     });
+  }
+
+  protected reread(): void {
+    this.followed.restart();
   }
 
   protected href(name: string): string {

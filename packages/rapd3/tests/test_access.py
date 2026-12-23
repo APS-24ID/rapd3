@@ -225,6 +225,7 @@ def test_every_address_is_the_staffs_unless_it_has_a_rule(world):
         f"POST {sheets}/read",
         f"POST {sheets}/check",
         f"POST {sheets}/save",
+        f"GET {sheets}/now",
         f"GET {sheets}/download",
         f"GET {sheets}/uploads",
         f"GET {sheets}/uploads/{{upload_id}}",

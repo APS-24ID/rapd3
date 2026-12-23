@@ -52,7 +52,7 @@ export function isRunning(s: BeamSession, now: number): boolean {
         <p class="sub">You are in no group yet. Beamline staff can add you to one.</p>
       }
       @for (g of groups(); track g.id) {
-        <h2>{{ g.name }}</h2>
+        <div class="hd"><h2>{{ g.name }}</h2><a [routerLink]="['/groups', g.id, 'samples']">Pucks and samples</a></div>
         <div class="g2">
           <section class="card" [attr.aria-label]="'Sessions of ' + g.name">
             <div class="hd"><h3>Sessions</h3><a routerLink="/sessions" [queryParams]="{ group_id: g.id }">All</a></div>
@@ -97,7 +97,7 @@ export function isRunning(s: BeamSession, now: number): boolean {
     </main>
   `,
   styles: `
-    h2 { margin-top: 22px; }
+    h2 { margin: 22px 0 0; }
     .hd h3 { margin: 0 0 6px; }
     .name { overflow-wrap: anywhere; }
   `,

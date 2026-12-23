@@ -68,6 +68,7 @@ flowchart LR
 | Beamline status | `/` for staff, also `/beamlines` | Staff | Built 2026-12-22, ahead of M4; `/` for everyone until sign-in says who is staff |
 | Datasets | `/datasets`, also `?beamline=` | Staff | Built 2026-12-22: every dataset with its processing, newest first (at `/` from M1 until then) |
 | My sessions and projects | `/` for a user, also `/me` | Users | Built 2026-12-23, seen only where the hub is told whose view to show (section 7) |
+| Samples: a group's pucks, the grid, a sheet's upload | `/samples`, `/groups/{id}/samples`, `/groups/{id}/pucks/{name}`, `/groups/{id}/samples/upload` | Everyone, for their groups | Built 2026-12-23 (sample sheet note, sections 7 and 10) |
 | Sessions | `/sessions`, also `?group_id=` | Staff | Built 2026-12-23, to look at only |
 | Session | `/sessions/{id}` | Members, staff | Built 2026-12-23, to look at only; for everyone until sign-in |
 | Projects | `/projects`, also `?group_id=` | Staff | Built 2026-12-23, to look at only |

@@ -638,3 +638,72 @@ def test_a_sheet_over_http(hub, gid):
     assert client.post(f"{base}/read", content=b"x").status_code == 422
     assert client.post(f"groups/{new_id()}/sample-sheet/read", content=content).status_code == 404
     assert client.get(f"{base}/download", params={"puck": "Z"}).status_code == 404
+
+
+# The draft a page starts from
+
+
+def test_the_draft_of_now_saved_again_changes_nothing(hub, gid):
+    filled(hub, gid)
+    now = hub.entry.now(gid)
+    assert now.positions == 16 and "P212121" in now.choices["spacegroup"]
+    plan = hub.entry.check(gid, now.draft)
+    assert plan.items and {i.action for i in plan.items} == {"same"} and not plan.errors
+
+
+def test_the_draft_of_now_has_the_pucks_asked_for(hub, gid):
+    save(hub, gid, draft([LYSO], [("P1", {1: one("a")}), ("P2", {3: one("b")})]))
+    hub.records.create("sample", {"group_id": gid, "sample_name": "loose"}, by=ME)
+    now = hub.entry.now(gid, pucks=["p2", "NONE"])
+    assert [(p.name, [s.position for s in p.samples]) for p in now.draft.pucks] == [("P2", [3])]
+    assert [u.sample_name for u in now.unplaced] == ["loose"]
+
+
+def test_a_value_cleared_in_the_draft_of_now_is_cleared(hub, gid):
+    save(hub, gid, draft([LYSO], [("P1", {1: one("a", ligand="NAG")})]))
+    now = hub.entry.now(gid)
+    now.draft.pucks[0].samples[0].values["ligand"] = None
+    save(hub, gid, now.draft)
+    assert samples(hub)["a"].values["ligand"] is None
+
+
+def test_the_draft_of_now_says_what_another_system_keeps(hub):
+    group = hub.records.feed("site", "group", new_id(), {"group_name": "Fed"})
+    values = {"group_id": group.source_id, "project_name": "p", "unit_cell": None}
+    record = hub.records.feed("site", "project", new_id(), values)
+    now = hub.entry.now(record.values["group_id"])
+    assert {"project_name", "unit_cell.a", "unit_cell.gamma"} <= set(now.kept[record.id])
+    assert "ligand" not in now.kept[record.id]
+    assert now.keepers == {record.id: "site"}
+
+
+def test_a_problem_suggests_what_was_meant(hub, gid):
+    plan = hub.entry.check(gid, draft([LYSO], [("P1", {1: one("lyso 1", project="lysozime")})]))
+    assert {p.field: p.suggest for p in plan.problems if p.suggest} == {
+        "sample_name": "lyso_1",
+        "project_name": "lysozyme",
+    }
+
+
+def test_the_draft_of_now_over_http(hub, gid):
+    save(hub, gid, draft([LYSO], [("P1", {1: one("a")})]))
+    client = TestClient(make_app(hub, site=None))
+    got = client.get(f"/api/v1/groups/{gid}/sample-sheet/now", params={"puck": "P1"})
+    assert got.status_code == 200
+    base = f"/api/v1/groups/{gid}/sample-sheet"
+    assert client.post(f"{base}/check", json=got.json()["draft"]).json()["errors"] == 0
+
+
+def test_a_value_changed_on_both_sides_is_a_choice_between_them(hub, gid):
+    save(hub, gid, draft([LYSO, {"project_name": "insulin"}], [("P1", {1: one("a")})]))
+    now = hub.entry.now(gid)
+    record = samples(hub)["a"]
+    insulin = next(p for p in now.draft.projects if p.values["project_name"] == "insulin")
+    hub.records.edit("sample", record.id, {"project_id": insulin.id, "ligand": "BEN"}, by=ME)
+    row = now.draft.pucks[0].samples[0]
+    row.values["ligand"] = "NAG"
+    problem = next(p for p in hub.entry.check(gid, now.draft).problems if p.both)
+    assert (problem.field, problem.both) == ("ligand", ["BEN", "NAG"])
+    row.take["ligand"] = "mine"
+    save(hub, gid, now.draft)
+    assert samples(hub)["a"].values["ligand"] == "NAG"

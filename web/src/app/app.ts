@@ -31,6 +31,7 @@ import { LiveMarkView } from './ui/live-mark';
         <a routerLink="/datasets" routerLinkActive="on">Datasets</a>
         <a routerLink="/sessions" routerLinkActive="on">Sessions</a>
         <a routerLink="/projects" routerLinkActive="on">Projects</a>
+        <a routerLink="/samples" routerLinkActive="on">Samples</a>
         @if (staff()) {
           <a routerLink="/jobs" routerLinkActive="on">Jobs</a>
           <a routerLink="/infrastructure" routerLinkActive="on">Infrastructure</a>

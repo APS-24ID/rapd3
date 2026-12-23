@@ -407,4 +407,13 @@ Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded fi
 - **Fields another system keeps** are reported and left alone; asking for the change there waits for the connector.
 - **An upload is kept** when it changed something: the file, its sha256, who, when and counts. Each change in the history names it.
 
+*2026-12-23, later: step 4, the web pages* (`web/src/app/samples/`), at the addresses of section 7, with `/samples` to choose a group and `/projects/{id}/edit` for the form.
+
+- **A page starts from `GET …/sample-sheet/now`**: the group's projects and current pucks as a draft with the hub's time, so that a value someone else changes meanwhile is a choice between the two and is never written over unseen. It also says which values another system keeps, which the page locks.
+- **The hub judges, the page shows.** A problem carries a `suggest`, which the page offers as a button, and `both` where the two sides differ.
+- **After leaving rows out**, those rows stay on the page, in the puck as it now is, to be corrected and saved.
+- **Emptying a position** with "Empty" makes the next sample there another one; typing over a name renames the sample that is there. The review shows which.
+- **Differs from section 7:** the project cell uses the browser's own list of suggestions; on a phone all of a puck's samples follow one another, each as a small form; a sample is moved between pucks in a sheet, not in the pages.
+- **Models and free sets** are added on the project's page, once the project is there.
+
 **Not yet checked:** a sheet from rapd3 in Excel itself, and in the Authenticator's real importer. SheetJS, the library that importer reads with, gets the right values from one.

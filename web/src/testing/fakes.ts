@@ -1,11 +1,14 @@
 import type {
   BeamSession,
   DatasetPage,
+  Draft,
   Group,
   HubClient,
   HubEvent,
   Infrastructure,
   Me,
+  Now,
+  Plan,
   Processing,
   ProcessingPage,
   Project,
@@ -15,7 +18,10 @@ import type {
   ResultContext,
   ResultDocument,
   Sample,
+  SaveDraft,
+  Saved,
   Status,
+  Upload,
 } from '../app/api/client';
 import type { EventStream, Live, StreamOptions } from '../app/live/stream';
 
@@ -131,6 +137,66 @@ export class FakeHub implements HubClient {
     if (this.failWith) throw this.failWith;
     const projects = this.projectsAre.filter((r) => !query.group_id || r.group_id === query.group_id);
     return { data: { projects, next: this.nextIs }, seq: this.recordsSeq };
+  }
+
+  async groups() {
+    this.asked.push('groups');
+    return { data: { groups: this.groupsAre, next: this.nextIs }, seq: this.recordsSeq };
+  }
+
+  /** What `sheetNow` gives, by the pucks asked for; and the drafts and saves sent. */
+  nowIs: Now = {
+    draft: { taken: 'T0', group_id: 'g1', projects: [], pucks: [], columns: {}, ignored: [] },
+    kept: {},
+    keepers: {},
+    unplaced: [],
+    choices: { experiment_mode: ['manual', 'auto'], collection_type: ['Native', 'Anomalous'] },
+    positions: 16,
+  };
+  sheetIs?: Draft;
+  checked: Draft[] = [];
+  saves: SaveDraft[] = [];
+  uploadsAre: Upload[] = [];
+  filesAdded: string[] = [];
+  /** What the hub says of a draft; by default that it has nothing to say. */
+  planOf: (draft: Draft) => Partial<Plan> = () => ({});
+  saveFails?: Error;
+
+  async sheetNow(id: string, pucks?: string[]) {
+    this.asked.push(`now ${id} ${pucks?.join(',') ?? 'all'}`);
+    const { draft } = this.nowIs;
+    const held = draft.pucks.filter((p) => !pucks || pucks.includes(String(p.name)));
+    const data = structuredClone({ ...this.nowIs, draft: { ...draft, pucks: held } });
+    return { data, seq: this.recordsSeq };
+  }
+
+  async readSheet() {
+    if (!this.sheetIs) throw new Error('422: this is not a sample sheet');
+    return structuredClone(this.sheetIs);
+  }
+
+  private plan(draft: Draft): Plan {
+    const none = { items: [], pucks: [], problems: [], errors: 0, left_out: 0, names: {} };
+    return { fingerprint: `f${this.checked.length}`, ...none, ...this.planOf(draft) };
+  }
+
+  async checkDraft(_: string, draft: Draft) {
+    this.checked.push(draft);
+    return this.plan(draft);
+  }
+
+  async saveDraft(_: string, save: SaveDraft): Promise<Saved> {
+    if (this.saveFails) throw this.saveFails;
+    this.saves.push(save);
+    return { plan: this.plan(save.draft), upload_id: null };
+  }
+
+  async sheetUploads() {
+    return this.uploadsAre;
+  }
+
+  async addProjectFile(project: string, file: File, kind: string, goesWith?: string) {
+    this.filesAdded.push([project, file.name, kind, goesWith ?? ''].join(' ').trim());
   }
 
   filesAre: ProjectFile[] = [];

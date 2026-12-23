@@ -788,6 +788,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups/{group_id}/sample-sheet/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Draft Of Now
+         * @description The group's projects and current pucks, or those of the pucks named that it
+         *     has, as a draft to change and save.
+         */
+        get: operations["draft_of_now_api_v1_groups__group_id__sample_sheet_now_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/groups/{group_id}/sample-sheet/check": {
         parameters: {
             query?: never;
@@ -1953,6 +1974,41 @@ export interface components {
              */
             support_id?: string | null;
         };
+        /**
+         * Now
+         * @description A group's projects and current pucks as a draft, to be changed and saved.
+         */
+        Now: {
+            draft: components["schemas"]["Draft"];
+            /**
+             * Kept
+             * @description id: its values that another system keeps, so a change here is not saved
+             */
+            kept: {
+                [key: string]: string[];
+            };
+            /**
+             * Keepers
+             * @description id: the system that keeps them
+             */
+            keepers: {
+                [key: string]: string;
+            };
+            /** Unplaced */
+            unplaced: components["schemas"]["Unplaced"][];
+            /**
+             * Choices
+             * @description field: what a sheet offers for it
+             */
+            choices: {
+                [key: string]: string[];
+            };
+            /**
+             * Positions
+             * @description in a puck
+             */
+            positions: number;
+        };
         /** OnHub */
         OnHub: {
             /**
@@ -2062,6 +2118,16 @@ export interface components {
             read?: string | null;
             /** Message */
             message: string;
+            /**
+             * Suggest
+             * @description a value that may be what was meant
+             */
+            suggest?: string | null;
+            /**
+             * Both
+             * @description changed on both sides: rapd3's value and the draft's, to choose between in the row's `take`
+             */
+            both?: string[] | null;
         };
         /** Processing */
         Processing: {
@@ -2977,6 +3043,22 @@ export interface components {
             beta: number;
             /** Gamma */
             gamma: number;
+        };
+        /**
+         * Unplaced
+         * @description A current sample that has no place in a sheet or grid.
+         */
+        Unplaced: {
+            /** Sample Id */
+            sample_id: string;
+            /** Sample Name */
+            sample_name: string;
+            /** Project Name */
+            project_name: string | null;
+            /** Puck Name */
+            puck_name: string | null;
+            /** Puck Pos */
+            puck_pos: string | null;
         };
         /** UploadOut */
         UploadOut: {
@@ -4588,6 +4670,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Draft"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_of_now_api_v1_groups__group_id__sample_sheet_now_get: {
+        parameters: {
+            query?: {
+                puck?: string[] | null;
+            };
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Now"];
                 };
             };
             /** @description Validation Error */

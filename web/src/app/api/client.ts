@@ -38,6 +38,21 @@ export type ProjectPage = Schemas['ProjectPage'];
 export type ProjectFile = Schemas['ProjectFileOut'];
 export type Sample = Schemas['SampleOut'];
 export type SamplePage = Schemas['SamplePage'];
+export type GroupPage = Schemas['GroupPage'];
+/** Projects and pucks of samples someone means to save (`sheet.py`). */
+export type Draft = Schemas['Draft'];
+export type Cell = string | number | Schemas['Spoilt'] | null;
+export type Puck = Schemas['Puck'];
+export type Row = Schemas['Row'];
+export type SampleRow = Schemas['SampleRow'];
+/** What saving a draft would change, and what is wrong with it. */
+export type Plan = Schemas['Plan'];
+export type Problem = Schemas['Problem'];
+export type Item = Schemas['Item'];
+export type Saved = Schemas['Saved'];
+/** A group's projects and current pucks as a draft to change. */
+export type Now = Schemas['Now'];
+export type Upload = Schemas['UploadOut'];
 
 export const SEQ_HEADER = 'Rapd3-Event-Seq';
 /** The most events one read of `/events` gives. */
@@ -81,6 +96,15 @@ export interface RecordQuery {
   limit?: number;
 }
 
+export interface SaveDraft {
+  draft: Draft;
+  fingerprint: string;
+  /** Save the good rows although others have errors. */
+  leaveOut?: boolean;
+  /** The sheet it was read from, to be kept. */
+  file?: { name: string; content: string };
+}
+
 export interface HubClient {
   datasets(query?: DatasetQuery): Promise<Read<DatasetPage>>;
   processing(datasetId: string): Promise<Read<Processing>>;
@@ -93,6 +117,19 @@ export interface HubClient {
   /** Every event of a dataset after `after`, oldest first, read page by page. */
   datasetEvents(datasetId: string, after?: number): Promise<HubEvent[]>;
   group(groupId: string): Promise<Read<Group>>;
+  groups(query?: RecordQuery): Promise<Read<GroupPage>>;
+  /** The group's projects and its current pucks, or those named that it has, as a draft. */
+  sheetNow(groupId: string, pucks?: string[]): Promise<Read<Now>>;
+  /** The draft in an .xlsx sheet. Writes nothing. */
+  readSheet(groupId: string, file: Blob): Promise<Draft>;
+  /** What saving a draft would do. Writes nothing. */
+  checkDraft(groupId: string, draft: Draft): Promise<Plan>;
+  /** Saves just what was checked; refused (409) if that would now be another thing. */
+  saveDraft(groupId: string, save: SaveDraft): Promise<Saved>;
+  /** The sheets saved for the group, newest first. */
+  sheetUploads(groupId: string): Promise<Upload[]>;
+  /** Keeps a file of a project; one that differs under a name in use is refused (409). */
+  addProjectFile(projectId: string, file: File, kind: string, goesWith?: string): Promise<void>;
   sessions(query?: RecordQuery): Promise<Read<SessionPage>>;
   session(sessionId: string): Promise<Read<BeamSession>>;
   projects(query?: RecordQuery): Promise<Read<ProjectPage>>;
@@ -157,6 +194,20 @@ export function hubClient(
     throw new HubError(got.response.status, detail(got.error) ?? got.response.statusText);
   }
 
+  /** Sends a file as it is, which the typed client does not. */
+  async function sent<T>(address: string, method: string, body: Blob, type: string): Promise<T> {
+    const response = await watched(baseUrl + address, {
+      method,
+      body,
+      headers: { 'Content-Type': type },
+    });
+    const answer: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      throw new HubError(response.status, detail(answer) ?? response.statusText);
+    }
+    return answer as T;
+  }
+
   return {
     async datasets(query = {}) {
       const got = await api.GET('/api/v1/datasets', { params: { query } });
@@ -183,6 +234,55 @@ export function hubClient(
         params: { path: { record_id: groupId } },
       });
       return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async groups(query = {}) {
+      const got = await api.GET('/api/v1/groups', { params: { query } });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async sheetNow(groupId, pucks) {
+      const got = await api.GET('/api/v1/groups/{group_id}/sample-sheet/now', {
+        params: { path: { group_id: groupId }, query: { puck: pucks } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async readSheet(groupId, file) {
+      return sent<Draft>(`${sheetAddress(groupId)}/read`, 'POST', file, SHEET_TYPE);
+    },
+
+    async checkDraft(groupId, draft) {
+      return ok(
+        await api.POST('/api/v1/groups/{group_id}/sample-sheet/check', {
+          params: { path: { group_id: groupId } },
+          body: draft,
+        }),
+      );
+    },
+
+    async saveDraft(groupId, { draft, fingerprint, leaveOut = false, file }) {
+      return ok(
+        await api.POST('/api/v1/groups/{group_id}/sample-sheet/save', {
+          params: { path: { group_id: groupId } },
+          body: { draft, fingerprint, leave_out: leaveOut, file: file ?? null },
+        }),
+      );
+    },
+
+    async sheetUploads(groupId) {
+      return ok(
+        await api.GET('/api/v1/groups/{group_id}/sample-sheet/uploads', {
+          params: { path: { group_id: groupId } },
+        }),
+      );
+    },
+
+    async addProjectFile(projectId, file, kind, goesWith) {
+      const query = new URLSearchParams({ kind });
+      if (goesWith) query.set('goes_with', goesWith);
+      const address = `${projectFile(projectId, file.name)}?${query}`;
+      await sent(address, 'PUT', file, 'application/octet-stream');
     },
 
     async sessions(query = {}) {
@@ -289,6 +389,22 @@ export function resultFile(resultId: string, name: string, baseUrl = ''): string
 /** Where a project's file is downloaded from. */
 export function projectFile(projectId: string, name: string): string {
   return `/api/v1/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(name)}`;
+}
+
+const SHEET_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function sheetAddress(groupId: string): string {
+  return `/api/v1/groups/${encodeURIComponent(groupId)}/sample-sheet`;
+}
+
+/** Where a group's sheet is downloaded from: all its pucks, or a blank one. */
+export function sheetDownload(groupId: string, blank = false): string {
+  return `${sheetAddress(groupId)}/download${blank ? '?blank=true' : ''}`;
+}
+
+/** Where a sheet is downloaded from as it was uploaded. */
+export function sheetUpload(groupId: string, uploadId: string): string {
+  return `${sheetAddress(groupId)}/uploads/${encodeURIComponent(uploadId)}`;
 }
 
 /** FastAPI's `{"detail": ...}`, as a sentence. */

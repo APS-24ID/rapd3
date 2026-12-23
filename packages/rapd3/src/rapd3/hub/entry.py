@@ -91,6 +91,12 @@ class Problem(BaseModel):
     cell: str | None = Field(None, description="such as `C7`, for a draft read from a sheet")
     read: str | None = Field(None, description="the value as given")
     message: str
+    suggest: str | None = Field(None, description="a value that may be what was meant")
+    both: list[str] | None = Field(
+        None,
+        description="changed on both sides: rapd3's value and the draft's, to choose between "
+        "in the row's `take`",
+    )
 
 
 class Item(BaseModel):
@@ -132,6 +138,39 @@ class Plan(BaseModel):
 class Saved(BaseModel):
     plan: Plan
     upload_id: str | None = Field(description="the kept sheet, if one changed anything")
+
+
+class Unplaced(BaseModel):
+    """A current sample that has no place in a sheet or grid."""
+
+    sample_id: str
+    sample_name: str
+    project_name: str | None
+    puck_name: str | None
+    puck_pos: str | None
+
+
+class Now(BaseModel):
+    """A group's projects and current pucks as a draft, to be changed and saved."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    draft: Draft
+    kept: dict[str, list[str]] = Field(
+        description="id: its values that another system keeps, so a change here is not saved"
+    )
+    keepers: dict[str, str] = Field(description="id: the system that keeps them")
+    unplaced: list[Unplaced]
+    choices: dict[str, list[str]] = Field(description="field: what a sheet offers for it")
+    positions: int = Field(description="in a puck")
+
+
+class _Meant(ValueError):
+    """A value that is wrong, and what may have been meant."""
+
+    def __init__(self, message: str, suggest: str | None):
+        super().__init__(message)
+        self.suggest = suggest
 
 
 # Records as rows of a sheet
@@ -313,7 +352,16 @@ class _Planner:
 
     # Saying what is wrong
 
-    def say(self, level: str, where: str, message: str, field: str | None = None, read=None):
+    def say(
+        self,
+        level: str,
+        where: str,
+        message: str,
+        field: str | None = None,
+        read=None,
+        suggest: str | None = None,
+        both: list[str] | None = None,
+    ):
         tab = cell = None
         parts = where.split("/")
         if parts[0] == "pucks":
@@ -339,6 +387,8 @@ class _Planner:
                 cell=cell,
                 read=None if read is None else str(read)[:200],
                 message=message,
+                suggest=suggest,
+                both=both,
             )
         )
 
@@ -356,7 +406,8 @@ class _Planner:
         try:
             return True, check(text)
         except ValueError as error:
-            self.say("error", where, str(error), field, text)
+            meant = error.suggest if isinstance(error, _Meant) else None
+            self.say("error", where, str(error), field, text, meant)
             return False, None
 
     # Matching a row to what is here
@@ -426,14 +477,10 @@ class _Planner:
                 if not _same(was, now):
                     choice = row.take.get(field)
                     if choice is None:
-                        self.say(
-                            "error",
-                            where,
-                            f"changed both here and in rapd3 since: rapd3 has {_shown(now)}, "
-                            f"this has {_shown(value)}. Choose one",
-                            field,
-                            _shown(value),
-                        )
+                        theirs, mine = self.shown(field, now), self.shown(field, value)
+                        said = f"changed both here and in rapd3 since: rapd3 has {theirs}, "
+                        said += f"this has {mine}. Choose one"
+                        self.say("error", where, said, field, mine, both=[theirs, mine])
                     if choice != "mine":
                         continue
             elif _same(value, None):
@@ -449,6 +496,14 @@ class _Planner:
                 continue
             changes[field] = [now, value]
         return changes
+
+    def shown(self, field: str, value) -> str:
+        if field == "project_id" and value:
+            made = str(value).partition("new:projects/")[2]
+            if made:
+                return _said(self.draft.projects[int(made)].values.get("project_name"))
+            return self.project_names.get(value, value)
+        return _shown(value)
 
     def put(self, where: str, cls, record: PeopleRecord | None, name: str, changes: dict) -> None:
         self.items.append(
@@ -805,8 +860,9 @@ class _Planner:
         def sample_name(text: str) -> str:
             if not re.fullmatch(self.rules.sample_name, text) or len(text) > 200:
                 better = re.sub(r"[^A-Za-z0-9_]+", "_", text).strip("_")
-                hint = f": {better}?" if re.fullmatch(self.rules.sample_name, better) else ""
-                raise ValueError(f"{self.rules.sample_name_said}{hint}")
+                meant = better if re.fullmatch(self.rules.sample_name, better) else None
+                hint = f": {meant}?" if meant else ""
+                raise _Meant(f"{self.rules.sample_name_said}{hint}", meant)
             return text
 
         def mode(text: str) -> str:
@@ -881,7 +937,8 @@ class _Planner:
         known = {*self.by_name, *self.project_names.values()}
         close = difflib.get_close_matches(name, known, 1)
         hint = f". Did you mean {close[0]}?" if close else ""
-        self.say("error", where, f"no such project{hint}", "project_name", name)
+        meant = close[0] if close else None
+        self.say("error", where, f"no such project{hint}", "project_name", name, meant)
         return None
 
     # All of it
@@ -959,6 +1016,17 @@ def _shown(value) -> str:
     return _said(value)
 
 
+def _kept(record: PeopleRecord) -> list[str]:
+    """A record's values, as a row has them, that its feed keeps."""
+    out = []
+    for field in record.fed:
+        if field == "unit_cell":
+            out += CELL
+        else:
+            out.append("project_name" if field == "project_id" else field)
+    return sorted(out)
+
+
 class Entry:
     """Drafts checked and saved, and records given back as a sheet."""
 
@@ -1028,6 +1096,53 @@ class Entry:
             return Saved(plan=plan, upload_id=upload_id)
 
         return self.hub._write(body)
+
+    def now(self, group_id: str, *, pucks: list[str] | None = None) -> Now:
+        """The group's projects, and the current pucks named (all, if none is), as a draft
+        to be changed. A puck the group does not have is left out."""
+        taken = self.hub.clock()  # before the read, so that no change falls between
+
+        def body(tx: Tx) -> Now:
+            planner = _Planner(tx, group_id, Draft(), self.rules)
+            names = planner.project_names
+            held: dict[str, dict[int, SampleRow]] = {}
+            unplaced = []
+            for s in planner.samples:
+                puck, at = self.rules.puck(s.values.get("puck_name")), s.values.get("puck_pos")
+                row = sample_row(s.values, names.get(s.values.get("project_id")))
+                position = int(at) if re.fullmatch(r"[1-9]\d{0,2}", at or "") else 0
+                there = held.setdefault(puck, {}) if puck else {}
+                if puck and 1 <= position <= self.rules.positions and position not in there:
+                    there[position] = SampleRow(id=s.id, position=position, values=row)
+                else:
+                    place = {k: s.values.get(k) for k in ("sample_name", "puck_name", "puck_pos")}
+                    project = row["project_name"]
+                    unplaced.append(Unplaced(sample_id=s.id, project_name=project, **place))
+            rows = [Row(id=p.id, values=project_row(p.values)) for p in planner.projects]
+            rows.sort(key=lambda r: r.values["project_name"].lower())
+            fed = {r.id: _kept(r) for r in (*planner.projects, *planner.samples) if r.fed}
+            wanted = {self.rules.puck(p) for p in pucks} if pucks else held
+            return Now(
+                draft=Draft(
+                    taken=taken,
+                    group_id=group_id,
+                    projects=rows,
+                    pucks=[
+                        Puck(name=name, samples=[there[n] for n in sorted(there)])
+                        for name, there in sorted(held.items())
+                        if name in wanted and there
+                    ],
+                ),
+                kept=fed,
+                keepers={
+                    r.id: r.source for r in (*planner.projects, *planner.samples) if r.id in fed
+                },
+                unplaced=unplaced,
+                choices=sheet.CHOICES | {"spacegroup": sheet.SPACE_GROUPS},
+                positions=self.rules.positions,
+            )
+
+        return self.hub._read(body)
 
     def download(self, group_id: str, *, pucks: list[str] | None = None) -> bytes:
         """The group's projects and the current pucks named (all, if none is) as a sheet."""

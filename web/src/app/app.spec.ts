@@ -91,11 +91,11 @@ describe('the app’s sign-in', () => {
     hub.meIs = { sign_in: false, view_as: true, person: { ...ada, staff: false } };
     const { page } = await open(hub);
     expect(page.querySelector('.as')?.textContent?.trim()).toBe('user view · Ada Example');
-    expect(menu(page)).toEqual(['My work', 'Datasets', 'Sessions', 'Projects']);
+    expect(menu(page)).toEqual(['My work', 'Datasets', 'Sessions', 'Projects', 'Samples']);
     TestBed.resetTestingModule();
     hub.meIs = { sign_in: false, view_as: true, person: ada };
     const staffs = await open(hub);
-    expect(menu(staffs.page)).toEqual(['Status', 'Datasets', 'Sessions', 'Projects', 'Jobs', 'Infrastructure']);
+    expect(menu(staffs.page)).toEqual(['Status', 'Datasets', 'Sessions', 'Projects', 'Samples', 'Jobs', 'Infrastructure']);
   });
 
   it('still shows the pages when the hub cannot be asked, which say so themselves', async () => {

@@ -1,8 +1,8 @@
 """The HTTP interface to entering projects and samples together, by sheet or by grid.
 
 `read` turns a sheet into a draft and `check` a draft into a plan; neither writes.
-`save` writes the plan that was checked. The website's grid and an agent use `check`
-and `save` alone, with a draft of their own.
+`save` writes the plan that was checked. The website's grid and an agent start from
+the draft `now` gives, or from none, and use `check` and `save`.
 """
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -10,7 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import Base64Bytes, BaseModel, ConfigDict, Field
 
 from rapd3.hub import sheet
-from rapd3.hub.entry import Plan, Saved
+from rapd3.hub.entry import Now, Plan, Saved
 from rapd3.hub.sheet import Draft
 
 
@@ -60,6 +60,15 @@ def add_entry(api: APIRouter, hub, found, who) -> None:
                 raise HTTPException(413, f"larger than {sheet.LARGEST // 1_000_000} MB")
         await run_in_threadpool(found, hub.records.get, "group", group_id)
         return await run_in_threadpool(found, sheet.read, bytes(content))
+
+    @api.get(f"{base}/now", response_model=Now)
+    def draft_of_now(
+        group_id: str,
+        puck: list[str] | None = Query(None),  # noqa: B008
+    ) -> Now:
+        """The group's projects and current pucks, or those of the pucks named that it
+        has, as a draft to change and save."""
+        return found(hub.entry.now, group_id, pucks=puck)
 
     @api.post(f"{base}/check", response_model=Plan)
     def check_draft(group_id: str, draft: Draft) -> Plan:
