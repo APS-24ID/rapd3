@@ -2186,6 +2186,32 @@ export interface components {
             session_ids?: string[] | null;
         };
         /**
+         * ProjectFileOut
+         * @description A file of a project, such as a model: kept by the hub, never changed.
+         */
+        ProjectFileOut: {
+            /** Project Id */
+            project_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @description model, sequence, free_set or other
+             */
+            kind: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /** Added */
+            added: string;
+            /**
+             * Goes With
+             * @description the project file it is kept for
+             */
+            goes_with: string | null;
+        };
+        /**
          * ProjectOut
          * @description A group's study of one target, and what is known about it.
          */
@@ -4800,9 +4826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["ProjectFileOut"][];
                 };
             };
             /** @description Validation Error */

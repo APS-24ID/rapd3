@@ -33,6 +33,14 @@ export const EVERYTHING = [
   'signal.refused',
 ] as const;
 
+/** What the hub says of records of people and samples. */
+export const RECORDS = [
+  'record.created',
+  'record.changed',
+  'record.retired',
+  'record.restored',
+] as const;
+
 export interface Followed<T> {
   data: Signal<T | null>;
   error: Signal<string | null>;
@@ -47,7 +55,10 @@ export interface Followed<T> {
  * ordering and choices, such as what needs attention, are left to the hub. Read again
  * now and then as well, since "the last 24 hours" moves with no event.
  */
-export function follow<T>(read: () => Promise<Read<T>>): Followed<T> {
+export function follow<T>(
+  read: () => Promise<Read<T>>,
+  kinds: readonly string[] = EVERYTHING,
+): Followed<T> {
   const openStream = inject(OPEN_STREAM);
   const mark = inject(LiveMark);
   const tasks = inject(PendingTasks);
@@ -94,7 +105,7 @@ export function follow<T>(read: () => Promise<Read<T>>): Followed<T> {
     if (!got) return;
     stream = openStream({
       after: got.seq,
-      kinds: EVERYTHING,
+      kinds,
       onLive: (live) => mark.live.set(live),
       onEvent: soon,
     });

@@ -91,3 +91,12 @@ export function withSu(value: number | null | undefined, su: number | null | und
   places = Math.min(places, 6);
   return `${value.toFixed(places)}(${digits})`;
 }
+
+/** A time with its date and year, for what may be long past or yet to come. */
+export function fullDate(at: string | null | undefined): string {
+  if (!at) return '';
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return at;
+  const day = d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+  return `${day} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+}
