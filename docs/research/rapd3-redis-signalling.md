@@ -29,7 +29,7 @@ Each worker writes its reports to its own stream, `worker-events:<worker>`, whic
 
 ## 3. The data-ready signal (decided 2026-12-01)
 
-One message type, `signal.dataset`, on the `signals` stream. It carries a state, so that signals for data in progress can be added later without a new type (D 5.5); phase 1 sends only `complete`.
+One message type, `signal.dataset`, on the `signals` stream. It carries a state, so that signals for data in progress can be added later without a new type (D 5.5); phase 1 sends only `complete`. *As built,* NE-CAT's sender sends the earlier states too.
 
 ```
 type: signal.dataset    v: 1    from: sender:<beamline> | cli:<user>
@@ -51,7 +51,7 @@ body:
   header?:      { ... }                    # header values, if the sender has them
 ```
 
-Paths are relative to the named storage location, so a worker that mounts it elsewhere still finds the files. The hub fills in what is missing (the session from the directory, the sample, the project) and records the dataset; the sender decides nothing. The command line's `rapd3 process` goes through the hub's HTTP interface, which puts the same message on the stream with `from: cli:<user>`.
+Paths are relative to the named storage location, so a worker that mounts it elsewhere still finds the files. The hub fills in what is missing (the session from the directory, the sample, the project) and records the dataset; the sender decides nothing. The command line's `rapd3 process` goes through the hub's HTTP interface, which puts the same message on the stream with `from: cli:<user>`. *As built (2026-12-13):* the hub records that dataset itself, and no message is sent.
 
 ### 3.1 The states (decided 2026-12-02)
 
@@ -84,12 +84,12 @@ Processing during collection stays out for now (R 11.1 decision 12).
 
 | State | The hub | Event |
 |---|---|---|
-| `anticipated` | Prepares (section 3.1) | `dataset.anticipated` |
+| `anticipated` | Prepares (section 3.1). *As built:* noted, and dropped after 30 minutes with no `started`; fetching inputs and holding a worker are still to come | `dataset.anticipated` |
 | `withdrawn`, or an anticipated dataset that expires | Releases what it prepared | `dataset.withdrawn` |
 | `started` | Records the dataset as *collecting*; no jobs | `dataset.collecting` |
 | `progress` | Updates the frame count; no jobs | `dataset.progress` |
 | `complete` | Records the dataset; the planner starts the standard jobs | `dataset.complete` |
-| `aborted` | Records the dataset as aborted. The planner treats it as complete when `frames_written` meets the pipeline's minimum, which the pipeline's input schema states, so a short run is still integrated; otherwise no jobs | `dataset.aborted` |
+| `aborted` | Records the dataset as aborted. The planner treats it as complete when `frames_written` meets the pipeline's minimum, which the pipeline's input schema states, so a short run is still integrated; otherwise no jobs. *As built:* no jobs start on an aborted dataset yet | `dataset.aborted` |
 
 The page can show "collecting, 1,200 of 3,600 frames" with nothing processing yet. Progress events go out like any other, but once a newer one exists for the same dataset the hub drops the older ones from its table, so they do not flood the event log. The planner rules (ADR 0004) already listen for a signal arriving; they are told its state, which is how a later pipeline can start during collection without a change to the core.
 
@@ -110,7 +110,7 @@ The hub matches a signal to a dataset it already holds by the sender's source an
 A second `complete` signal for a dataset it already holds makes no new dataset and no new standard jobs; the hub logs it and acknowledges the message. This covers a sender that restarts and sends again what it had not had confirmed, a beamline that sends twice, and `rapd3 process` on a file already processed.
 
 - *A file collected again under the same name.* If the signal's `modified` is later than the one recorded, the hub treats it as a new dataset. The sender reads the time, because the hub may not see the storage.
-- *Processing again on purpose.* That is a job with chosen settings (`rapd3 rerun <dataset>`, or the page), which P 3.3 already covers. `rapd3 process` on a known file says so and points there.
+- *Processing again on purpose.* That is a job with chosen settings (`rapd3 process` with other settings, or `POST /jobs`; `rapd3 rerun` was not built), which P 3.3 already covers. `rapd3 process` on a known file says so and points there.
 
 `sender_ref` is kept for tracing, not identity: the command line has none, and two senders could reuse each other's. The exception is linking an anticipated dataset whose path was not known (section 3.1).
 
@@ -217,6 +217,8 @@ Redis holds everything in memory, so each stream has a rule. Both periods below 
 
 ## 12. Record changes from a feed (decided 2026-12-01)
 
+*Replaced 2026-12-23 (ADR 0021):* a connector sends records over HTTP (`docs/connector.md`), and the `records` and `feed:<name>` streams were not built. The rules below for what a record change does still hold.
+
 On the `records` stream, from a site's feed adapter to the hub.
 
 ```
@@ -254,37 +256,39 @@ body:  kind, record_id, reason: "signal" | "reference"
 The core defines no outward message beyond the events of section 10.
 
 - **The answer** is `event.job.finished` with `standard: true`: the result the collection software waits for, sent as soon as the standard job ends, whatever else is still running. In phase 1 that is the mxi result. DIMPLE and the later integration pipelines (phase 3) send their own `job.finished` with `standard: false`.
-- **No separate answer stream.** Outside systems read `events` with a read-only user and take what they want, or a site's publisher reshapes events for a system that cannot read the stream. *Revised 2026-12-05 (ADR 0013):* nothing is written in RAPD 2's channels or shapes; at NE-CAT remote reads the stream itself.
-- **What each outside system receives at NE-CAT** is decided (P 8.1, decision 25): remote follows `job.step` and `job.finished` and filters by session; necat-stats reads the shared record. Every result produces one `job.finished` event, sent within moments of the hub recording it.
+- **No separate answer stream.** Outside systems read `events` with a read-only user and take what they want, or a site's publisher reshapes events for a system that cannot read the stream. *Revised 2026-12-05 (ADR 0013):* nothing is written in RAPD 2's channels or shapes; at NE-CAT remote reads the stream itself. *Amended 2026-12-22 (ADR 0019):* remote reads the outlet's dataset summaries, on a stream of their own.
+- **What each outside system receives at NE-CAT** is decided (P 8.1, decision 25): remote follows `job.step` and `job.finished` and filters by session; necat-stats reads the shared record. Every result produces one `job.finished` event, sent within moments of the hub recording it. *Amended 2026-12-22 (ADRs 0016, 0019):* remote reads the dataset summaries and necat-stats the outlet's records.
 
 ## 14. Housekeeping (decided 2026-12-02)
 
 1. **One hub per installation.** It reads its streams through consumer group `hub` as consumer `hub`. A second hub on the same prefix refuses to start: the hub holds a lock key, `hub-lock`, with an expiry it renews. A standby hub for failover is out of phase 1.
-2. **A crash between saving an event and sending it.** The hub writes an event to its table first. On restart it compares the newest `seq` on the `events` stream with its table and adds what is missing, in order. A consumer may see an event twice but never misses one, and drops repeats by `seq`.
+2. **A crash between saving an event and sending it.** The hub writes an event to its table first. On restart it compares the newest `seq` on the `events` stream with its table and adds what is missing, in order. A consumer may see an event twice but never misses one, and drops repeats by `seq`. *Not yet built (2026-12-24):* until it is, a consumer that sees a gap in `seq` reads the hub's log, as the copier does.
 3. **A crash after acting on a message but before acknowledging it.** The message is delivered again, and every handler is safe to repeat: signals by source id or by original location and path (section 4), upserts by `feed_updated_at` (section 12), worker reports by job, attempt and the job's current condition.
 4. **The local back end**, a SQLite file on one machine, implements the same operations: add, read through a group, acknowledge, list pending, trim, expiring keys. One test suite, the kill tests included, runs against both back ends.
 5. **Names.** Every key carries the installation's prefix (ADR 0003): `rapd3:<site>:signals`, `rapd3:<site>:jobs:<worker>`, `rapd3:<site>:hb:<worker>` and so on.
-6. **Acting again after a restart (added 2026-12-14).** On starting, the hub reads its own pending entries on `signals` and every worker's report stream and acts on them again before reading new ones (item 3). A sender does not send a signal twice, so without this a signal read just before a crash would be lost.
-7. **Redis restarting (added 2026-12-14).** rapd3 requires Redis to keep its append-only file. The hub watches Redis's run id; when it changes, the hub gives workers one heartbeat expiry before judging any job lost, as after its own restart, and makes again any worker's Redis user that Redis forgot, from the sha256 of its password, which the hub keeps (Redis accepts a password by its hash). The hub's own user is the administrator's to keep, in an ACL file or the configuration.
-8. **Redis away, or its master changed (added 2026-12-23).** Each operation is tried again for up to a minute, and through Sentinel each try asks where the master is now, so a read that was waiting on the old master moves to the new one. A read whose connection failed may have been answered with entries that never arrived; they are pending for the reader, so it reads its pending entries again at once, and the hub does the same after any failure of its loop (item 3 makes this safe). A worker whose loop fails stops the job it was running, holds nothing, and tells the hub the job was abandoned, as after a restart. The hub goes on if it cannot renew `hub-lock`: the lock in its database decides. A sender keeps a signal it could not send and sends it when its entry is read again. What a replaced master took and never passed on is lost to Redis. The outlet looks in the stream for the summaries it sent and sends again those that are gone (ADR 0019). Signals, offers and reports are not looked for in that way, and nothing asks Redis to confirm that a replica holds a write (`WAIT`): that is not decided.
+6. **Acting again after a restart (added 2026-12-14).** On starting, the hub reads its own pending entries on `signals` and every worker's report stream and acts on them again before reading new ones (item 3). A sender does not send a signal twice, so without this a signal read just before a crash would be lost. *Since 2026-12-24* it may, after a change of master (item 8).
+7. **Redis restarting (added 2026-12-14).** rapd3 requires Redis to keep its append-only file. The hub watches Redis's run id; when it changes, the hub gives workers one heartbeat expiry before judging any job lost, as after its own restart, and makes again any worker's Redis user that Redis forgot, from the sha256 of its password, which the hub keeps (Redis accepts a password by its hash). The hub's own user is the administrator's to keep, in an ACL file or the configuration. *Amended 2026-12-20 (ADR 0003):* the hub no longer makes users. An administrator makes each on every server; the hub checks every minute, and after a failover, and warns when a server lacks one.
+8. **Redis away, or its master changed (added 2026-12-23).** Each operation is tried again for up to a minute, and through Sentinel each try asks where the master is now, so a read that was waiting on the old master moves to the new one. A read whose connection failed may have been answered with entries that never arrived; they are pending for the reader, so it reads its pending entries again at once, and the hub does the same after any failure of its loop (item 3 makes this safe). A worker whose loop fails stops the job it was running, holds nothing, and tells the hub the job was abandoned, as after a restart. The hub goes on if it cannot renew `hub-lock`: the lock in its database decides. A sender keeps a signal it could not send and sends it when its entry is read again. What a replaced master took and never passed on is lost to Redis. The outlet looks in the stream for the summaries it sent and sends again those that are gone (ADR 0019). A sender sends the signals of its last 10 minutes again, in order, when the master has changed or a connection to it was lost, and once more 15 s later; the hub drops those it has (*added 2026-12-24*). The outlet too looks a second time 15 s later. A lost offer shows in the worker's heartbeat, and the job is queued again; a lost `job.finished` is sent again until it is confirmed. So nothing asks Redis to confirm that a replica holds a write (`WAIT`). Two gaps remain: a sender that itself restarts during the failover does not send its last signals again, and an entry lost from `events` is not added again, so a consumer that sees a gap in `seq` reads the hub's log.
 
 ## 15. Summary of streams and keys
 
 | Key (after the prefix) | Written by | Read by | Messages |
 |---|---|---|---|
 | `signals` | Senders; the hub for `rapd3 process` | Hub | `signal.dataset`, in six states (section 3.1) |
-| `records` | Feed adapters | Hub | `record.upsert`, `record.retire` |
-| `feed:<name>` | Hub | That feed's adapter | `feed.fetch` |
+| `records` (not built: ADR 0021) | Feed adapters | Hub | `record.upsert`, `record.retire` |
+| `feed:<name>` (not built: ADR 0021) | Hub | That feed's adapter | `feed.fetch` |
 | `jobs:<worker>` | Hub | That worker | `job.offer` |
 | `control:<worker>` | Hub | That worker | `job.cancel`, `job.recorded` |
 | `worker-events:<worker>` | That worker | Hub | `worker.ready`, `worker.stopping`, `job.claimed`, `job.refused`, `job.progress`, `job.finished` |
 | `hb:<worker>` (key) | That worker | Hub | `idle` or `<job_id>:<attempt>` |
-| `events` | Hub | Copier, read-only consumers (remote and necat-stats from M6) | `event.<kind>` (section 10) |
+| `events` | Hub | Copier, read-only consumers | `event.<kind>` (section 10) |
+| `outlet` | Outlet | Readers outside rapd3, such as remote | `outlet.summary` (ADR 0019) |
+| `outlet:hb`, `sender:hb` (keys) | Outlet, sender | Hub, for the Infrastructure page | What each does, and how far it has got |
 | `hub-lock` (key) | Hub | Hub | Lock holder |
 
 ## 16. Left open
 
-- ~~**What NE-CAT's outside systems receive**~~ and in what shape. *Decided 2026-12-05* (P 8.1, decision 25; ADR 0013): remote and necat-stats read the `events` stream and the shared record themselves from M6; no publisher in phase 1.
+- ~~**What NE-CAT's outside systems receive**~~ and in what shape. *Decided 2026-12-05* (P 8.1, decision 25; ADR 0013): remote and necat-stats read the `events` stream and the shared record themselves from M6; no publisher in phase 1. *Amended 2026-12-22 (ADRs 0016, 0019):* they read the outlet's records and dataset summaries.
 - **How the NE-CAT sender learns a run is complete** from the beamline's streams, and so how it fills `modified`, `session_id` and `sample_id` (P 8.2, item 8).
 - ~~**The result summary's shape**~~ for each question. *Decided 2026-12-02* in `rapd3-result-summary.md`, for the two questions phase 1 builds.
 - **A standby hub.** Out of phase 1 (section 14).

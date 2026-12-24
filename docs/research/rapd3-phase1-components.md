@@ -2,6 +2,8 @@
 
 *Written 2026-11-30 from `rapd3-phase1-plan.md` (cited as P), `rapd3-rebuild.md` (cited as D) and ADR 0003 (revised the same day for Redis messaging, which replaced ADR 0002), with RAPD 2's current behaviour read from its repository. It adds no decisions. Where it finds a gap in the plan, section 4 says so.*
 
+*Since this was drawn:* the hub's store is MongoDB, not SQLite, and the outlet replaces the shared record and `rapd3-mongo` (ADRs 0015, 0016). remote reads the outlet's dataset summaries, not `events` (ADR 0019). The adapter is now a connector that talks to the hub over HTTP (ADR 0021). Redis may be a master with replicas behind Sentinel, for the hub, workers, sender and outlet alike.
+
 Code paths cited as `src/...` refer to the RAPD 2 repository.
 
 ---

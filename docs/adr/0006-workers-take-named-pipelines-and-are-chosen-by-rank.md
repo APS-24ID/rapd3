@@ -2,6 +2,8 @@
 
 *Decided by the maintainer on 2026-12-02. Replaces the kinds and labels of `docs/research/rapd3-phase1-plan.md` section 3.2 and of ADR 0003's job assignment.*
 
+_As built (2026-12-24): each wrapper's own minimum versions, rank, minimum priority, storage and holds. A site's minimum versions, pausing, order by benchmark and a retry on another host first are still to come (plan, section 5.1)._
+
 A worker is started with the **pipelines** it takes, not with questions or labels. The hub offers a job only to a worker for which all of these hold:
 
 - the job's pipeline is one the worker takes, and the hub has not paused it for that worker;

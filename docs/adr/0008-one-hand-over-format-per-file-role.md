@@ -13,7 +13,7 @@ A file in a result is referenced by its **role**, from a fixed list for its ques
 | `log` | UTF-8 text |
 | `report` | Self-contained HTML |
 
-The wrapper of the program that wrote a file converts it to the hand-over format, and only when the file fills a role. The conversion is recorded in provenance. The program's own files are kept on the site's results location for a set time, listed in provenance and not uploaded (amended 2026-12-06; before, they stayed in the job's work directory). Each role's definition includes its required columns and labels, and the hub checks them when a job finishes. Phase 1 adds no convenience formats beside these.
+The wrapper of the program that wrote a file converts it to the hand-over format, and only when the file fills a role. The conversion is recorded in provenance. The program's own files are kept on the site's results location for a set time, listed in provenance and not uploaded (amended 2026-12-06; before, they stayed in the job's work directory). Each role's definition includes its required columns and labels, and the hub checks them when a job finishes. Phase 1 adds no convenience formats beside these. _Not yet built (2026-12-24)._
 
 ## Why
 

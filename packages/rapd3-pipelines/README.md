@@ -38,12 +38,34 @@ rapd3 describe mxi-reduce
 - A partial summary is sent after indexing, integration and scaling.
 - A step that stops with mxi's own message is the crystal's answer: a `negative`
   result, with the summary filled as far as the job got (`could_not_index`,
-  `could_not_integrate` and so on). mxi killed by a signal, or a step that is not the
-  crystal's fault, is a `failed` job.
+  `could_not_integrate` and so on). So is finding no spots (`no_diffraction`), or no
+  signal after scaling (`no_signal`). mxi killed by a signal, images it cannot read, or a
+  step that is not the crystal's fault, is a `failed` job.
+- Frames of more than 16 bits are searched for spots and integrated on the CPU, even
+  with `gpu`.
 
 The tests run against a stand-in mxi that writes the summary group recorded from a
 real mxi 1.3.5 run (`tests/data/mxi-1.3.5-summary.h5`), so they need neither mxi nor
 data.
+
+## `mxi-characterise` (pipeline, question `characterise`, summary `characterise/1`)
+
+Run on each snapshot a sender signals as complete, by the planner rule
+`characterise-when-complete`
+([ADR 0018](../../docs/adr/0018-a-snapshot-is-characterised-at-the-angles-the-collection-used.md)).
+`rapd3 describe mxi-characterise` lists its settings.
+
+- The angles come from the `wedges` setting, as the sender gave them. Without it, the
+  master file's are used, a two-image master being read as a pair 90° apart;
+  `angles_from` says which.
+- Each wedge is indexed on its own, again with longer cell edges if few spots index. The
+  lattice is that of the wedge with the most spots indexed, and must index at least half
+  of them (`min_fraction`).
+- The summary: each image's angle, spots and spots indexed; the cell, its Bravais lattice
+  and the others it fits; and a resolution estimate. There is no space group, and no
+  strategy yet.
+- Negative answers: `no_diffraction`, `too_few_spots` and `could_not_index`. The only file
+  is `log`.
 
 ## `dimple` (wrapper)
 

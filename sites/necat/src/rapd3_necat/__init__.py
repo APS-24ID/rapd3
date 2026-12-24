@@ -1,6 +1,6 @@
 """NE-CAT's site package.
 
-The sender, the Authenticator adapter, the copier and a reference consumer.
+The sender, the copier, and the connector to the Authenticator.
 """
 
 from importlib.metadata import version

@@ -2,7 +2,7 @@
 # NE-CAT's real file is in the private rapd3-necat-config repository.
 
 [rapd3]
-url = "http://rapd3.example.org:8730"
+url = "http://127.0.0.1:8730"  # on the hub's machine; from another, its --listen address (https)
 # Written by `rapd3 connector add authenticator --token-file ...` on the hub's machine.
 token_file = "~/.config/rapd3/connector-authenticator.token"
 # ca = "~/.config/rapd3/ca.pem"     # for https with a certificate of NE-CAT's own
@@ -22,3 +22,4 @@ compare_every_h = 24                 # how often everything is read and compared
 [authenticator]
 url = "http://authenticator.example.org:3000"
 key_file = "~/.config/rapd3/authenticator-api.key"
+# ca = "~/.config/rapd3/ca.pem"     # for https with a certificate of NE-CAT's own

@@ -52,9 +52,9 @@ record_system = "controls"   # the name the record id is kept under in source_id
 record_id = "record_id"
 state = "status"
 kind = "action"
-master_file = "master_file"  # not sent yet; the template below is used meanwhile
-# Unconfirmed: the detector's name for the master file. With stat_files = true,
-# a wrong guess shows as "master file ... not found" in `check`.
+master_file = "master_file"  # in the entry that says the files are written ([files]); else the template
+# Unconfirmed: the detector's name for the master file. With stat_files = true
+# and no [files], a wrong guess shows as "master file ... not on disk yet" in `check`.
 master_file_template = "{directory}/{sample_name}_master.h5"
 expected_frames = "num_frames"
 frames_written = "frames_written"   # not sent yet
@@ -64,6 +64,8 @@ sample_id = "sample_id"             # in the MongoDB record, not yet in the stre
 reason = "exception"
 series_unique_id = "series_unique_id"  # the detector's id for each series; sent with every kind
 point = "arm_index"                 # which point of a multipoint record, from 0
+# Also known, if an entry has them: run_number, puck, sample_position, crystal,
+# group_name and expected_start.
 # Each wedge's rotation, sent as `wedges` (ADR 0018): the detector's master file
 # writes a snapshot pair's two images as if one followed the other, so the angles
 # come from here. With an offset, the images are a pair, the second half that far on.
@@ -96,9 +98,9 @@ snapshot_pair = "snapshot"
 
 # Actions whose record holds one detector series per point, each a full sweep of
 # its own (ADR 0017). Each series is a dataset, known by its series id under
-# `system`; a point ends when the next one is armed. Until the beamline names each
-# series' master file, the sender opens the files matching `search` (made from the
-# record's values) for the series id, for up to search_for_s once the point ends.
+# `system`; a point ends when the next one is armed. If its files
+# are not announced ([files]), the sender opens the files matching `search` (made from
+# the record's values) for the series id, for up to search_for_s once the point ends.
 [series]
 actions = ["multipoint"]
 system = "detector"

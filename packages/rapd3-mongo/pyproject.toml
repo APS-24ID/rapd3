@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "rapd3-mongo"
 version = "0.0.1.dev0"
-description = "Writes rapd3's shared record to MongoDB."
+description = "Empty: rapd3's MongoDB store and its outlet are in the rapd3 package."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

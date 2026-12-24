@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "rapd3-agent"
 version = "0.0.1.dev0"
-description = "MCP server and JSON command line through which AI agents use rapd3."
+description = "Not written yet: the MCP server and JSON command line through which AI agents will use rapd3."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

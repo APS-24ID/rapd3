@@ -40,7 +40,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         "follow",
         help="read the streams under the sender's own group and log each entry",
         description="Read the beamline's streams under the sender's own consumer group "
-        "and log every entry with the signal it would send. Nothing is sent.",
+        "and log every entry with the signal it gives. With [rapd3] in the site file, each "
+        "signal is sent to rapd3; without it, nothing is sent.",
     )
     follow.add_argument("--site", type=Path, required=True, help="the site file (TOML)")
     follow.set_defaults(func=run_follow)

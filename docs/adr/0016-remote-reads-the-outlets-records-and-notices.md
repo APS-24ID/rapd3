@@ -38,7 +38,7 @@ The outlet sets a heartbeat in Redis with how far it is behind rapd3's newest ch
 ## Consequences
 
 - ADR 0013's lines on remote and necat-stats are replaced: remote follows the outlet's notices and reads its records; necat-stats reads the same records. Other consumers may still read rapd3's `events` stream with their own group, but it is not a versioned interface.
-- rapd3 ships `rapd3 outlet`, its service, its JSON Schemas and page addresses, and a reference reader for remote in `sites/necat/`.
-- An administrator makes the outlet a Redis user on every server, as for workers (ADR 0003), allowed only to add to its own stream and set its own heartbeat key, and a read-only user for remote on that stream. The outlet's MongoDB user reads rapd3's database and writes only the outlet's.
+- rapd3 ships `rapd3 outlet`, its service, its JSON Schemas and page addresses, and a reference reader for remote in `sites/necat/`. _Not yet written (2026-12-24)._
+- An administrator makes the outlet a Redis user on every server, as for workers (ADR 0003), allowed only to add to its own stream and set its own heartbeat key, and a read-only user for remote on that stream. The outlet's MongoDB user reads rapd3's database and writes only the outlet's. _Amended 2026-12-23: the outlet's user may also read its own stream (`XRANGE`, `XREVRANGE`), to find summaries a replaced master dropped and send them again. Without that right it warns once and does not look._
 - The status page, its mockup and the health read gain the outlet.
 - rapd3's page addresses become a public interface, versioned like the records.

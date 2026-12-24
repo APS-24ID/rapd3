@@ -2,6 +2,8 @@
 
 *Decided by the maintainer on 2026-12-04. Settles item 7 of section 8.2 in `docs/research/rapd3-phase1-plan.md`; recorded there as decision 22 and in section 3.5. Amended 2026-12-06 (decision 34): the runner never shares a production machine.*
 
+_Not yet built (2026-12-24): there is no such runner, manifest or fast set._
+
 Tests that need neither data nor crystallography programs run on GitHub's own machines for every pull request. Tests that need both run on a GitHub self-hosted runner at NE-CAT, registered through a runner group limited to `APS-24ID/rapd3`. Because the repository is public, the runner is protected:
 
 - Its jobs run only on `push` to the repository, in the merge queue, and when a maintainer starts them by hand. They never run on `pull_request` from a fork or on `pull_request_target`. Runs by outside contributors need approval.

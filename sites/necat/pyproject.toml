@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "rapd3-necat"
 version = "0.0.1.dev0"
-description = "NE-CAT's site package: the sender, the Authenticator adapter, the copier and a reference consumer."
+description = "NE-CAT's site package: the sender, the copier, and the connector to the Authenticator."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

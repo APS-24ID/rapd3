@@ -2,7 +2,8 @@
 
 Core of rapd3: the contract, hub, worker, shared runner, command line and web page.
 
-Part of [rapd3](https://github.com/APS-24ID/rapd3). Most of it is not written yet.
+Part of [rapd3](https://github.com/APS-24ID/rapd3). It is under development, and running at NE-CAT beside RAPD 2 as a trial.
+To put it on machines that keep it running, see [Running rapd3 as services](../../docs/deploy.md).
 
 ## `rapd3 worker benchmark`
 
@@ -117,8 +118,9 @@ mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0
 
 `rapd3 start` then finds it at `mongodb://127.0.0.1:27017/?replicaSet=rs0` and
 keeps its record in the database `rapd3`. Give another with `--mongo URL` and
-`--database NAME` (or `$RAPD3_MONGO`); the folder remembers them in `store.json`,
-without any password, for later commands and `rapd3 verify --local`. An address
+`--database NAME` (or, for a folder not used before, `$RAPD3_MONGO` and `$RAPD3_MONGO_DATABASE`); the
+folder remembers them in `store.json`, without any password, for later commands and
+`rapd3 verify --local`, and what it remembers wins over the variables. An address
 names its user, `mongodb://rapd3@host:27017/?replicaSet=rs0`, and the password is
 read from `~/.config/rapd3/mongo-rapd3.password` (mode 600) or
 `$RAPD3_MONGO_PASSWORD`. A database belongs to the folder that first used it, as
@@ -139,21 +141,23 @@ MongoDB's database is what to back up: `mongodump --db rapd3 --out <folder>`, an
 always before upgrading rapd3, which moves documents to a new shape when the hub
 next starts and cannot move them back. A worker needs no MongoDB.
 
-To keep it running, as a service of your user (a launchd agent on macOS, a
-systemd user unit on Linux), which starts at login and restarts after a crash:
+To keep it running, put `rapd3 service install --now --` before the command as you would
+type it. It becomes a service of your user (a launchd agent on macOS, a systemd user unit
+on Linux), started at login, or at boot on Linux once an administrator allows it:
 
 ```bash
-rapd3 service show --gpu           # what it would install
-rapd3 service install --gpu --now  # write it and start it
-rapd3 service uninstall --now      # stop it and remove it
+rapd3 service show -- start --gpu           # what it would install
+rapd3 service install --now -- start --gpu  # write it and start it
+rapd3 service uninstall hub --now           # stop it and remove it
 ```
 
-The service runs `rapd3 start` with the PATH of the shell that installed it, so it
-finds the same programs, and needs MongoDB running first; if it is not, the hub
-stops and the service starts it again 10 s later. Logs go to `logs/hub.log` in the
-data folder, rotated at 10 MB. Upgrading rapd3 upgrades the database when the hub
-next starts; back it up first, as above. A hub that crashed leaves its lock
-behind; the next one takes it over.
+The hub, the outlet, a worker and a site's programs can each be one; see
+[Running rapd3 as services](../../docs/deploy.md). Each is started again 10 s after it
+stops for any reason, so the hub may start before MongoDB does. It runs with the PATH of
+the shell that installed it, so it finds the same programs. The hub's log is
+`logs/hub.log` in the data folder, rotated at 10 MB. Upgrading rapd3 upgrades the
+database when the hub next starts; back it up first, as above. A hub that crashed leaves
+its lock behind; the next one takes it over.
 
 An important job can wait a little for the best worker rather than go at once to
 a slower one: `rapd3 start --hold mxi-reduce=20 --hold-priority 5` holds jobs of
@@ -170,13 +174,15 @@ as NFS often cannot lock a file. The programs rapd3 starts are given
 Apple-GPU steps take 16-bit frames only, so `mxi-reduce` finds spots in and
 integrates frames of more bits (an EIGER2 writes 32) on the CPU, even with `--gpu`.
 
-`rapd3 process` prints each step as the hub records it. With `--model`, it keeps the
-model as a project file and queues `dimple-refine` on the reduction's merged data,
-which waits for the reduction and starts as soon as it succeeds:
+`rapd3 process` prints each step as the hub records it. With `--model`, it first
+keeps the model as a project file; the rule `dimple-after-reduce` (below) then queues
+`dimple-refine` on the reduction's merged data, which waits for the reduction and starts
+as soon as it succeeds:
 
 ```
+9ins.cif: kept in project 6b1f79d6cf6e9dbcba911706
 job 6b1f79d65d2ca3a965ae8168 queued: mxi-reduce on ins10_1_master.h5 (dataset 6b1f79d65d2ca3a965ae8167)
-job 6b1f79d65d2ca3a965ae8169 queued: dimple-refine with 9ins.cif (kept in project 6b1f79d6cf6e9dbcba911706)
+job 6b1f79d65d2ca3a965ae8169 queued by dimple-after-reduce@1.0: dimple-refine with 9ins.cif, once it succeeds
 -- job 6b1f79d65d2ca3a965ae8168
 23:08:38  queued
 23:08:38  started on local (attempt 1)
@@ -211,7 +217,9 @@ The planner (`rapd3.planner`, ADR 0004) tells each rule found by the
 `rapd3.rules` entry point of the hub events it listens for, and queues the jobs
 it proposes as the rule's, `{"kind": "rule", "id": "<name>@<version>"}`, which the
 result's provenance keeps. A rule reads the records through a read-only view
-and keeps no state; one that raises is recorded as a `rule.failed` event.
+and keeps no state; one that raises is recorded as a `rule.failed` event. Three come with
+rapd3: `reduce-when-complete`, `characterise-when-complete` and `dimple-after-reduce`;
+`--without-rule NAME` turns one off, and may be repeated.
 
 **Signals from a beamline.** A site's sender adds a `signal.dataset` to the
 `signals` stream for each change in a collection (signalling note, section 3),
@@ -223,7 +231,7 @@ USER` prints it). The hub acts on each one:
 | `anticipated` | Notes what is coming, not as a dataset; it expires after 30 minutes with no `started` | `dataset.anticipated` |
 | `withdrawn` | Drops it | `dataset.withdrawn` |
 | `started`, `progress` | Records the dataset as collecting; no jobs | `dataset.collecting`, `dataset.progress` |
-| `complete` | Records the dataset as complete; the rule `reduce-when-complete` queues the standard `mxi-reduce` on it, and `dimple-after-reduce` follows as before | `dataset.complete` |
+| `complete` | Records the dataset as complete. For a `run`, the rule `reduce-when-complete` queues the standard `mxi-reduce`, and `dimple-after-reduce` follows as before; for a `snapshot`, `characterise-when-complete` queues the standard `mxi-characterise`, with the wedges the sender gave (ADR 0018) | `dataset.complete` |
 | `aborted` | Records it as aborted; no jobs yet | `dataset.aborted` |
 
 A signal behind the dataset's state, such as a repeat, is dropped, so a signal
@@ -233,22 +241,26 @@ location and path; a path held by another collection's dataset is not taken for
 this one's. A signal the hub cannot act on (no kind, or a kind other than `run` or
 `snapshot`; no files; a path another collection's dataset holds) is recorded as a
 `signal.refused` event with the reason. The job's dataset is read from the sender's named storage location, so a
-worker must be started with it: `--storage beamline-data=/data`, say.
+worker must be started with it: `--storage beamline-data=/data`, say. `--storage` takes the
+place of the default (`local=/`, and on the hub's machine `projects=` the data folder's
+`projects`), so name everything the worker is to read.
 After a restart the hub acts again on what it had read and not acknowledged.
 
-Projects are records only from M2. Until then a model is kept in this machine's
-own project, whose id is made once and kept in `project.id` in the data folder
-(`--project` names another). Project files are kept in `projects/<project
+Projects are records (`/projects`), but the planner does not use them yet: for every
+dataset it takes the models of this machine's own project, whose id is made once and kept
+in `project.id` in the data folder. `rapd3 refine`, `rapd3 project add` and `rapd3 project
+files` take another with `--project`; the rule does not look there. Project files are kept in `projects/<project
 id>/<name>`; the same file again changes nothing, and a different file under a
 name already used is refused, so a result's provenance always names the bytes it
 was made from.
 
 Everything is kept in one folder (`--data`, default `~/.local/share/rapd3`, or
-`$RAPD3_DATA`): the name of the hub's database, the message layer, the results
-location and the files workers send the hub, and project files. Only one hub runs
+`$RAPD3_DATA`): `store.json` (the database's address and name), `bus.db` (the local message
+layer), `results/`, `files/` (sent by workers), `projects/`, `project.id`, `logs/` and,
+while the hub runs, `hub.json` and, with sign-in, `hub.key`. Only one hub runs
 on a folder, and on a database. It listens on
-`http://127.0.0.1:8730` (`--port`), on this machine only unless sign-in is on
-(below), and writes its address to `hub.json` in the folder, where `rapd3 process` and
+`http://127.0.0.1:8730` (`--port`), on this machine only unless sign-in is on, apart from what workers
+on other machines need (`--workers-listen`); both are below. It writes its address to `hub.json` in the folder, where `rapd3 process` and
 `rapd3 worker start` find it (or give `--hub`). Without `--redis`, workers share
 the hub's local message layer, so they run on its machine. `rapd3 worker start
 --upload` behaves as a worker on another machine: it sends its result files to
@@ -274,8 +286,10 @@ inputs it cannot read from the hub.
   recorded as a copy.
 - **Jobs** are always in one condition: queued, running, succeeded, negative,
   failed, lost or cancelled. Settings are checked against the pipeline's before a
-  job is queued. A job may wait for another, and is cancelled if that one ends
-  without an answer. A lost job is queued again once as a new attempt, then ended.
+  job is queued. A job may wait for another, and is cancelled if that one ends in any way
+but `succeeded`, a `negative` answer included. A job whose worker is stopped while
+running it is queued again. A job may name in `supersedes` a wrong result it is run to
+correct, on the same dataset and question (ADR 0007). A lost job is queued again once as a new attempt, then ended.
 - **Reports** are taken only from the worker holding that attempt of the job; a
   repeated final report changes nothing, and a late one from a worker that lost
   the job is answered with a cancel.
@@ -305,8 +319,8 @@ Record ids are MongoDB object ids (`rapd3.ids`), made without a MongoDB client.
 
 JSON under `/api/v1/`, described at `/api/v1/openapi.json`; the paths below are
 under it, and the addresses outside it are left for the website. `POST /datasets`
-and `POST /jobs`; `GET /datasets`, newest first, filtered by `state`,
-`beamline`, `session_id` and `since`, in pages (`limit`, and `before` set to the
+and `POST /jobs`; `GET /datasets`, newest first, filtered by `state`, `kind`,
+`beamline`, `session_id`, `sample_id`, `project_id` and `since`, in pages (`limit`, and `before` set to the
 page's `next`); `GET /datasets/{id}` and `/datasets/{id}/processing`, the
 dataset with every job on it, each with its result's key figures and the jobs
 that took its result as an input (`used_by`, as DIMPLE takes a reduction's);
@@ -318,24 +332,54 @@ its files at `/results/{id}/files/{name}`; `GET /ledger` and `/ledger/head`; the
 event log in pages at `GET /events?after=`, also only a dataset's or a job's
 (`dataset_id`, `job_id`), or live as Server-Sent Events at `GET /events/stream`, resuming from `Last-Event-ID` and filtered by `job_id`,
 `dataset_id` and `kind` (repeatable; `kind=job.` is every `job.*` event). Every
-other read carries the event log's head, read just before it, in the
+other read but a file's carries the event log's head, read just before it, in the
 `Rapd3-Event-Seq` header: a page reads its state, then follows the stream from
 there and misses nothing. `POST /pool/workers/{name}` adds a worker and shows its
 token once; the hub keeps only its hash. A worker uploads a result's files with
 `PUT /jobs/{id}/{attempt}/files/{name}` and its token, which works only for the
 job it holds. Reads never wait on writes: each reads one snapshot of the database.
 
+`GET /results/{id}/context` gives a result's job, dataset and place in the ledger. A
+project's files are at `/projects/{id}/files`, each read and kept (`PUT`) at `/{name}`.
+`GET /pool/workers` lists the workers, `DELETE /pool/workers/{name}` removes one, `POST
+/pool/workers/{name}/join` makes a one-time token and `POST /join` spends it. A group's
+sample sheets are under `/groups/{id}/sample-sheet/` (`read`, `now`, `check`, `save`,
+`download`, `uploads`). `/connector` is what a connector uses, `/connectors` lists, adds
+and removes them, and `/change-requests` holds the changes asked of other systems, each
+with `/withdraw` and `/dismiss`. Signing in is `GET /sign-in`, and out `POST /sign-out`.
+The whole can be read at `/api/v1/docs`.
+
 **People and samples** (`rapd3.hub.records`, their fields in `rapd3.hub.people`).
 `/groups`, `/sessions`, `/projects` and `/samples` each take `GET` (a list, filtered
 by `group_id` and, where it applies, `project_id`, `session_id` or `beamline`) and
 `POST`; `/{id}` takes `GET` and `PATCH`, and has `POST /{id}/retire` and `/restore`
 and `GET /{id}/history`, every change with the values before and after, and who made
-it. Records are retired, never deleted. A record a feed sent (`Records.feed`) names
-the fields its feed keeps in `fed`: those are refused to anyone else, and the rest
-can be edited here. `GET /datasets` and `/processing` take `project_id`, for the
-datasets of a project's samples. Users and memberships are kept but have no address,
-and nothing is limited by group yet: both wait for sign-in, and **no feed should
-fill these records on a hub that others can read before then**.
+it. Records are retired, never deleted. A record that came through a connector names the fields its own system keeps in
+`fed`. A change to one of those is asked of that system: the answer is 202 with the change
+that waits, listed at `/change-requests`, or 409 if no connector is there to ask or it
+does not take that change. The other fields are changed here at once. `GET /datasets` and `/processing` take `project_id`, for the
+datasets of a project's samples. `/users` has the same addresses; a
+group's members are at `/groups/{id}/members`, and a user's groups at
+`/users/{id}/groups`. These answer only where the hub knows who asks, so with sign-in on;
+otherwise 403. The rules for what a group's members may see are written
+(`rapd3.hub.access`) but not yet applied to people who sign in: everyone in `allow` sees
+everything, as staff do. Until that changes, **let in only staff on a hub whose records a
+connector fills, and do not fill them on a hub without sign-in that others can reach**.
+
+**Sample sheets.** `rapd3 samples download FILE --group ID` writes a group's projects and
+pucks as an `.xlsx` sheet (`--blank` for an empty one, `--puck NAME` for some). `rapd3
+samples check FILE --group ID` says what saving one would change and writes nothing;
+`rapd3 samples save` saves all of it or nothing, or the good rows with `--leave-out`.
+`--session ID` puts the samples in a session; `--same PUCK` and `--new PUCK` say whether a
+puck already there is being corrected or was filled again.
+
+**Connectors** (ADR 0021, [writing one](../../docs/connector.md)). A connector is a
+program that joins rapd3 to the system a site's people and samples live in. `rapd3
+connector add NAME --token-file FILE` gives it a token (a new one ends the one before),
+`rapd3 connector list` shows when each was last heard and what waits for it, and `rapd3
+connector remove NAME` ends its token and refuses what waits; its records stay. `rapd3
+connector check --token-file FILE` tries one out against a stand-in for the hub: join it
+to a test copy of your system only.
 
 Every address outside `/api/` is the website (`web/` in the repository), whose
 built files the wheel carries in `rapd3/web/static/`: the hub sends a file that is
@@ -343,15 +387,16 @@ there, and `index.html` for any page address, such as `/datasets/{id}`. A rapd3
 built without the website says so at `/`.
 
 **Sign-in** is off unless `rapd3 start --sign-in FILE` names a settings file
-(TOML: `issuer`, `client_id`, `allow`, `public_url`; `rapd3.hub.sign_in`). The
+(TOML: `issuer`, `client_id`, `allow`, `public_url`, and if wanted `scopes` and
+`session_hours`, 12 unless given; `rapd3.hub.sign_in`). The
 hub is then a client of that OpenID Connect provider: authorization code with
 PKCE, confidential if `~/.config/rapd3/oidc-CLIENT_ID.secret` (mode 600) or
 `$RAPD3_OIDC_CLIENT_SECRET` gives a secret. It checks the ID token's signature
 against the provider's keys and its claims, lets in only the subjects in
 `allow`, keeps none of the provider's tokens, and gives the browser a session in
 an `HttpOnly`, `SameSite=Lax` cookie. Every address under `/api/v1/` then needs
-that session, except `/health`, `/me`, signing in and out, and a worker's own
-addresses; a write that comes with the cookie must come from the site itself.
+that session, except `/health`, `/me`, signing in and out, and the addresses
+a worker or a connector uses with its own token; a write that comes with the cookie must come from the site itself.
 The command line on the hub's machine sends the key the hub writes at each start
 to `hub.key` in the folder (mode 600). Only with sign-in may the hub also serve
 everything over HTTPS on another address, `--listen HOST:PORT` with `--tls-cert`
@@ -411,10 +456,12 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   the commands that make the worker's Redis user (below). The worker spends the
   token with `--join` on its own machine and is given its HTTP token and its Redis
   user and password, which it keeps in `~/.config/rapd3/worker-NAME.json` (mode
-  600), so later starts need only `--hub` and `--ca`. `rapd3 pool remove-worker
+  600), so later starts need neither `--hub` nor `--ca`, only the name and the
+options that say what it does (`--takes`, `--storage`, `--gpu`, `-j`, `--rank`,
+`--upload`), which are not kept. `rapd3 pool remove-worker
   NAME` ends its tokens and prints the commands that delete its Redis user. The
-  hub serves such workers on a second address, HTTPS only, with nothing but
-  joining and the files of the job a worker holds (decision 36): no record, list,
+  hub serves such workers on a second address, HTTPS only, with nothing but `/health`, joining
+and the files of the job a worker holds (decision 36): no record, list,
   result or event is served there, and everything else stays on localhost unless
   sign-in is on (`--listen`, above). If Redis is reached at another address from the workers than from the
   hub, give it with `--redis-for-workers`; `--ca` checks both the hub's and
@@ -438,13 +485,16 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   `~/.config/rapd3/` (mode 600) until the worker joins, keeps only its sha256 in the
   store, makes the worker's consumer groups, and prints the exact `ACL SETUSER`
   line, with the password as its sha256 (`#...`), and `ACL SAVE`, naming the
-  servers the Sentinels know. On Redis 7.2 or newer, and Valkey, a user may also
+  servers the Sentinels know. On a server that keeps its users in `redis.conf`, run
+  `CONFIG REWRITE` in place of `ACL SAVE`. On Redis 7.2 or newer, and Valkey, a user may also
   name its client with `CLIENT SETINFO`; Redis 7.0 and 7.1 refuse a rule naming
   that command, so the printed line gives it only when every server the hub can
   ask is 7.2 or newer, and `rapd3 redis` prints a sender's user in both forms.
   A worker cannot join before that: joining, or `rapd3 worker start NAME` on the
   hub's machine, without a password waiting is refused with 409. The hub's own worker in `rapd3 start` shares the hub's
-  connection. The hub's user may not make or delete users, only read them: every
+  connection. Any other on the hub's machine joins with its token too (`--hub
+  http://127.0.0.1:8730 --join TOKEN`): without it nothing is kept, and its next start is
+  refused. The hub's user may not make or delete users, only read them: every
   minute, and at once after a failover, it asks each server whether it knows each
   worker's user, and warns, naming the servers and workers, when one does not, and
   hourly while that lasts.
@@ -456,11 +506,13 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   `job.finished` again until confirmed (ADR 0014). The tests kill Redis, and kill
   the master behind Sentinel, between a `job.finished` and its `job.recorded`,
   once with the finish replicated and once with it gone from the new master: each
-  time the result is recorded once and verifies. The hub notices a restart or a
+  time the result is recorded once and verifies. A beamline's sender sends the signals of
+  its last 10 minutes again after a change of master, and the hub drops those it has; the
+  outlet does as much for its summaries. No message waits for a replica to confirm it. The hub notices a restart or a
   failover by the master's run id and gives workers one heartbeat expiry before
   judging any job lost. Killed during mxi's integration, a single Redis came back
   in 3 s and the run finished without a lost job.
-- **Housekeeping.** The hub trims each report stream as it reads it, and
+- **Housekeeping.** The hub trims `signals` and each report stream as it reads it, and
   `events` by age, keeping 7 days.
 
 ## The outlet: `rapd3 outlet`
@@ -493,7 +545,9 @@ rapd3 outlet --data ~/.local/share/rapd3 --redis redis://rapd3-outlet@HOST:6379/
   whose content has not changed is not written again, so a change seen twice
   does no harm.
 - Summaries are sent after the commit, at least once: on starting, the outlet sends
-  every summary past the last one it sent. They have a sequence of their own. A
+  every summary past the last one it sent. It also looks for summaries Redis took and then
+  lost, as when a master is replaced, and sends those again: with each heartbeat the
+  newest, and after a change of master its last 2,000, twice. They have a sequence of their own. A
   reader ignores one no higher than that of the summary it holds, and on a gap
   reads the summaries past the last one it handled. Their `msg_id` is `outlet-<seq>`.
 - It writes from when it was first started, with no backfill.
@@ -506,8 +560,14 @@ rapd3 outlet --data ~/.local/share/rapd3 --redis redis://rapd3-outlet@HOST:6379/
   from one never switched on.
 - With `--hub-redis`, its heartbeat is also set in the hub's own message layer, when
   `--redis` is another, so that the hub can show it.
-- Its MongoDB user reads rapd3's database and writes the outlet's; its Redis
-  user adds to `~<prefix>outlet` and sets `~<prefix>outlet:hb` alone.
+- Its MongoDB user reads rapd3's database and writes the outlet's, and the one
+  `--summaries-database` names. Its Redis user adds to and reads its own stream, and sets
+  its heartbeat. `rapd3 redis` does not print it; an administrator makes it on every
+  server (without `+client|setinfo` before Redis 7.2):
+
+  ```
+  ACL SETUSER rapd3-outlet reset on resetchannels ~rapd3:SITE:outlet -@all +ping +hello +client|setname +client|setinfo +xadd +xrange +xrevrange "(~rapd3:SITE:outlet:hb +set)" >PASSWORD
+  ```
 
 ## What runs where: `GET /api/v1/infrastructure`
 
@@ -516,7 +576,13 @@ and programs, and the services beside it, for the website's Infrastructure page.
 beamline's sender (`sender:hb`) and the outlet (`outlet:hb`) each set a heartbeat in
 the hub's message layer every 10 s; one silent for a minute is shown as stopped, and
 one that never set any as not heard from. Addresses are given without users. A
-sender whose Redis user may only add signals sends them as before and is not shown.
+sender whose Redis user may only add signals sends them as before and is not shown: the
+user `rapd3 redis --sender` prints is one. To have it shown, an administrator also gives it
+its heartbeat key, on every server, and saves it:
+
+```
+ACL SETUSER USER "(~rapd3:SITE:sender:hb +set)"
+```
 
 ## The worker: `rapd3.worker`
 
@@ -540,7 +606,7 @@ the wrapper's minimum version, or no GPU. A change goes to the hub at once.
 The records that cross a boundary, each with a version
 ([what a result holds](../../docs/research/rapd3-result-summary.md), ADRs 0007 and 0008).
 
-- **Summaries.** `reduce/1` and `fit-ligand/1`, Pydantic models built from shared parts
+- **Summaries.** `reduce/1`, `fit-ligand/1` and `characterise/1`, Pydantic models built from shared parts
   (`Statistics`, `Resolution`, `CellSymmetry`, `Processing`, `Negative`, `FileRef`).
   `validate_summary(name, data)` checks a final summary, which on success needs every
   part; with `partial=True` it checks a summary sent in progress by type only. A figure a
@@ -555,8 +621,8 @@ The records that cross a boundary, each with a version
   display blocks included, except `record_hash` and `annotations`.
   `check_result(document, files)` lists every reason the hub would refuse a finished
   job's result.
-- **The ledger.** An append-only chain of record hashes, kept for now as a JSON Lines
-  file.
+- **The ledger.** An append-only chain of record hashes. The hub keeps it in its database;
+  `rapd3 verify --ledger` also reads one from a JSON Lines file.
 
 ## `rapd3 verify`
 

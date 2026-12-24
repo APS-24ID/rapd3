@@ -2,6 +2,8 @@
 
 *Research note, 2026-11-27. Sections 1 to 10 revised 2026-11-28. Written against RAPD 2.2.0 on branch `328-auth0` (commit `d0112f1e`). Companion to `docs/research/rapd3-rebuild.md`, the design note, which asks how rapd3 could be built. This note says what rapd3 should do. The design note was checked against it (section 8) and has since been revised to answer to it.*
 
+*Since 2026-12-20 (ADR 0015):* rapd3 keeps its record in MongoDB, on a single machine too, and a separate outlet writes what NE-CAT's remote system reads (ADRs 0016, 0019). Where this note says SQLite store, PostgreSQL option or shared record, read that. SQLite remains only as the message layer on a single machine.
+
 **What the revision of 2026-11-28 did.** The first version of sections 1 to 10 was written before the maintainer answered its open questions. The answers (section 11) and three further production counts (section 6.3) changed several requirements. Sections 1 to 10 now state the requirements as they stand, with each decision cited as "section 11, decision N". The largest changes: integration that updates during a run is no longer required; one standard pipeline per site answers the collection software while several integration pipelines coexist; structure solution is automatic and must exist before NE-CAT cuts over; the compute pool is mixed; and sample and project information follows the Authenticator project's schemas.
 
 ## How to read this document
@@ -262,7 +264,7 @@ The worker already has to discover programs and versions for the ease-of-use tar
 - Sample and experiment information is exchanged between rapd3 and the systems around it in a common form, not one defined by rapd3 alone (section 11, decision 7).
 - That common form is the Authenticator project's sample and project schemas. rapd3's copy uses the same field names and meanings (section 11, decision 8). The Authenticator is the NE-CAT service that keeps users, groups, projects, samples and sessions.
 - rapd3 is built so that an adapter can supply the same information at a site that is less integrated, down to a person entering it or a file (decision 7).
-- rapd3 has no project editor. It shows results by project from its copy (section 11, decision 10).
+- rapd3 has no project editor. It shows results by project from its copy (section 11, decision 10). *Changed 2026-11-28 (plan, section 2), and built 2026-12-23.*
 
 **Verified, RAPD 2.** There is no sample, crystal, protein or ligand collection in RAPD's database adapter. Runs and images carry `sample_id` and `puck_id` references supplied by the beamline (`src/sites/monitors/run_monitors/24-ID-E.py:67-69`). Projects are read from the `projects` collection of the remote-access database (`src/agent/ops/query.py:230-236`), and ADR 0006 names the Authenticator as the keeper of projects (`docs/adr/0006-sign-in-through-auth0-access-stays-in-rapd.md`). The UI can show their `sample_ids`, `protein_seq`, `element` and `ligand` fields but not edit them (`MX/cards/project-card/project-card.component.html:1-110`). A "Group by sample" option on the session page is permanently disabled (`FE/mainpanel/session-mx/mainpanel-session-mx.component.html:28-32`).
 
@@ -976,13 +978,13 @@ The first version of this section asked eleven questions. The maintainer answere
 
 1. **Which machines, and the targets measured on them.** The pool is mixed and shares storage with the beamlines (decision 5). Still to be said: how many machines of each kind, with how many cores and which GPUs. Each timing target is then to be measured on that pool before it is promised to the collection software.
 2. **What the collection software wants, exactly.** The fixed decision set is settled, and so is where decisions are held. Still to be agreed with whoever owns the collection software: the field list for a strategy; the channel; the deadline for each kind of decision; whether a late answer is wanted after its deadline; whether the collection software will report back what it did; and how it names a dataset group and a crystal within a sample when it sends a run. The Authenticator's schemas hold no decisions, so they do not answer this. The dormant adapter's field list (`src/sites/site_adapters/necat.py:125-249`) is a starting point.
-3. **How rapd3 learns that a file is complete, and whether snapshots are NXmx too.** Both beamlines will write NXmx and rapd3 starts when the file is complete (decision 2). Not stated: what tells rapd3 that a run's master and data files are complete; where they are written; and whether snapshots are written the same way. The last point matters for the 30-second target (inference): RAPD 2 converts an HDF5 master to CBF before its strategy programs read it (`src/utils/convert_hdf5_cbf.py:191`), and whether Labelit, Mosflm and BEST can read NE-CAT's NXmx snapshots directly was not verified.
+3. **How rapd3 learns that a file is complete, and whether snapshots are NXmx too.** Both beamlines will write NXmx and rapd3 starts when the file is complete (decision 2). Not stated: what tells rapd3 that a run's master and data files are complete; where they are written; and whether snapshots are written the same way. The last point matters for the 30-second target (inference): RAPD 2 converts an HDF5 master to CBF before its strategy programs read it (`src/utils/convert_hdf5_cbf.py:191`), and whether Labelit, Mosflm and BEST can read NE-CAT's NXmx snapshots directly was not verified. *Answered 2026-12-22 (ADR 0020)* for completeness; snapshots were read on 2026-12-18.
 
 **New, recorded in section 11.**
 
 4. **Who must agree to the Authenticator schema changes?** A ligand per sample and an optional group name on the sample are to be added there (decision 9). Who approves that, and when, is not stated.
 5. **Is a sample identified finely enough for the "same sample" rule?** A sample record is a puck position. Several crystals on one loop or mesh share it (decision 6).
-6. **How does rapd3 read the Authenticator's records, and what form must its result ids take?** Not stated: whether rapd3 reads through an interface the Authenticator offers or from its database; whether the record is available when a run arrives; and how later changes reach rapd3's copy. Samples and projects hold result ids as MongoDB ids, so rapd3's ids must be storable there (decision 8). Only the two schema files were read for this document.
+6. **How does rapd3 read the Authenticator's records, and what form must its result ids take?** Not stated: whether rapd3 reads through an interface the Authenticator offers or from its database; whether the record is available when a run arrives; and how later changes reach rapd3's copy. Samples and projects hold result ids as MongoDB ids, so rapd3's ids must be storable there (decision 8). Only the two schema files were read for this document. *Answered 2026-12-03 (ADR 0009).*
 7. **The smaller features are accepted "for now".** Re-indexing on request, the command line, marking results, share links later, minikappa out, local agent runs kept (decision 10). They are recorded as decided and open to change.
 8. **Two recommendations await the maintainer's confirmation** (end of section 11). First, that "final data within 2 minutes of the last frame" is stated for a typical dataset; if so, what is typical (number of frames, detector, resolution). Second, that a negative answer says why, and whether the suggested reasons (nothing there, too weak, several lattices, the tool failed) are the right set.
 
@@ -1284,3 +1286,8 @@ After a review of the phase 1 plan (P 8.1, decisions 28 to 37).
 41. **Every file of a dataset is checksummed, without slowing the answer** (ADR 0007 as amended).
 42. **R-free is honest about its free set.** DIMPLE uses the free set a project's model was refined against when the project has one, and says so when it does not (P 3.3).
 43. **No unauthenticated hub on a network.** Until sign-in is configured the hub listens only on its own machine (P 5).
+
+### 11.9 Decisions of 2026-12-20 to 2026-12-23
+
+44. **MongoDB is rapd3's database**, on one machine too, and an outlet writes what outside systems read (ADRs 0015, 0016, 0019). This changes ease-of-use target 1: a machine that runs a hub needs a MongoDB server.
+45. **Records of people and samples have one home**, and a connector joins it to rapd3 (ADR 0021).

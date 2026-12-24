@@ -2,6 +2,8 @@
 
 *Research note, 2026-11-27. Revised 2026-11-28 to answer to the requirements in `docs/research/rapd3-what-it-does.md`. Written against RAPD 2.2.0 on branch `328-auth0` (commit `d0112f1e`).*
 
+*Since 2026-12-20 (ADR 0015):* rapd3 keeps its record in MongoDB, on a single machine too, and a separate outlet writes what NE-CAT's remote system reads (ADRs 0016, 0019). Where this note says SQLite store, PostgreSQL option or shared record, read that. SQLite remains only as the message layer on a single machine.
+
 ## How to read this document
 
 Four kinds of statement appear below and they are kept apart.
@@ -1148,9 +1150,9 @@ In months: about 14 to 19 person-months for the core, 2.5 to 4 for structure sol
 
 8. **How is a completed file announced?** The NE-CAT sender needs something to tell it that a snapshot's or a run's NXmx file is complete (section 5.5; R 9.1, question 3).
 9. **When do the beamlines change to NXmx, and what does RAPD 2 read in the overlap?** Shadow running needs both systems to read the same data (section 8.2).
-10. **How does rapd3 read the Authenticator?** Through an interface it offers, which I recommend, or from its database (section 5.9; R 9.1, question 6).
+10. **How does rapd3 read the Authenticator?** Through an interface it offers, which I recommend, or from its database (section 5.9; R 9.1, question 6). *Answered 2026-12-03 (ADR 0009).*
 11. **Which XDS-based second tool?** The design chooses fast_dp, with xia2 as a third tool, and keeps a direct XDS tool as a contingency (section 5.2). The maintainer may prefer a different order.
-12. **Is PostgreSQL wanted at all for NE-CAT?** The design uses SQLite there and does not build a second back end until a site asks (section 5.3).
+12. **Is PostgreSQL wanted at all for NE-CAT?** The design uses SQLite there and does not build a second back end until a site asks (section 5.3). *Overtaken 2026-12-20 (ADR 0015).*
 13. **May a group's summary use only the standard tool's results at first?** Combining members reduced by different programs is left for later (section 5.9).
 14. **May the hub's host see the image storage?** Image display is designed that way (section 5.6).
 15. **Is a gap in SAD after cut-over acceptable?** *Answered 2026-11-29:* SAD is not planned and may never be a requirement (R 11.1 decision 13). Five groups used it in 2026; what they do after cut-over is a question for NE-CAT, not for the design.
