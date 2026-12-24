@@ -32,7 +32,7 @@ rapd3 connector add mysystem --token-file ~/.config/rapd3/mysystem.token
 Every request carries it as `Authorization: Bearer <token>`. All addresses below begin
 with `/api/v1/connector`.
 
-1. `GET /connector` gives your name, the `interface` version (now 1), and for each kind
+1. `GET` on that address itself gives your name, the `interface` version (now 1), and for each kind
    a JSON Schema of its fields.
 2. `PUT /description` says what your system keeps. Send it at every start, first.
 3. `PUT /records/{kind}/{source_id}` for every record you have, or, when there are many,
@@ -70,19 +70,19 @@ with `/api/v1/connector`.
 ```
 
 `said` is your system's name for people. Per kind, `make` and `retire` say whether new
-ones may be asked for and whether they may be retired (both no, if left out). `fields`
+ones may be asked for and whether they may be retired or brought back (both no, if left out). `fields`
 are those your system keeps. **A field you do not list is rapd3's own**: people change
 it freely and you never see it. So a system that keeps little about a project loses
 nothing: rapd3 keeps the rest.
 
 A field's rules are checked before anyone is told their change was sent: `change` (may
 it be changed; yes if left out), `required`, `pattern` (the whole value must match),
-`choices`, `most` (the longest it may be), and `said`, the pattern in words.
+`choices`, `most` (the longest text, or the most in a list), and `said`, the pattern in words.
 
 ## Records
 
 `PUT /records/{kind}/{source_id}` with `{"values": {...}}`: all the fields you keep, as
-they now are; one left out has no value. Links (`group_id`, `project_id`, `user_id`, `session_ids`) are your own
+they now are; one left out has no value. Links (`group_id`, `project_id`, `user_id`, `support_id`, `session_ids`) are your own
 source ids. Order does not matter: a link to a record not yet sent is accepted. The same
 record again changes nothing, so when in doubt, send it. A value rapd3 cannot take is
 refused with 422 and says why; report it, and go on with the others.
@@ -126,10 +126,11 @@ Then `POST /changes/{change_id}/answer`:
 - `{"accepted": false, "reason": "There is already a project of this name"}`. The person
   reads the reason, so write it for them.
 
-Three things matter most:
+Four things matter most:
 
-- **An answer whose `values` rapd3 cannot take is refused with 422.** Answer again without
-  `values`: the change then counts as done just as asked. Do not send the same answer for
+- **An answer whose `values` rapd3 cannot take is refused with 422.** Answer again
+  without `values`: the change then counts as done just as asked. A `fetch` needs its
+  `values`, so refuse that one with a reason instead. Do not send the same answer for
   ever, since later changes would wait behind it.
 - **A change may be given twice.** It is given again until it is answered, and an answer
   can be lost. Before making a record, look whether you made it already.
@@ -141,8 +142,10 @@ Three things matter most:
 
 ## People
 
-rapd3 decides who may ask for what: staff, and a group's admins (the role `admin` of a
-membership) for their own group. A change that arrives has passed that. A membership's
+rapd3 decides who may ask for what: staff, anything; a group's members, its
+projects and samples; its admins (the role `admin` of a membership), also who is in it and
+a few of its details; and everyone, their own name. These limits are not yet applied to
+people who sign in: until they are, everyone the hub lets in counts as staff. A change that arrives has passed that. A membership's
 `roles` are any of `member`, `pi`, `contact` and `admin`; if your system does not know
 admins, leave them out of what you send and refuse them with a reason, or keep them in
 the connector.

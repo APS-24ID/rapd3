@@ -4,7 +4,7 @@
 
 Every result carries a **record hash**: sha256 over the canonical JSON (RFC 8785) of its summary, its file references with their sha256, its provenance, and the record hashes of the results it was built on. Diffraction inputs enter through checksums of their master file and image range. Results therefore form a Merkle DAG, as commits do in git: a DIMPLE result's hash covers the mxi result it used, and through it the data.
 
-The hub appends each accepted result's record hash to a **ledger**, an append-only list of `{seq, record_hash, prev_entry_hash, time}` kept in its store and copied to the shared record. The hub publishes the ledger's head as an event daily and on demand, and a site may copy it somewhere it does not control. A correction never edits a result; a newer result **supersedes** it, and both stay. `rapd3 verify <result>` checks a result's hashes back to the data, its files against their checksums, and its place in the ledger.
+The hub appends each accepted result's record hash to a **ledger**, an append-only list of `{seq, record_hash, prev_entry_hash, time}` kept in its store and copied to the shared record. The hub publishes the ledger's head as an event daily and on demand, and a site may copy it somewhere it does not control. A correction never edits a result; a newer result **supersedes** it, and both stay. `rapd3 verify <result>` checks a result's hashes back to the data, its files against their checksums, and its place in the ledger. _Not yet built (2026-12-24): the head can be read at `/api/v1/ledger/head`._
 
 There is no distributed consensus, proof of work or second party that must agree.
 
@@ -15,7 +15,7 @@ _Amended 2026-12-05:_ two additions after a review of the idea.
 
 _Amended 2026-12-06:_ what is hashed, made definite after a review of the phase 1 plan (P 8.1 decision 33).
 
-- **Every file of a dataset is hashed**, master and data files, with sha256. The first worker to read the dataset does it alongside the job, so the answer is not delayed; the record hash and the ledger entry follow when it is done, and the dataset keeps the checksums for later jobs.
+- **Every file of a dataset is hashed**, master and data files, with sha256. The first worker to read the dataset does it alongside the job, so the answer is not delayed; the record hash and the ledger entry follow when it is done, and the dataset keeps the checksums for later jobs. _As built (2026-12-24): the result waits for the hashing if that takes longer than the job, and each job hashes the files again._
 - **A record hash is computed over the stored document as written**, in canonical JSON, never by re-serialising a stored result through a newer summary model. Copied display values and any second-version copy of a record are outside the hash, like annotations.
 - **Files on storage are checked by whatever can read them**: `rapd3 verify` from a machine that reads the location, and the copier as it copies. The hub records the checksums workers report but does not claim to have checked files it cannot read.
 
@@ -39,7 +39,7 @@ What a blockchain adds beyond these two properties is agreement among parties wh
 ## Consequences
 
 - Results cannot be edited. A fix is a new result that supersedes the old, which ADR 0001's "never rewritten" already implied.
-- Every field that enters the hash must serialise the same way everywhere, so the contract fixes canonical JSON and the hub computes the hash, not the worker.
+- Every field that enters the hash must serialise the same way everywhere, so the contract fixes canonical JSON and the hub computes the hash, not the worker. _As built (2026-12-13): the worker's runner seals the result, and the hub computes the hashes again and refuses one that differs._
 - Imported results would sit outside the chain, which is one reason RAPD 2's results are not imported (ADR 0001 as amended 2026-12-02).
 - A deleted file can be shown to be missing, not recovered. Keeping files is a matter for storage and backups, not for the ledger.
 - A request to remove someone's personal data is met by editing people records and annotations, never results (amended 2026-12-05).

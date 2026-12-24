@@ -2,6 +2,8 @@
 
 *Decided by the maintainer on 2026-11-30. Supersedes ADR 0002. Amended 2026-12-01: the hub assigns each job to an idle worker through that worker's own stream, instead of workers pulling from a stream per kind and label (see `docs/research/rapd3-redis-signalling.md`, section 6). Amended 2026-12-02: workers take named pipelines and are chosen by rank, with no kinds or labels, and get their Redis users from the hub (ADR 0006). Amended 2026-12-06: each worker reports on its own stream, and acknowledges a job only once the hub confirms it has recorded the result (ADR 0014). Amended 2026-12-14: at NE-CAT, rapd3 runs a Redis server of its own on the hub's machine, not the controls team's (phase 1 plan, decision 39). Amended 2026-12-20: at NE-CAT, rapd3 uses NE-CAT's shared Redis, a master and two replicas behind Sentinel, and workers' Redis users are made by an administrator on every server, not by the hub (decision 39, amended).*
 
+_Amended 2026-12-20 to 24. The hub's store is MongoDB (ADR 0015), so a single machine needs a MongoDB server but still no Redis; the local message layer stays on SQLite. Record changes from another system come over HTTP through a connector, not on a `records` stream (ADR 0021). Signals and dataset summaries that a replaced master dropped are sent again by the sender and the outlet; `WAIT` is not used (signalling note, section 14, item 8)._
+
 rapd3's own processes pass messages to each other through Redis (or Valkey, which accepts the same commands). These processes are the hub, the workers, the senders, the record adapter and the publisher. Redis carries:
 
 - the signal that data are ready;
@@ -47,7 +49,7 @@ Result files are not sent through Redis. Messages are small JSON documents. File
 ## What the hub does with it
 
 - It records a claim, an outcome or progress in the working store before it acknowledges the message.
-- A job is marked *lost* when its worker's heartbeat key has expired and its entry has been pending longer than the lease. The job is then queued once more or failed, according to the pipeline's rule. `XAUTOCLAIM` and `XPENDING` give the hub what it needs to find such jobs.
+- A job is marked *lost* when its worker's heartbeat key has expired and its entry has been pending longer than the lease. The job is then queued once more or failed, according to the pipeline's rule. `XAUTOCLAIM` and `XPENDING` give the hub what it needs to find such jobs. _Amended 2026-12-06 (ADR 0014): the hub finds lost jobs by comparing heartbeats with its own records._
 - After a restart the hub reads its consumer groups from their last acknowledged position. Running workers keep working and their messages wait in Redis. Before marking any job lost it waits one lease period.
 
 ## Security
@@ -76,6 +78,6 @@ The hub creates and removes workers' Redis users itself (`rapd3 pool add-worker`
 - A worker reaches Redis, and reaches the hub over HTTP only to upload files. A machine behind a firewall needs both, or a TLS-terminating proxy.
 - The hub needs no long-polling claim endpoint and workers need no polling: a worker waits on its own stream with a blocked `XREADGROUP` and receives a job as soon as the hub assigns it.
 - Systems that can read a stream follow `events` with their own read-only user and consumer group. A publisher in a site package that reshapes events is kept only for a system that cannot read a stream; phase 1 has none, and rapd3 does not write RAPD 2's pub/sub channels (*amended 2026-12-05 by ADR 0013*, which replaced a publisher reshaping events for remote and the collection software).
-- At NE-CAT rapd3 should use its own Redis server, or at least its own key prefix and users, so that RAPD 2's queues and the beamline's streams are untouched while the two run side by side.
+- At NE-CAT rapd3 should use its own Redis server, or at least its own key prefix and users, so that RAPD 2's queues and the beamline's streams are untouched while the two run side by side. _Settled 2026-12-20: its own prefix and users on NE-CAT's shared Redis, in use since 2026-12-24._
 - Redis's licence, which changed in 2024, now matters to every installation. Valkey (BSD) can stand in, and the core uses only streams, consumer groups, expiring keys and ACLs, which both support.
 - The lease logic still needs the kill tests of the design note (section 6.4): kill the worker, cut the network, restart the hub, restart Redis, cancel mid-job. Restarting Redis without persistence loses stream entries, so Redis must run with append-only persistence, or the hub must re-add every queued job it holds after Redis restarts. The hub does the second in either case.

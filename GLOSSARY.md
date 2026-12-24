@@ -34,6 +34,9 @@ _Avoid_: Output, report
 The part of a result that every consumer reads, in the shape defined for its question and at a stated version of that shape. Two pipelines that answer the same question give summaries that can be compared field by field.
 _Avoid_: Result (for this part alone), statistics, header
 
+**Display block**:
+A part of a result made only to be shown, such as a table or a plot. What other programs need is in the summary.
+
 **File role**:
 What a file in a result is for, from a fixed list for its question, such as the merged data or the log. Consumers ask for a file by its role, never by its name.
 _Avoid_: File type, output name
@@ -77,7 +80,7 @@ The program on a compute machine that takes jobs from the hub one at a time and 
 _Avoid_: Launcher, node, agent, runner
 
 **Pool**:
-The workers a hub has admitted, and the machines they run on. Staff add a worker, which then joins with a one-time token, and remove it, which revokes its credentials. On a single machine, with no Redis, the pool is the one local worker.
+The workers a hub has admitted, and the machines they run on. Staff add a worker, which then joins with a one-time token, and remove it, which revokes its credentials. With no Redis, the pool is the workers on the hub's own machine: the one `rapd3 start` runs, and any others started there.
 _Avoid_: Cluster, farm
 
 **Rank**:
@@ -85,16 +88,22 @@ A worker's place in the order of preference among the workers that take the same
 _Avoid_: Tier, weight
 
 **Benchmark**:
-A worker's measured time for each pipeline it takes, on rapd3's reference data, with what the machine had when measured. It is how machines are compared and which one is preferred when their ranks are equal.
+A machine's measured time for the processing chain on one dataset, from `rapd3 worker benchmark`, with what the machine had when measured. People compare machines by it. The hub does not use it yet: among workers of equal rank, the one idle longest is given the job.
 _Avoid_: Speed test, score, rating
 
 **Job**:
 A request to run one pipeline on one dataset or dataset group, with its settings and its outcome.
 _Avoid_: Task, process, submission
 
+**Attempt**:
+One try at running a job, numbered from 1. A job whose worker is lost is queued again as a new attempt.
+
 **Priority**:
-How soon a job should run. A standard job that owes the collection software an answer comes first, then a job a person is waiting for, then work started automatically.
+How soon a job should run: a number, higher first, and the older job first among equals. It is 0 unless whoever queues the job gives another.
 _Avoid_: Urgency, importance
+
+**Hold**:
+Keeping an important job back for a short time for a busy worker of the best rank, rather than giving it to a worse-ranked one at once.
 
 **Negative**:
 The outcome of a job that ran to the end and whose answer is no, such as "could not index". Not a failure.
@@ -104,26 +113,35 @@ _Avoid_: Failed, error
 The outcome of a job whose worker stopped reporting before it finished.
 _Avoid_: Hung, stuck, timed out
 
+**Heartbeat**:
+A key a process renews in the message layer to say that it is running. A worker's also names the job it holds.
+
 ### Signals and consumers
 
 **Signal**:
-The message that tells the hub data are ready to process. The hub waits for it and never looks for data itself.
+The message by which a sender tells the hub about a dataset: that it is coming, being collected, complete and ready to process, stopped early, or not coming after all. The hub waits for it and never looks for data itself.
 _Avoid_: Announcement, trigger, watch
 
+**Anticipation**:
+A dataset a sender says is coming, before any frame. It is not a dataset yet, and lapses if collection does not start.
+
 **Sender**:
-A program outside rapd3's core that sends signals, such as the one at a beamline. The command line can send a signal too.
+A program outside rapd3's core that sends signals, such as the one at a beamline. `rapd3 process` sends none: it adds the dataset and queues its job itself.
 _Avoid_: Watcher, monitor
 
 **Message**:
-Anything one rapd3 process sends another through the message layer: a signal, a record change, a job, a worker's report, a cancel or an event.
+Anything one rapd3 process sends another through the message layer: a signal, a job, a worker's report, a cancel, a confirmation, an event or a dataset summary.
 _Avoid_: Packet, payload
 
+**Message layer**:
+What carries messages between rapd3's processes: Redis, or a local file when all of them are on one machine.
+
 **Event**:
-A record that something happened to a job, kept in order, so that anyone listening can follow processing as it runs. The one kind of message that consumers see: a worker's report becomes an event only when the hub records it.
+A record that something happened to a dataset, a job, a record or a change request, kept in order, so that anyone listening can follow rapd3 as it works. A worker's report becomes an event only when the hub records it. Systems outside rapd3 may instead follow the outlet's dataset summaries.
 _Avoid_: Notification, update
 
 **Publisher**:
-A program in a site package that passes rapd3's events on to systems that listen somewhere other than the hub.
+A program in a site package that passes rapd3's events on to systems that listen somewhere other than the hub. None is written: outside systems read the outlet's records.
 _Avoid_: Forwarder, bridge, relay
 
 **Copier**:
@@ -157,7 +175,7 @@ The number on each outlet record that names the shape it is written in. Systems 
 _Avoid_: Schema version, revision
 
 **Record id**:
-A record's id, kept unchanged in every system that refers to it. rapd3 makes it, or takes it from the feed the record came from.
+A record's id in rapd3. rapd3 makes it, or takes it from the record's home where that is a MongoDB object id, so that both systems use the same one. For a home with ids of another form, rapd3 works one out from it, always the same.
 _Avoid_: Key, uuid, result id (for any record)
 
 ### Data
@@ -191,11 +209,11 @@ What the detector writes for one arming: one master file and its data files, wit
 _Avoid_: Acquisition, exposure set
 
 **Dataset**:
-A snapshot or a run once it is complete, as rapd3 records it for processing. It has its own id, which stays the same wherever its files are kept and however many copies exist.
+A snapshot or a run as rapd3 records it, from the start of its collection. It is processed once it is complete. It has its own id, which stays the same wherever its files are kept and however many copies exist.
 _Avoid_: Data collection, image set
 
 **Dataset group**:
-Datasets judged together, with a summary that updates as members arrive. Can span sessions.
+Datasets judged together, with a summary that updates as members arrive. Can span sessions. Not built yet: a sample's `group_label` only says which samples belong together.
 _Avoid_: Merge, merge set, collection
 
 ### People and samples
@@ -220,8 +238,11 @@ _Avoid_: Visit, beamtime, shift
 A group's study of one target, holding what is known about it (sequence, models, expected cell). Not tied to a session: its samples are collected over as many sessions as it takes.
 _Avoid_: Experiment, study
 
+**Project file**:
+A file kept with a project, such as a model, a sequence or a reference free set. It is never changed under its name.
+
 **Sample**:
-One holder position of a group's material, such as a loop in a puck, belonging to one project.
+One holder position of a group's material, such as a loop in a puck, belonging to one project at most.
 _Avoid_: Specimen
 
 **Crystal**:
@@ -249,31 +270,31 @@ A change asked in rapd3 of a record that has its home elsewhere: it waits until 
 _Avoid_: Pending edit, draft
 
 **Feed**:
-An outside system that supplies records of people, sessions, projects or samples to rapd3, and keeps up to date the fields it supplies.
+The records a home sends to rapd3 through its connector. A feed keeps up to date the fields it sends, and rapd3 may edit the rest.
 _Avoid_: Sync, import, source of truth
 
 **Retired**:
-Said of a record its feed has removed: offered for no new work, but kept for the results that refer to it. Records are retired, never deleted.
+Said of a record that its home has removed, or that someone here has: offered for no new work, but kept for the results that refer to it. Records are retired, never deleted.
 _Avoid_: Deleted, archived, inactive
 
 ### Places
 
 **Site**:
-A rapd3 installation's facility: its beamlines, its senders, its feeds and its pool.
+A rapd3 installation's facility: its beamlines, its senders, its connectors and its pool.
 _Avoid_: Beamline (a site can have several), facility, deployment
 
 **Site package**:
-The separately installed code that connects rapd3 to one site's systems, such as its sender and its feeds.
+The separately installed code that connects rapd3 to one site's systems, such as its sender, its connector and its copier.
 _Avoid_: Site file, site adapter, plugin
 
 **Results location**:
-The storage location where a site keeps the large files a job leaves, under the dataset and the job. Files a result names are kept as long as the result; other files a program leaves are kept for a set time.
+The storage location where a site keeps the files a job leaves, under the dataset and the job. Files a result names are kept as long as the result. The other files a program leaves are to be kept for a set time; nothing removes them yet.
 _Avoid_: Work directory, output directory, archive
 
 **Scratch area**:
-The worker's own fast disk where a job runs. It is emptied when the job ends.
+A fast disk of the worker's own for a job to run on, emptied when the job ends. Not built yet: a job runs in its own folder in the results location, and that folder is kept.
 _Avoid_: Work directory, temp
 
 **Storage location**:
-A named place where datasets and kept job outputs are, such as a beamline's storage or a site's results location. A dataset is found by its storage location and a key within it, and each machine may mount the location somewhere different. A job runs only on a worker that can read its dataset's storage location. A location may be a directory or another kind of store, such as object storage, and a dataset may be kept in more than one location.
+A named place where datasets and kept job outputs are, such as a beamline's storage or a site's results location. A dataset is found by its storage location and a key within it, and each machine may mount the location somewhere different. A job that reads images runs only on a worker that can read its dataset's storage location. A location may be a directory or another kind of store, such as object storage, and a dataset may be kept in more than one location.
 _Avoid_: Volume, mount, disk, tier

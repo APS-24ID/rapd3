@@ -12,9 +12,9 @@ give_up_days = 30                # how long a result that cannot be copied is tr
 
 # The hub, which the results' files and records are read from.
 [hub]
-url = "https://hub.example.org:8000"
+url = "http://127.0.0.1:8730"  # on the hub's machine; from another, its --listen address (https)
 # ca = "~/.config/rapd3/ca.pem"  # its certificate authority, if not one the system trusts
-# token_file = "~/.config/rapd3/copier-hub.token"   # mode 600, if the hub asks who is calling
+# token_file = "~/.config/rapd3/copier-hub.token"   # mode 600; for a hub with sign-in, which so far takes only its own hub.key
 
 # rapd3's Redis, where the hub announces finished jobs: one server, or through Sentinel
 # "redis+sentinel://S1,S2,S3/MASTER/0" (rediss for TLS).

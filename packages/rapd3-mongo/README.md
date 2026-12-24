@@ -1,5 +1,3 @@
 # rapd3-mongo
 
-Writes rapd3's shared record to MongoDB.
-
-Part of [rapd3](https://github.com/APS-24ID/rapd3). Not yet usable: the code is being written.
+Empty: a name kept from an earlier design. rapd3's record is kept in MongoDB by the hub, and the records other systems read are written by `rapd3 outlet`; both are in [`rapd3`](../rapd3/README.md) (ADRs 0015 and 0016). Nothing needs this package.

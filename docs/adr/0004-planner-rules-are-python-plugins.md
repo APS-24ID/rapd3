@@ -22,7 +22,7 @@ A data format that could say all of this would become a small programming langua
 - A rule must answer quickly and must not keep state of its own: whatever it needs to remember is in the records it is shown. The same happening and the same records give the same answer, so a rule is tested with recorded sequences of happenings, without a hub, a worker or data.
 - Every job a rule creates records the rule's name and version, so a result's provenance says why it was run.
 - Settings stay data. Which extra pipelines a group has chosen, a project's model, or a site's standard pipelines are records and site settings that rules read. A site turns a rule on or off, and sets its options, in its settings.
-- A rule that raises an error or runs too long is recorded as an event and skipped. Other rules and the jobs already queued are not affected.
+- A rule that raises an error or runs too long is recorded as an event and skipped. Other rules and the jobs already queued are not affected. _As built (2026-12-24): rules come by entry point only, with no rules folder, and none is stopped for running long._
 
 ## Considered Options
 

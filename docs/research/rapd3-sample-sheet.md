@@ -1,6 +1,6 @@
 # rapd3: the sample sheet, and entering projects, pucks and samples
 
-*Started 2026-12-23. The records and the sheet are built (section 10); the web pages, the connector and the changes in other systems are not. It covers NE-CAT's spreadsheet of projects, pucks and samples, uploading it to rapd3, and creating and editing the same information on rapd3's website. The maintainer's decisions are in section 9; everything else is a recommendation.*
+*Started 2026-12-23. The records, the sheet, the web pages and the connector are built (section 10); the changes in other systems are not. It covers NE-CAT's spreadsheet of projects, pucks and samples, uploading it to rapd3, and creating and editing the same information on rapd3's website. The maintainer's decisions are in section 9; everything else is a recommendation.*
 
 References: PS = `rapd3-people-and-samples.md`, P = `rapd3-phase1-plan.md`, W = `rapd3-web-design.md`, ADR = `docs/adr/`. Read from these commits: the Authenticator's `main` at `954266c2`, and remote2's `remote-as` at `9d48715`. Statements about their behaviour come from reading the code, not from running it. All names in examples are made up.
 
@@ -406,7 +406,7 @@ Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded fi
 - **When rows are left out**, a sample is not retired for a new one that is not saved, and no two samples end up at one position. This can stop a good row, which is then reported.
 - **A sample a sheet cannot show**, because its position is not 1 to 16 or is shared, is never retired for being absent.
 - **Ids are believed only in a sheet from rapd3**, known by its hidden tab. The ids and checksums in a sheet that remote filled in are passed over, and its rows matched by name.
-- **Fields another system keeps** are reported and left alone; asking for the change there waits for the connector.
+- **Fields another system keeps** are reported and left alone; asking for the change there waits for the connector. *Built later that day; see below.*
 - **An upload is kept** when it changed something: the file, its sha256, who, when and counts. Each change in the history names it.
 
 *2026-12-23, later: step 4, the web pages* (`web/src/app/samples/`), at the addresses of section 7, with `/samples` to choose a group and `/projects/{id}/edit` for the form.
@@ -426,4 +426,4 @@ Unless told otherwise: bad rows can be left out by choice (6.6), the uploaded fi
 - **Many records are sent at once**, and one that is already as sent costs next to nothing (0.04 ms, against 2 ms for one written), so everything is compared at each start.
 - **For the Authenticator, still needed before going live:** the change that gives groups admins, a limited key in place of the one that allows everything, and a decision on its 7-day rule.
 
-**Not yet checked:** a sheet from rapd3 in Excel itself, and in the Authenticator's real importer. SheetJS, the library that importer reads with, gets the right values from one.
+**Not yet checked:** a sheet from rapd3 in the Authenticator's real importer (Excel opens one well, 2026-12-23). SheetJS, the library that importer reads with, gets the right values from one.

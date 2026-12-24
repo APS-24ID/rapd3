@@ -1,6 +1,6 @@
 # rapd3: the website
 
-*Started 2026-12-20. A design, not yet built. It takes up the page put aside in M1 on 2026-12-13, M3's DIMPLE result page and M4's page of every machine (`rapd3-phase1-plan.md` section 5), and plans them as one site. Four choices in section 1 were made by the maintainer on 2026-12-20; everything else is a recommendation.*
+*Started 2026-12-20. Started as a design; much is built (section 4 says what and when). Not yet: the pool page, search, the 3D viewer, and access by group for people who sign in. It takes up the page put aside in M1 on 2026-12-13, M3's DIMPLE result page and M4's page of every machine (`rapd3-phase1-plan.md` section 5), and plans them as one site. Four choices in section 1 were made by the maintainer on 2026-12-20; everything else is a recommendation.*
 
 References: P = `rapd3-phase1-plan.md`, R = `rapd3-rebuild.md`, S = `rapd3-result-summary.md`, ADR = `docs/adr/`.
 
@@ -197,7 +197,7 @@ The queue in the order the hub will give jobs out, with priority, `standard`, an
 
 The project's datasets and results across sessions and beamlines, with the project's files (models and free sets, `goes_with`), newest first. Uploading a model or free set is a form on this page (`PUT /projects/{id}/files/{name}`). In phase 2 strategies appear here too.
 
-*As built (2026-12-23):* what is known of the target, the project's files to download, its datasets across sessions and beamlines, and its samples. It only shows: making and editing projects and samples, and uploading files, come with the sample sheet's design and sign-in.
+*As built (2026-12-23):* what is known of the target, the project's files to download, its datasets across sessions and beamlines, and its samples. It only shows: making and editing projects and samples, and uploading files, come with the sample sheet's design and sign-in. *Later that day* these were built, all but sign-in's part.
 
 ### 5.11 Groups and users
 
@@ -245,7 +245,7 @@ Events carry the summary, never display blocks or files (S 6), so a finished res
 - **Actions:** in phase 1, a member may download files and upload project files for their group. Cancelling, pool changes and the jobs page are staff-only. Requesting a new job from the page (R 5.6, "request forms generated from each tool's schema") is held until after M6 (section 12).
 - **A link from remote:** a person not yet signed in is sent through sign-in and back to the same address. A person who signs in but whose groups do not include the dataset sees "you do not have access to this dataset", not a blank page.
 
-*Made 2026-12-20, ahead of M2, behind `rapd3 start --sign-in FILE`* (`rapd3.hub.sign_in`), as the maintainer asked: the flow above, with the signature of the ID token checked against the provider's keys (PyJWT). The hub keeps none of the provider's tokens: rapd3 takes only identity, so it makes its own session, kept by the hash of the cookie's key and looked up on every request. Until M2's user records, who may sign in is the settings file's list of subjects. Writes that come with the cookie are checked by `Origin` (or `Sec-Fetch-Site`), on top of `SameSite=Lax`, instead of the CSRF token recommended above: it needs nothing from the page, and a token can be added later if a review asks for one. The command line on the hub's machine sends a key the hub writes to its data folder at each start; the device flow is still M2. With sign-in on, `--listen` serves the whole site over HTTPS on another address (P decision 36, amended 2026-12-20). The page asks `GET /api/v1/me`, shows "Sign in" when no one is, and asks again on any 401 or when its stream drops. Still M2: user records in place of the list, `staff` and groups in `/me`, access by group, and the command line's device flow.
+*Made 2026-12-20, ahead of M2, behind `rapd3 start --sign-in FILE`* (`rapd3.hub.sign_in`), as the maintainer asked: the flow above, with the signature of the ID token checked against the provider's keys (PyJWT). The hub keeps none of the provider's tokens: rapd3 takes only identity, so it makes its own session, kept by the hash of the cookie's key and looked up on every request. Until M2's user records, who may sign in is the settings file's list of subjects. Writes that come with the cookie are checked by `Origin` (or `Sec-Fetch-Site`), on top of `SameSite=Lax`, instead of the CSRF token recommended above: it needs nothing from the page, and a token can be added later if a review asks for one. The command line on the hub's machine sends a key the hub writes to its data folder at each start; the device flow is still M2. With sign-in on, `--listen` serves the whole site over HTTPS on another address (P decision 36, amended 2026-12-20). The page asks `GET /api/v1/me`, shows "Sign in" when no one is, and asks again on any 401 or when its stream drops. Still M2: user records in place of the list, `staff` and groups in `/me`, access by group, and the command line's device flow. *2026-12-23:* the records and the rules for groups exist, but sign-in does not use them yet.
 
 *Made 2026-12-23, ahead of M2: the staff's view and a user's, side by side.* `rapd3.hub.access` holds the rules above. It names each address a member may use, and what decides; an address it does not name is for staff. A person's `staff` flag and memberships are read from their records at each request, and at each batch of events a stream sends. A member may also change their groups' projects and samples, by themselves or by sample sheet. The hub applies the rules only in an app made with `view_as`, a user's id: everyone who reaches that app is answered as that user. It is for development, is refused together with sign-in, and has no option in `rapd3 start`. `scripts/two_views.py` runs two such apps on this machine over one hub of made-up records, with its own MongoDB: `http://127.0.0.1:8751` as staff and `http://127.0.0.1:8752` as a user. Signing in does not use the rules yet: until users are fed, those the settings file lists see everything, as before.
 
@@ -261,15 +261,15 @@ Both show rapd3's results, for different reasons. remote is where a user follows
 |---|---|---|
 | Owned by | NE-CAT's remote team | rapd3 |
 | What it is for | The user's beamtime as a whole | Processing: live steps, full results, how each was made, the pool |
-| Reads | The outlet's records and the `events` stream (ADRs 0013 and 0015) | The hub's HTTP API and its Server-Sent Events |
+| Reads | The outlet's dataset summaries and their stream (ADR 0019) | The hub's HTTP API and its Server-Sent Events |
 | A rapd3 result | A compact card: state, key figures, a link | The full result page |
 | RAPD 2's results | Beside rapd3's, labelled by system, during the overlap | Never; rapd3 shows only its own (S 10) |
 | Staff views | Not for rapd3 | Beamline status, pool, jobs |
 | Changes when a pipeline is added | Only if the card should show something new | Nothing: blocks and the question's view |
 
-**What the outlet carries for remote's card** (to agree with remote's developers, P decision 42): the dataset id and the beamline's identifiers that remote matches on (session, master file path, run number); each job's state and pipeline; for a finished result, its id, question, outcome and a few key figures from the summary (for `reduce/1`: space group, resolution, completeness, CC½ in the outer shell; for `fit-ligand/1`: R-free after, the free set's kind, the number of blobs and the top peak); and the addresses `/datasets/{id}` and `/results/{id}` relative to rapd3's published site, which remote's configuration supplies. The card carries no display blocks and no files. Those stay on rapd3's page, so remote never needs to render rapd3's blocks.
+**What the outlet carries for remote's card** (to agree with remote's developers, P decision 42): the dataset id and the beamline's identifiers that remote matches on (session, master file path, run number); each job's state and pipeline; for a finished result, its id, question, outcome and a few key figures from the summary (for `reduce/1`: space group, resolution, completeness, CC½ in the outer shell; for `fit-ligand/1`: R-free after, the free set's kind, the number of blobs and the top peak); and the addresses `/datasets/{id}` and `/results/{id}` relative to rapd3's published site, which remote's configuration supplies. The card carries no display blocks and no files. Those stay on rapd3's page, so remote never needs to render rapd3's blocks. *Proposed 2026-12-22:* the dataset summary (ADR 0019), matched by the detector's series id.
 
-**Before the outlet exists (before M6).** Users do not see rapd3's results (ADR 0013). Staff use rapd3's site.
+**Before the outlet exists (before M6).** Users do not see rapd3's results (ADR 0013). Staff use rapd3's site. *2026-12-22:* the outlet is built; this holds until it is switched on for users.
 
 ## 9. Technology
 
@@ -278,14 +278,14 @@ Both show rapd3's results, for different reasons. remote is where a user follows
 To keep it small:
 - A current Angular release, with standalone components, signals for state and the built-in control flow. No NgModules, no NgRx: each page's state is its fetched snapshot plus the events after it, which signals hold well.
 - **A TypeScript client generated from the hub's OpenAPI description** in CI, so the page and the hub cannot drift apart unnoticed. The build fails if the generated client differs from the one committed.
-- **Plotly** (`plotly.js-dist-min`) for `plot` blocks, loaded only on pages that have one.
+- **Plotly** (`plotly.js-dist-min`) for `plot` blocks, loaded only on pages that have one. *As built,* plots are drawn as SVG, with no such dependency.
 - **UglyMol** for `viewer3d`, carried over from RAPD 2's component and rewritten against the result's file URLs.
 - Plain CSS with a few variables; a small set of components (table, key figures, state badge, job card), not a component library.
 - **A size budget** in the Angular build (for example 300 KB for the first load, before Plotly and UglyMol) that fails CI when exceeded.
 
 **Where it lives.** The Angular workspace is at `web/` at the top of the repository, with its own `package.json`. CI builds it and copies the output into the `rapd3` package (for example `rapd3/web/static/`) before building the wheel. Nothing at install or run time needs Node (R 5.1).
 
-**Serving.** The hub serves the built files and sends `index.html` for any page address. **Recommendation:** move the API under `/api/v1/`. Today the API's paths (`/datasets/{id}`, `/results/{id}`) are the paths the pages want, and a page address and an API address must not collide. Doing it before the page exists is cheap: the command line, the agent package and the workers use `rapd3.hub.client`, which would change in one place. The workers' address keeps its own paths.
+**Serving.** The hub serves the built files and sends `index.html` for any page address. **Recommendation:** move the API under `/api/v1/`. Today the API's paths (`/datasets/{id}`, `/results/{id}`) are the paths the pages want, and a page address and an API address must not collide. Doing it before the page exists is cheap: the command line, the agent package and the workers use `rapd3.hub.client`, which would change in one place. The workers' address keeps its own paths. *Done 2026-12-20.*
 
 **Testing.** Component tests for each block type and each question's view, against summaries and blocks taken from the pipelines' test results, including negative ones and a block of an unknown type. A few end-to-end tests (Playwright) in CI against a hub with a test database and a fake worker, covering: a dataset appearing, its steps arriving live, a result drawn in full, a reconnect, and, once sign-in exists, a member who cannot see another group's dataset.
 
@@ -455,10 +455,10 @@ The API has datasets, jobs, results, files, the pool, the ledger and the event l
 | The event sequence number with every read a page starts from | "First the state, then the stream" (section 6) | M1, made (`Rapd3-Event-Seq` header) |
 | Stream filters by session, beamline and event kind, beside `job_id` and `dataset_id` | One stream per page | Kind made; beamline and session in M2, with the events that carry them |
 | Session id and beamline on dataset and job events | Filtering and placing rows (P 3.4 already plans session and group ids from M2) | M2 |
-| `GET /me`: the person, staff flag and groups | Start page, what to list | The person made (2026-12-20); staff flag and groups in M2 |
+| `GET /me`: the person, staff flag and groups | Start page, what to list | The person made (2026-12-20); staff flag and groups made 2026-12-23 for the development view, sign-in to follow |
 | Sign-in routes and the session cookie, beside bearer tokens | Section 7 | Made 2026-12-20, behind `--sign-in` |
-| The group check on every read and on every streamed event | Section 7 | M2 |
-| Sessions, projects and their datasets and results | Session, project and start pages | M2 |
+| The group check on every read and on every streamed event | Section 7 | Made 2026-12-23 for the development view, sign-in to follow |
+| Sessions, projects and their datasets and results | Session, project and start pages | Made 2026-12-22 and 23 |
 | A worker's heartbeat age, pipelines, ranks, holds and current step | Pool page | M3 to M4 |
 | The queue in the order jobs will be given out | Jobs page | Made 2026-12-22 (`GET /queue`) |
 | Many datasets with their processing in one read | Datasets page, session rows | Made 2026-12-22 (`GET /processing`, with the filters of `GET /datasets`) |
@@ -484,7 +484,7 @@ The plan gives the page 6 to 8 weeks: 3 to 4 in M1, 1 to 2 in M2, 1 in M3 and 1 
 
 ## 13. Open questions
 
-1. **remote's card and its fields.** What the outlet writes for the card, and how remote builds rapd3's address (section 8). To agree with remote's developers when the outlet's shapes are settled (P decision 42). *Needed in M4.*
+1. **remote's card and its fields.** What the outlet writes for the card, and how remote builds rapd3's address (section 8). To agree with remote's developers when the outlet's shapes are settled (P decision 42). *Needed in M4.* *Proposed 2026-12-22:* the dataset summary (ADR 0019), until remote's developers agree.
 2. **The published address and the front.** NE-CAT's host name, certificate and reverse proxy for rapd3's site, kept in the site configuration (ADR 0012). *Needed in M6.*
 3. **Requesting jobs from the page.** The plan says the page takes requests, with forms generated from each pipeline's settings schema (R 5.6). This note holds that back until after M6, because the command line and agents already take requests. *Recommendation:* staff-only reruns with changed settings in M4, users after M6.
 4. **RAPD 2 beside rapd3 for staff during M5.** M5's comparison is a report (P M5). Should the status page also link a dataset to RAPD 2's result for the same run? It would read RAPD 2's database, which only remote does today. *Recommendation:* no; keep it in the report.

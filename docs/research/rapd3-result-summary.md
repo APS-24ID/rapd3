@@ -18,7 +18,7 @@ A **result** is what a finished job produced: its summary, display blocks, files
 
 ## 2. Which summaries phase 1 defines
 
-Only `reduce/1` (mxi) and `fit-ligand/1` (DIMPLE). Phase 2 adds `characterise/1` (mxi, on snapshots): each image's angle and spots, the lattice with its alternatives, a resolution estimate from the spots and, later, a strategy (ADR 0018). The other three questions, `assess`, `combine` and `solve`, keep their one-line sketches in D 5.1 and get their shape when their first pipeline is built, under the rules here. Shapes written now would be guesses that the first real pipeline would break. `combine/1` will reuse `reduce/1`'s `Statistics`, `Resolution` and `CellSymmetry` unchanged and add the members, their standing and the clusters (ADR 0005), so merged data from one dataset and from a group compare in one table.
+Only `reduce/1` (mxi) and `fit-ligand/1` (DIMPLE). `characterise/1`, planned for phase 2, was added on 2026-12-22 (ADR 0018) (mxi, on snapshots): each image's angle and spots, the lattice with its alternatives, a resolution estimate from the spots and, later, a strategy (ADR 0018). The other three questions, `assess`, `combine` and `solve`, keep their one-line sketches in D 5.1 and get their shape when their first pipeline is built, under the rules here. Shapes written now would be guesses that the first real pipeline would break. `combine/1` will reuse `reduce/1`'s `Statistics`, `Resolution` and `CellSymmetry` unchanged and add the members, their standing and the clusters (ADR 0005), so merged data from one dataset and from a group compare in one table.
 
 ## 3. `reduce/1`
 
@@ -131,7 +131,7 @@ DIMPLE places the project's model in the new data, refines it and lists the dens
   | `report` | Self-contained HTML |
 
 - **Conversion lives in the wrapper** of the program that produced the file, and is recorded in provenance (section 8).
-- **Native files are not uploaded.** They are copied to the site's results location, kept for a site-set time (30 days by default), and listed in provenance (P 3.2, decision 30).
+- **Native files are not uploaded.** They are copied to the site's results location, kept for a site-set time (30 days by default), and listed in provenance (P 3.2, decision 30). *Not yet built (2026-12-24):* the files stay in the job's folder, and none are listed.
 - **Each role's definition includes its required columns and labels,** and the hub checks them when the job finishes. A missing column makes the job `failed`.
 - **No extra convenience formats** in phase 1.
 
@@ -140,7 +140,7 @@ DIMPLE places the project's model in the new data, refines it and lists the dens
 - Each `job.progress` for a finished step carries `summary_partial`: the same versioned model as the final summary, with only the fields reached so far. After indexing, `cell`, `space_group` and `processing.fraction_indexed`; after integration, mosaicity; after scaling, `statistics` and `resolution`.
 - The hub checks types only, since any field may be missing mid-job, and keeps the latest partial on the job. The final summary in `job.finished` replaces it and gets the full check.
 - The page and outside systems show a running job with the same renderer as a finished one, labelled "in progress, after <step>". A new pipeline gets live display without page code.
-- **A partial is never a result.** If the job fails, its last partial stays on the job record for staff and is not written to the shared record.
+- **A partial is never a result.** If the job fails, its last partial stays on the job record for staff and is not written to the outlet's result records.
 - Display blocks and files are not sent mid-job, except a log tail.
 
 ## 7. Display blocks
@@ -183,7 +183,7 @@ Decided with ADR 0007. The maintainer asked for a blockchain-like approach to pr
   - **it shows non-determinism.** Results with the same `input_hash` but different summaries are expected (GPU arithmetic and thread order differ between runs), but they are listed for staff with the fields that differ, so that a large difference is noticed.
   - It is part of the provenance, so the `record_hash` covers it.
 - **No personal data in hashed content (2026-12-05).** What a hash covers can never be changed without breaking every hash after it, so it holds ids, settings, figures and checksums only. Names, emails and free text are kept outside it: in the people records, or as annotations on the result, which can be corrected or removed when a person asks or when data were taken in by mistake. An annotation's change is recorded, but it touches no hash.
-- **The ledger.** The hub appends each accepted result's `record_hash` to an append-only ledger of `{seq, record_hash, prev_entry_hash, time}`, kept in its store and copied to the shared record.
+- **The ledger.** The hub appends each accepted result's `record_hash` to an append-only ledger of `{seq, record_hash, prev_entry_hash, time}`, kept in its database.
 - **Anchoring.** The hub publishes the ledger's head (seq and hash) as an event daily and on demand. A site may copy it somewhere it does not control (remote, a mailing list, a public timestamp service), so that not even the hub's operator can rewrite history unnoticed. Optional, per site.
 - **Corrections** never edit a result. A newer result supersedes the older with a `supersedes` link; both stay in the chain.
 - **`rapd3 verify <result>`** recomputes hashes back through the lineage to the data, checks the files still on storage against their sha256, from a machine that can read their location, and checks the result's place in the ledger. The hub records the sha256 a worker reports for a file on storage but does not claim to have checked a file it cannot read; the copier checks each file's sha256 as it copies.

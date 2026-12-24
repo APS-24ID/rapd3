@@ -22,7 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
     worker_commands = worker.add_subparsers(title="commands", metavar="COMMAND")
     benchmark.add_parser(worker_commands)
     local.add_parsers(commands, worker_commands)
-    service.add_parser(commands, local.DEFAULT_DATA)
+    service.add_parser(commands)
     outlet.add_parser(commands)
     worker.set_defaults(func=lambda _args: worker.print_help() or 0)
 

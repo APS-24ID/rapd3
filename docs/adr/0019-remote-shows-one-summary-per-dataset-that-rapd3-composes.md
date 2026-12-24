@@ -14,7 +14,7 @@ At NE-CAT that collection is in remote's own database, on the replica set that h
 - **Who may see it.** remote decides, from its own card: it asks only for the series on cards the user can see, sends a live summary only to that card's session, and shows a summary that matches no card to nobody. It does this on its server, since its read-only user can read every group's summaries. The summary has a session and group for when the signal gives them.
 - **Kept for good.** A summary is about 1 kB. Collections from before the outlet was switched on have none, unless they are processed again.
 
-Summaries have a sequence of their own, which rises by one with each summary written. A reader ignores a sequence no higher than that of the summary it holds, and on a gap reads the summaries past the last one it handled. The outlet writes what is true when it looks, so changes very close together make one summary.
+Summaries have a sequence of their own, which rises by one with each summary written. A reader ignores a sequence no higher than that of the summary it holds, and on a gap reads the summaries past the last one it handled. The outlet writes what is true when it looks, so changes very close together make one summary. _Amended 2026-12-24: when the Redis master changes, or a connection to it was lost, the outlet looks for the last 2,000 summaries it sent, and again 15 s later, and sends again those that are gone and have no newer one. A summary may therefore arrive after later ones; the sequence rule covers it._
 
 The dataset, job and result summary records of ADR 0016 stay, for readers such as necat-stats that read them nightly. They are not announced on the stream. A kind of message can be added when a reader needs it.
 

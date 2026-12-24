@@ -1,9 +1,8 @@
 """Turn one beamline stream entry into the `signal.dataset` the sender would send.
 
-The prototype decides nothing and sends nothing: it says what it would have sent,
-or why it would have sent nothing (`rapd3-redis-signalling.md` sections 1 and 3).
-Where each value sits in an entry is set in the site file, because the beamline's
-format is still being built.
+This sends nothing itself: it says what to send, or why there is nothing to send
+(`rapd3-redis-signalling.md` sections 1 and 3). Where each value sits in an entry is
+set in the site file, because the beamline's format is still being built.
 """
 
 from __future__ import annotations

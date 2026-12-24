@@ -647,7 +647,7 @@ def site_file(tmp_path, *, enabled, url="redis://127.0.0.1:1/0", hub="http://127
         ("~/rapd3-copier", str(tmp_path / "state")),
         ('root = "/data"', f'root = "{tmp_path / "data"}"'),
         ("rediss://rapd3-redis.example.org:6379/0", url),
-        ("https://hub.example.org:8000", hub),
+        ("http://127.0.0.1:8730", hub),
         ("~/.config/rapd3/redis-rapd3-example-copier.password", str(tmp_path / "password")),
     ):
         assert old in text

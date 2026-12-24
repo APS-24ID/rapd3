@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "rapd3"
 version = "0.0.1.dev0"
-description = "Core of rapd3: the contract, hub, worker, shared runner, command line and web page."
+description = "Core of rapd3: the contract, hub, worker, shared runner, planner, message layer, outlet, command line and website."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

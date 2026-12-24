@@ -2,6 +2,8 @@
 
 _Decided 2026-12-20. Replaces ADR 0001's private working store and its shared record written by the hub (decision 42 in the phase 1 plan)._
 
+_Amended 2026-12-21 and 22 (ADRs 0016, 0019): the outlet is part of the core (`rapd3 outlet`), writes to a database of its own, and keeps one collection, the dataset summaries, in remote's. SQLite stays for the message layer on a single machine._
+
 rapd3 keeps everything in MongoDB, on a single machine as at NE-CAT: the queue, jobs and their attempts, the event log, datasets, results, the ledger, projects and samples, users and memberships, and pool settings. SQLite, SQLAlchemy and Alembic go. A single machine and CI run a local `mongod` as a one-node replica set, so multi-document transactions and change streams work everywhere. At NE-CAT, rapd3's database runs on a replica set. Heartbeats and messages stay in Redis (ADR 0003).
 
 Each change is still written with its event in one transaction, now a MongoDB transaction. Documents in rapd3's database carry a shape version, and the hub moves old documents forward when it opens the database, as Alembic's migrations did. These shapes are rapd3's own, and no other system reads them.

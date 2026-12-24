@@ -1,4 +1,4 @@
-"""Writes rapd3's shared record to MongoDB."""
+"""Empty: rapd3's MongoDB store and its outlet are in the rapd3 package."""
 
 from importlib.metadata import version
 

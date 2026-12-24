@@ -1,78 +1,127 @@
-"""`rapd3 service`: run `rapd3 start` as a service of the signed-in user.
+"""`rapd3 service`: run one of rapd3's programs as a service of the signed-in user.
 
-A launchd agent on macOS, a systemd user unit on Linux. Either starts rapd3 when
-the user logs in (and, for systemd, at boot if the user has lingering enabled),
-restarts it if it stops on its own, and stops it with SIGTERM, which `rapd3
-start` handles by finishing cleanly. The service runs with the PATH of the shell
-that installed it, so it finds the same crystallography programs.
+A systemd user unit on Linux, a launchd agent on macOS. What follows `--` is the
+command as it would be typed, kept word for word, so nothing it is given is lost:
 
-`install` writes the file and says how to start it; with `--now` it also starts
-it. `uninstall` stops it and removes the file. `show` prints what `install`
-would write.
+    rapd3 service install --now -- start --mongo ... --redis ...      the hub
+    rapd3 service install --now -- outlet --redis ...                 the outlet
+    rapd3 service install --now -- worker start NAME --hub ...        a worker
+    rapd3 service install --now -- rapd3-necat sender follow --site F a site's program
+
+Each is a service of its own, named after what it runs (`hub`, `outlet`,
+`worker-NAME`, `sender`; `--name` for another), started again 10 s after it stops
+for any reason but being told to. It runs with the PATH of the shell that installed
+it, so it finds the same crystallography programs, and in the folder it was
+installed from, so relative paths mean what they did.
+
+On stopping, only the program itself is told (SIGTERM; `KillMode=mixed`), not the
+programs it runs: a worker ends its own job, and says that it did, so that the hub
+queues the job again instead of taking it for failed.
 """
 
 import argparse
+import getpass
 import os
 import plistlib
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-LABEL = "org.rapd3.hub"
-UNIT = "rapd3-hub.service"
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+LINGER = Path("/var/lib/systemd/linger")  # a file here for each user whose services start at boot
+STOP_S = 120  # longer than the hub takes to end its threads one after another
 
 
-def _command(args: argparse.Namespace, data: Path) -> list[str]:
-    command = [sys.executable, "-m", "rapd3", "start", "--data", str(data)]
-    if args.gpu:
-        command.append("--gpu")
-    if args.threads:
-        command += ["-j", str(args.threads)]
-    if args.no_worker:
-        command.append("--no-worker")
-    if args.port:
-        command += ["--port", str(args.port)]
-    if args.sign_in:
-        command += ["--sign-in", str(args.sign_in.expanduser().resolve())]
-    for hold in args.hold:
-        command += ["--hold", hold]
-    return command
+class BadService(ValueError):
+    """The command cannot be a service."""
 
 
-def launchd_plist(command: list[str], data: Path, path_env: str) -> bytes:
-    logs = data / "logs"
+def _program(name: str) -> str:
+    """A site's program: beside this Python first, as one installation puts them."""
+    beside = Path(sys.executable).parent / name
+    found = str(beside) if beside.is_file() else shutil.which(name)
+    if found is None:
+        raise BadService(f"{name} is not installed beside rapd3 ({beside}), nor on the PATH")
+    return found
+
+
+def resolve(words: list[str]) -> tuple[str, list[str]]:
+    """The service's name and full command, for the command as it would be typed."""
+    if words and words[0] == "rapd3":
+        words = words[1:]
+    if not words:
+        raise BadService("give the command to run after --, such as: -- start --gpu")
+    if any(w == "--join" or w.startswith("--join=") for w in words):
+        raise BadService(
+            "a join token works once: join by hand first, then install the service without --join"
+        )
+    if words[0].startswith("rapd3-"):
+        return (words[1] if len(words) > 1 else words[0]), [_program(words[0]), *words[1:]]
+    from rapd3.cli import build_parser
+
+    if words[0] not in ("start", "outlet") and words[:2] != ["worker", "start"]:
+        raise BadService(f"`rapd3 {shlex.join(words[:2])}` does not go on running")
+    asked = build_parser().parse_args(words)  # refuses a mistyped option now, not at boot
+    name = {"start": "hub", "outlet": "outlet"}.get(words[0]) or f"worker-{asked.name}"
+    return name, [sys.executable, "-m", "rapd3", *words]
+
+
+def label(name: str) -> str:
+    return f"org.rapd3.{name}"
+
+
+def unit(name: str) -> str:
+    return f"rapd3-{name}.service"
+
+
+def _mac_log(name: str, home: Path) -> Path:
+    return home / "Library" / "Logs" / "rapd3" / f"{name}.log"
+
+
+def launchd_plist(name: str, command: list[str], folder: Path, path_env: str, log: Path) -> bytes:
     return plistlib.dumps(
         {
-            "Label": LABEL,
+            "Label": label(name),
             "ProgramArguments": command,
-            "WorkingDirectory": str(data),
+            "WorkingDirectory": str(folder),
             "EnvironmentVariables": {"PATH": path_env},
             "RunAtLoad": True,
-            "KeepAlive": {"SuccessfulExit": False},  # restart after a crash, not a clean stop
+            "KeepAlive": True,
             "ThrottleInterval": 10,
-            "ExitTimeOut": 60,
-            "StandardOutPath": str(logs / "service.out"),
-            "StandardErrorPath": str(logs / "service.out"),
+            "ExitTimeOut": STOP_S,
+            "StandardOutPath": str(log),
+            "StandardErrorPath": str(log),
         }
     )
 
 
-def systemd_unit(command: list[str], data: Path, path_env: str) -> str:
+def _quoted(word: str, *, command: bool = False) -> str:
+    """A word as systemd reads it: `%` begins a specifier, and `$` a variable in a command."""
+    word = word.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    if command:
+        word = word.replace("$", "$$")
+    return word if re.fullmatch(r"[\w@%+=:,./-]+", word) else f'"{word}"'
+
+
+def systemd_unit(name: str, command: list[str], folder: Path, path_env: str) -> str:
     return "\n".join(
         [
             "[Unit]",
-            "Description=rapd3: the hub and a worker",
-            "After=network-online.target",
+            f"Description=rapd3: {name}",
+            "StartLimitIntervalSec=0",
             "",
             "[Service]",
-            f"ExecStart={shlex.join(command)}",
-            f"WorkingDirectory={data}",
-            f"Environment=PATH={path_env}",
-            "Restart=on-failure",
+            f"ExecStart={' '.join(_quoted(w, command=True) for w in command)}",
+            f"WorkingDirectory={str(folder).replace('%', '%%')}",
+            f"Environment={_quoted(f'PATH={path_env}')}",
+            "Environment=PYTHONUNBUFFERED=1",
+            "Restart=always",
             "RestartSec=10",
-            "KillSignal=SIGTERM",
-            "TimeoutStopSec=60",
+            "KillMode=mixed",
+            f"TimeoutStopSec={STOP_S}",
             "",
             "[Install]",
             "WantedBy=default.target",
@@ -81,34 +130,33 @@ def systemd_unit(command: list[str], data: Path, path_env: str) -> str:
     )
 
 
-def where(system: str, home: Path) -> Path:
+def where(system: str, home: Path, name: str) -> Path:
     if system == "darwin":
-        return home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
-    return home / ".config" / "systemd" / "user" / UNIT
+        return home / "Library" / "LaunchAgents" / f"{label(name)}.plist"
+    return home / ".config" / "systemd" / "user" / unit(name)
 
 
-def render(args: argparse.Namespace, system: str) -> bytes:
-    data = args.data.expanduser().resolve()
-    command = _command(args, data)
-    path_env = os.environ.get("PATH", "/usr/bin:/bin")
+def render(system: str, home: Path, name: str, command: list[str]) -> bytes:
+    path_env, folder = os.environ.get("PATH", "/usr/bin:/bin"), Path.cwd()
     if system == "darwin":
-        return launchd_plist(command, data, path_env)
-    return systemd_unit(command, data, path_env).encode()
+        return launchd_plist(name, command, folder, path_env, _mac_log(name, home))
+    return systemd_unit(name, command, folder, path_env).encode()
 
 
-def start_commands(system: str, file: Path) -> list[list[str]]:
+def start_commands(system: str, file: Path, name: str) -> list[list[str]]:
     if system == "darwin":
         return [["launchctl", "bootstrap", f"gui/{os.getuid()}", str(file)]]
     return [
         ["systemctl", "--user", "daemon-reload"],
-        ["systemctl", "--user", "enable", "--now", UNIT],
+        ["systemctl", "--user", "enable", unit(name)],
+        ["systemctl", "--user", "restart", unit(name)],
     ]
 
 
-def stop_commands(system: str, file: Path) -> list[list[str]]:
+def stop_commands(system: str, file: Path, name: str) -> list[list[str]]:
     if system == "darwin":
         return [["launchctl", "bootout", f"gui/{os.getuid()}", str(file)]]
-    return [["systemctl", "--user", "disable", "--now", UNIT]]
+    return [["systemctl", "--user", "disable", "--now", unit(name)]]
 
 
 def _system() -> str:
@@ -119,33 +167,34 @@ def _system() -> str:
     raise SystemExit(f"rapd3 service: not available on {sys.platform}")
 
 
-def add_parser(commands, default_data: Path) -> None:
+def add_parser(commands) -> None:
     service = commands.add_parser(
-        "service", help="run rapd3 as a service of this user", description=__doc__.split("\n\n")[0]
+        "service",
+        help="run one of rapd3's programs as a service of this user",
+        description=__doc__.split("\n\n")[0],
     )
     sub = service.add_subparsers(title="commands", metavar="COMMAND")
     for name, func, text in (
-        ("install", main_install, "write the service, and start it with --now"),
+        ("install", main_install, "write a service, and start it with --now"),
         ("show", main_show, "print what install would write"),
-        ("uninstall", main_uninstall, "stop the service and remove it"),
+        ("uninstall", main_uninstall, "remove a service, stopping it first with --now"),
     ):
         p = sub.add_parser(name, help=text)
-        p.add_argument(
-            "--data",
-            type=Path,
-            default=default_data,
-            help=f"rapd3's folder (default: {default_data})",
-        )
-        if name != "uninstall":
-            p.add_argument("--gpu", action="store_true")
-            p.add_argument("-j", "--threads", type=int, default=0)
-            p.add_argument("--no-worker", action="store_true")
-            p.add_argument("--port", type=int)
-            p.add_argument("--sign-in", type=Path, metavar="FILE", help="as for rapd3 start")
-            p.add_argument("--hold", action="append", default=[], metavar="PIPELINE=SECONDS")
+        if name == "uninstall":
+            p.add_argument("name", help="the service: hub, outlet, worker-NAME, sender")
+        else:
+            p.add_argument("--name", help="the service's name (default: after what it runs)")
         if name != "show":
             p.add_argument("--now", action="store_true", help="start or stop it now too")
         p.add_argument("--home", type=Path, default=Path.home(), help=argparse.SUPPRESS)
+        if name != "uninstall":
+            p.add_argument(
+                "command",
+                nargs="*",
+                metavar="-- COMMAND",
+                help="the command to run, as it would be typed: start, outlet, worker start "
+                "NAME, or a site's program such as rapd3-necat sender follow, with its options",
+            )
         p.set_defaults(func=func)
     service.set_defaults(func=lambda _args: service.print_help() or 0)
 
@@ -159,21 +208,49 @@ def _run(commands: list[list[str]]) -> int:
     return 0
 
 
+def _asked(args: argparse.Namespace) -> tuple[str, list[str]] | None:
+    try:
+        name, command = resolve(args.command)
+        name = args.name or name
+        if not NAME.fullmatch(name):
+            raise BadService(f"{name!r} cannot name a service")
+        return name, command
+    except BadService as error:
+        print(f"rapd3 service: {error}", file=sys.stderr)
+        return None
+
+
 def main_show(args: argparse.Namespace) -> int:
+    asked = _asked(args)
+    if asked is None:
+        return 2
     system = _system()
-    print(f"# {where(system, args.home)}")
-    sys.stdout.write(render(args, system).decode())
+    print(f"# {where(system, args.home, asked[0])}")
+    sys.stdout.write(render(system, args.home, *asked).decode())
     return 0
 
 
 def main_install(args: argparse.Namespace) -> int:
-    system = _system()
-    file = where(system, args.home)
+    asked = _asked(args)
+    if asked is None:
+        return 2
+    system, (name, _) = _system(), asked
+    file = where(system, args.home, name)
     file.parent.mkdir(parents=True, exist_ok=True)
-    (args.data.expanduser().resolve() / "logs").mkdir(parents=True, exist_ok=True)
-    file.write_bytes(render(args, system))
+    if system == "darwin":
+        _mac_log(name, args.home).parent.mkdir(parents=True, exist_ok=True)
+        if args.now and file.exists():  # launchd keeps the old one until it is taken out
+            subprocess.run(
+                stop_commands(system, file, name)[0], check=False, stderr=subprocess.DEVNULL
+            )
+    file.write_bytes(render(system, args.home, *asked))
     print(f"wrote {file}")
-    commands = start_commands(system, file)
+    if system == "linux" and not (LINGER / getpass.getuser()).exists():
+        print(
+            "it will start when this user logs in; to start it at boot, an administrator runs:\n"
+            f"  sudo loginctl enable-linger {getpass.getuser()}"
+        )
+    commands = start_commands(system, file, name)
     if args.now:
         return _run(commands)
     print("start it with:")
@@ -184,15 +261,15 @@ def main_install(args: argparse.Namespace) -> int:
 
 def main_uninstall(args: argparse.Namespace) -> int:
     system = _system()
-    file = where(system, args.home)
+    file = where(system, args.home, args.name)
     if not file.exists():
         print(f"rapd3 service: no service at {file}", file=sys.stderr)
         return 2
     if args.now:
-        _run(stop_commands(system, file))  # it may already be stopped
+        _run(stop_commands(system, file, args.name))  # it may already be stopped
     else:
         print("if it is running, stop it first with:")
-        for command in stop_commands(system, file):
+        for command in stop_commands(system, file, args.name):
             print(f"  {shlex.join(command)}")
     file.unlink()
     print(f"removed {file}")
