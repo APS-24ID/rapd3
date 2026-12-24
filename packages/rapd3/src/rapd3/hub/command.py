@@ -156,6 +156,12 @@ def _worker_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("-j", "--threads", type=int, default=0, help="threads; 0 for all")
     parser.add_argument("--gpu", action="store_true", help="this machine has a GPU to use")
     parser.add_argument("--rank", type=int, default=5, help="lower is offered jobs first")
+    parser.add_argument(
+        "--min-priority",
+        type=int,
+        help="take only jobs of this priority and above, as 0 to be kept from the "
+        "integrations run for comparison (default: any)",
+    )
 
 
 def add_parsers(commands, worker_commands) -> None:
@@ -242,7 +248,8 @@ def add_parsers(commands, worker_commands) -> None:
         action="append",
         default=[],
         metavar="NAME",
-        help="do not run this planner rule (dimple-after-reduce); may be repeated",
+        help="do not run this planner rule (such as dimple-after-reduce, or "
+        "compare-integrations); may be repeated",
     )
     start.add_argument(
         "--hold-priority",
@@ -460,6 +467,7 @@ def _make_worker(
         threads=args.threads,
         gpu=args.gpu,
         rank=args.rank,
+        min_priority=args.min_priority,
         upload_to=upload_to,
         fetch_from=fetch_from,
     )

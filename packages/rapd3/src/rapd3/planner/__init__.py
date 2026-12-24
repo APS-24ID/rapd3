@@ -37,6 +37,7 @@ class JobRequest:
     waits_for: str | None = None
     dataset_id: str | None = None
     standard: bool = False  # the job whose result is the answer (signalling note, 13)
+    time_limit_s: float | None = None  # None: the pipeline's own
 
 
 class View:
@@ -69,6 +70,11 @@ class View:
         from rapd3.hub.api import job_dict
 
         return [job_dict(j) for j in self._hub.jobs(dataset_id=dataset_id, limit=1000)]
+
+    def taken(self) -> set[str]:
+        """The pipelines some worker of the pool takes, by what each last said, whether
+        or not it is there now."""
+        return {p for w in self._hub.workers() for p in (w.ready or {}).get("takes", [])}
 
     def project_of(self, dataset_id: str | None) -> str | None:
         """The dataset's project. Until datasets and projects are records (M2), the
@@ -130,6 +136,7 @@ class Planner:
             waits_for=request.waits_for,
             inputs=request.inputs,
             standard=request.standard,
+            time_limit_s=request.time_limit_s,
         )
 
 

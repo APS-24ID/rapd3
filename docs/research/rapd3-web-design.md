@@ -77,6 +77,7 @@ flowchart LR
 | Projects | `/projects`, also `?group_id=` | Staff | Built 2026-12-23, to look at only |
 | Project | `/projects/{id}` | Members, staff | Built 2026-12-23, to look at only; for everyone until sign-in |
 | Dataset, with its live processing | `/datasets/{id}` | Members, staff | M1 |
+| A dataset's integrations compared | `/datasets/{id}/compare` | Members, staff | Built 2026-12-24 |
 | Result | `/results/{id}` | Members, staff | M1 (`reduce/1`), M3 (`fit-ligand/1`) |
 | Infrastructure | `/infrastructure` | Staff | Built 2026-12-22: what runs where, ahead of the status and pool pages, which will hold the live queue and administration |
 | Pool | `/pool` | Staff | M3 (plain), M4 (full) |
@@ -139,6 +140,10 @@ Answers "what happened to this dataset, and what is happening now?"
 - **Waiting job:** the reason from `job.waiting`, such as "busy: holding for the best-ranked worker" or "none can: no worker has CCP4".
 - **Finished job:** the result's key figures and a link to the result page. A standard reduction's result is also shown in full, inline, so a user does not need a second click for the answer they came for.
 - **Other results** of the same dataset, such as a rerun with other settings, below the standard one.
+
+### 5.4a A dataset's integrations compared
+
+*Added 2026-12-24 (ADR 0024).* Reached from the dataset page once it has more than one job for `reduce`. A column for each pipeline, the standard one first, and one more for STARANISO's treatment of an autoPROC result; a row for each figure, overall with the outer shell in brackets. A column fills in as its job runs, in italics until it finishes, and links to its result. Curves by resolution are drawn over each other on one axis, each pipeline keeping its colour. A note above the table says what is not like for like: different limits, an anisotropic cut, outer shells of different widths, different symmetry or images. A line at the top names the best, or says why none is named, with the figures it rests on, and its column is marked; ADR 0024 has the test.
 
 ### 5.5 Result
 

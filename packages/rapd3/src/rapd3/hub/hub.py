@@ -56,6 +56,7 @@ from rapd3.hub.shares import Shares
 from rapd3.hub.store import Store, Tx
 from rapd3.ids import new_id
 from rapd3.runner.pipeline import find_pipeline, needs, required
+from rapd3.runner.pipeline import time_limit_s as pipeline_time_limit
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +66,6 @@ ANSWERS = frozenset({"succeeded", "negative"})
 # A worker's report on a job it stopped because it was stopping itself: dispatch
 # queues the job again (the worker's INTERRUPTED).
 INTERRUPTED = "interrupted"
-DEFAULT_TIME_LIMIT_S = 3600.0
 
 T = TypeVar("T")
 
@@ -599,7 +599,7 @@ class Hub:
         priority: int = 0,
         standard: bool = False,
         waits_for: str | None = None,
-        time_limit_s: float = DEFAULT_TIME_LIMIT_S,
+        time_limit_s: float | None = None,
         inputs: list[dict] | None = None,
         supersedes: str | None = None,
     ) -> Job:
@@ -609,6 +609,7 @@ class Hub:
         what it needs: `{"as", "kind": "result", "job_id", "role"}` or `{"as", "kind":
         "project_file", "project_id", "name"}`. A result input from a job not yet
         finished makes this job wait for it; the job's dataset is then that job's.
+        `time_limit_s` is the pipeline's own unless given.
         `supersedes` is a wrong result this job is run to correct (ADR 0007): one on the
         same dataset, answering the same question, that nothing has corrected yet.
         """
@@ -647,7 +648,7 @@ class Hub:
                 state="queued",
                 attempt=1,
                 waits_for=waits,
-                time_limit_s=time_limit_s,
+                time_limit_s=time_limit_s or pipeline_time_limit(declared),
                 queued_at=self.clock(),
                 inputs=checked or None,
                 supersedes=supersedes,

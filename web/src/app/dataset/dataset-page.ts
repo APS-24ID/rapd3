@@ -13,6 +13,7 @@ import {
 import { RouterLink } from '@angular/router';
 
 import type { Dataset, HubEvent, ProcessingJob } from '../api/client';
+import { integrations } from '../compare/compare';
 import { between, clock, dateTime, fileName, fixed, images, seconds } from '../format';
 import { HUB, LiveMark, OPEN_STREAM } from '../hub';
 import type { EventStream } from '../live/stream';
@@ -93,6 +94,9 @@ import { PartialFigures } from './partial-figures';
 
         @if (s.jobs.length === 0) {
           <section class="card"><p class="sub">No processing yet.</p></section>
+        }
+        @if (compared() > 1) {
+          <p style="margin: 14px 0 0"><a class="btn" [routerLink]="['/datasets', id(), 'compare']">Compare its {{ compared() }} integrations</a></p>
         }
         <div class="g2">
           @for (job of s.jobs; track job.job_id) {
@@ -250,6 +254,7 @@ export class DatasetPage {
     const s = this.state();
     return s ? fileName(masterKey(s.dataset)) || 'Dataset' : 'Dataset';
   });
+  protected readonly compared = computed(() => integrations(this.state()?.jobs ?? []).length);
   protected readonly newestFirst = computed(() => [...(this.state()?.events ?? [])].reverse());
 
   protected readonly time = clock;

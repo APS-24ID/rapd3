@@ -123,3 +123,49 @@ The tests run against a stand-in DIMPLE that writes DIMPLE's log format, a small
 model and a map with gemmi (`tests/data/fake_dimple.py`), so they need neither CCP4
 nor data.
 
+## Integrations for comparison
+
+`rapd-integrate`, `dials`, `xia2` and `autoproc` answer `reduce` as `mxi-reduce` does, so that a
+dataset's integrations can be set side by side
+([ADR 0024](../../docs/adr/0024-other-integrations-run-beside-the-standard-one-for-comparison.md)).
+A worker takes them only when they are named in `--takes`. rapd3 supplies none of their
+programs: `rapd3 worker start` finds what is on the PATH, and says what is missing.
+
+| Pipeline | Needs on the PATH | Time limit |
+|---|---|---|
+| `rapd-integrate` | `xds_par` (June 2017 or later) with `durin-plugin.so` or `dectris-neggia.so` beside it, or named in `RAPD3_XDS_PLUGIN`; CCP4's `pointless`, `aimless`, `ctruncate`, `freerflag` | 2 h |
+| `dials` | DIALS 3.14 or later (CCP4 9 has it) | 4 h |
+| `xia2` | `xia2` 3.8 or later, with DIALS (CCP4 has both) | 4 h |
+| `autoproc` | autoPROC's `process` 1.0.5 or later with its licence, and the XDS, plug-in and CCP4 it uses | 6 h |
+
+On a machine for comparison work, with those programs on the PATH and the images mounted:
+
+```bash
+rapd3 worker start NAME --takes rapd-integrate,dials,xia2,autoproc -j 16 \
+    --hub https://HUB:8731 --ca ca.pem --join TOKEN --storage NAME=MOUNT
+```
+
+Name only the pipelines it is to take, one worker for each job to run at a time, and share
+the cores between workers with `-j`. Nothing changes on the workers there are: they do not
+take these unless told to.
+
+- **`rapd-integrate`** is the method of RAPD 2's `integrate`, written anew. XDS indexes
+  with all the images, then half, then a quarter if it must; integrates to the
+  detector's edge; and again to where CC½ stops being significant, from the geometry it
+  refined. POINTLESS finds the space group and AIMLESS merges without scaling again,
+  cutting where CC½ falls to 0.3 or I/σ(I) to 1.5, whichever comes first. The geometry
+  is read from the master file (`nxmx.py`).
+- **`dials`** is the method of RAPD 2's DIALS pipeline, written anew: each program once,
+  with its defaults, Friedel mates apart in scaling and a medium absorption correction,
+  cut where CC½ falls to 0.3.
+- **`xia2`** decides for itself, going back over steps, with DIALS by default; the setting `pipeline=3dii` uses
+  XDS. Its limit is where CC½ falls to 0.3, as mxi's is here.
+- **`autoproc`** gives autoPROC's ordinary result, with STARANISO's in the summary's
+  `anisotropic` and its merged file among the others. Figures are read from autoPROC's
+  XML and its tables.
+- ISa is given on one scale: 1/√(a·b) for XDS's error model, 1/(a·b) for DIALS's and mxi's.
+
+The tests run against stand-ins for all of these programs (`tests/data/fake_reductions.py`).
+*Tried on real data (2026-12-24):* `dials`, `xia2`, and `rapd-integrate` from POINTLESS on, with
+XDS's reports of an earlier run. *Not yet tried:* XDS started by the pipeline, autoPROC,
+and `pipeline=3dii`.

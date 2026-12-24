@@ -422,6 +422,27 @@ def test_the_newest_success_stays_until_a_newer_one_replaces_it():
     assert line["results"] == 3
 
 
+def test_integrations_run_for_comparison_do_not_replace_the_standard_answer():
+    h = History()
+    rule = {"requester": {"kind": "rule", "id": "a-rule@1.0"}}
+    standard = h.result(h.job("running", standard=True, **rule), {"resolution": {"d_high": 1.8}})
+    beside = h.job("running", standard=False, **rule)
+    line = h.summary()
+    assert line["result_id"] == standard["_id"] and not line["processing"]
+    h.result(beside, {"resolution": {"d_high": 1.5}})
+    line = h.summary()
+    assert (line["result_id"], line["results"]) == (standard["_id"], 2)
+    person = h.job("running", requester={"kind": "person", "id": "u1"})
+    again = h.result(person, {"resolution": {"d_high": 1.7}})
+    assert h.summary()["result_id"] == again["_id"]
+
+    only = History()  # where the standard job gave nothing, another's success is shown
+    only.job("failed", standard=True, reason="crashed", **rule)
+    other = only.reduced(1.9)
+    only.jobs[-1] |= {"standard": False} | rule
+    assert only.summary()["result_id"] == other["_id"]
+
+
 def test_a_runs_summary_gives_the_fraction_of_spots_indexed():
     h = History()
     h.result(h.job("running"), {"processing": {"fraction_indexed": 0.98765}})

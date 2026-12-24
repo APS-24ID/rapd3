@@ -61,7 +61,11 @@ export function chain(jobs: ProcessingJob[]): { link: Link; job: ProcessingJob }
 
 /** What the processing says of a dataset so far, in a few words for each pipeline. */
 export function findings(jobs: ProcessingJob[]): string[] {
-  return chain(jobs)
+  // Integrations a rule ran for comparison say the same again: their page sets them out.
+  const answered = jobs.some((j) => j.question === 'reduce' && j.standard && j.result);
+  const beside = (j: ProcessingJob) =>
+    answered && j.question === 'reduce' && !j.standard && j.requester?.['kind'] === 'rule';
+  return chain(jobs.filter((j) => !beside(j)))
     .map(({ job }) => said(job))
     .filter(Boolean);
 }

@@ -21,6 +21,7 @@ from rapd3.contract.parts import (
     Processing,
     Resolution,
     Statistics,
+    Treatment,
 )
 
 PARTIAL = {"partial": True}
@@ -89,6 +90,11 @@ class Reduce1(Summary):
     resolution: Resolution | None = None
     cell_symmetry: CellSymmetry | None = None
     processing: Processing | None = None
+    anisotropic: Treatment | None = Field(
+        None,
+        description="the data cut by an anisotropic limit, beside the ordinary result above, "
+        "whose figures the merged file has",
+    )
 
 
 class ModelUsed(Model):
