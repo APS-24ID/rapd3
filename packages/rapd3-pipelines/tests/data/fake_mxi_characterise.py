@@ -58,6 +58,9 @@ def do_import(args: list[str]) -> None:
     first, last = (int(x) for x in _option(args, "--image-range").split(","))
     with h5py.File(master, "r") as f:
         omega = list(f["entry/sample/transformations/omega"][()])
+    if len(omega) == 1:
+        print("mxi import: no goniometer axis moves: not a rotation scan")
+        sys.exit(2)
     n = last - first + 1
     out = {
         "__id__": "ExperimentList",

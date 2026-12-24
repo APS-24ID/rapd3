@@ -232,7 +232,7 @@ Each milestone ends in something that can be shown. Weeks are person-weeks and a
 | M4 The pool and NE-CAT's systems | Partly | Ranks, holds, minimum priority, probes and `job.waiting`; the sender; the outlet; the copier, switched off; the status, jobs and infrastructure pages; Redis failover | `rapd3 pool set`, pause, drain and a site's minimum versions; order by benchmark; a retry on another host first; the pool page; the ledger's head as an event; the package for AI agents; monitoring, and a tested restore |
 | M5 Beside RAPD 2 | Not started as planned | Live collections have been processed on a trial hub since 2026-12-21 | The comparison with RAPD 2 |
 | M6 Broadcast | Some parts ready | The outlet and its JSON Schemas, and the copier | A reference reader and guide, remote's and necat-stats's changes, and switching on |
-| Phase 2, snapshots | Begun early | `mxi-characterise` and `characterise/1` (ADR 0018) | The strategy |
+| Phase 2, snapshots | Begun early | `mxi-characterise` and `characterise/1` (ADR 0018), with a strategy through DIALS and rapd3-strategy (ADR 0025) | The site's limits, the flux, and a comparison with BEST |
 
 ### 5.2 The milestones
 

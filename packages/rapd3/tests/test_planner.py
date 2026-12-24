@@ -1,6 +1,8 @@
 """The rules on recorded events and records, without a hub (ADR 0004)."""
 
-from rapd3.planner import JobRequest
+import pytest
+
+from rapd3.planner import JobRequest, RuleOptionsError, read_options
 from rapd3.planner.characterise import CharacteriseWhenComplete
 from rapd3.planner.characterise import Options as CharacteriseOptions
 from rapd3.planner.compare import CompareIntegrations
@@ -168,3 +170,24 @@ def test_no_comparison_where_none_was_wanted():
     assert compare(kind="snapshot") == []
     assert compare(jobs=[person]) == []
     assert compare(taken=()) == []
+
+
+# A site's options
+
+
+def test_a_site_s_options_are_read_by_rule_and_checked(tmp_path):
+    path = tmp_path / "rules.toml"
+    path.write_text("[characterise-when-complete.settings]\nbeam_centre = [157.0, 168.0]\n")
+    options = read_options(path)
+    given = CharacteriseOptions(**options["characterise-when-complete"])
+    assert given.settings == {"beam_centre": [157.0, 168.0]}
+    for text, said in (
+        ("[no-such-rule]\n", "no rule 'no-such-rule'"),
+        ("[characterise-when-complete]\nseting = 1\n", "characterise-when-complete.seting"),
+        ("[oops\n", "rules.toml"),
+    ):
+        path.write_text(text)
+        with pytest.raises(RuleOptionsError, match=said):
+            read_options(path)
+    with pytest.raises(RuleOptionsError, match="absent.toml"):
+        read_options(tmp_path / "absent.toml")

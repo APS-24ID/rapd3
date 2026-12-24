@@ -17,9 +17,13 @@ a `rule.failed` event and skipped; nothing else is affected.
 """
 
 import logging
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
+from pathlib import Path
+
+from pydantic import ValidationError
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +99,32 @@ def requester(rule) -> dict:
 
 def find_rules() -> dict[str, type]:
     return {ep.name: ep.load() for ep in entry_points(group=ENTRY_POINTS)}
+
+
+class RuleOptionsError(ValueError):
+    """The site's file of rule options cannot be used, and why."""
+
+
+def read_options(path: Path, find: Callable[[], dict[str, type]] = find_rules) -> dict[str, dict]:
+    """A site's options for the rules, from a TOML file with a table for each by name,
+    such as `[characterise-when-complete.settings]`."""
+    try:
+        options = tomllib.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise RuleOptionsError(f"{path}: {error}") from None
+    rules = find()
+    for name, given in options.items():
+        if name not in rules:
+            raise RuleOptionsError(
+                f"{path}: no rule {name!r}; there are {', '.join(sorted(rules))}"
+            )
+        try:
+            rules[name].Options.model_validate(given)
+        except ValidationError as error:
+            first = error.errors()[0]
+            where = ".".join(map(str, (name, *first["loc"])))
+            raise RuleOptionsError(f"{path}: {where}: {first['msg']}") from None
+    return options
 
 
 class Planner:

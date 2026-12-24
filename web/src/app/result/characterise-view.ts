@@ -4,6 +4,8 @@ import { count, fixed } from '../format';
 import {
   CHARACTERISE_NEGATIVE,
   type Characterise1,
+  type CollectionPlan,
+  LIMITS,
   type LatticeChoice,
   latticeWords,
 } from './characterise1';
@@ -132,7 +134,48 @@ export function angles(cell: Cell): string {
         }
         <section class="card" aria-label="Strategy">
           <h2>Strategy</h2>
-          <p class="sub">Strategy: not yet available for snapshots.</p>
+          @if (s.strategy; as t) {
+            @if (t.assumed_limits?.length) {
+              <p class="note problem" role="status">
+                Not a plan to collect by yet: rapd3 has not been given this beamline’s own limits, and
+                guessed the {{ limits(t.assumed_limits) }}.
+              </p>
+            }
+            <div class="tb" style="margin-top: 10px">
+              <table class="t" aria-label="Planned collections">
+                <thead>
+                  <tr>
+                    <th scope="col"></th>
+                    <th scope="col" class="n">Native</th>
+                    <th scope="col" class="n">Anomalous</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of planRows; track row.label) {
+                    <tr>
+                      <th scope="row">{{ row.label }}</th>
+                      <td class="n">{{ row.of(t.native) }}</td>
+                      <td class="n">{{ row.of(t.anomalous) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="sub" style="margin: 8px 0 0">
+              Planned for point group {{ t.point_group }} from
+              image{{ t.from_images.length > 1 ? 's' : '' }} {{ t.from_images.join(', ') }}, integrated by
+              DIALS in {{ t.lattice }}. The resolution is a prediction, where CC½ falls to 0.3.
+            </p>
+            @if (planNotes().length) {
+              <ul class="sub" aria-label="Notes on the strategy" style="margin: 8px 0 0; padding-left: 18px">
+                @for (note of planNotes(); track note) {
+                  <li>{{ note }}</li>
+                }
+              </ul>
+            }
+          } @else {
+            <p class="sub">{{ s.strategy_missing || 'No strategy was planned from this snapshot.' }}</p>
+          }
         </section>
       </div>
     </div>
@@ -144,6 +187,33 @@ export class CharacteriseView {
   protected readonly totalSpots = computed(() =>
     count((this.summary().images ?? []).reduce((sum, i) => sum + (i.spots ?? 0), 0)),
   );
+
+  protected readonly planRows: { label: string; of: (p: CollectionPlan) => string }[] = [
+    { label: 'Start (°)', of: (p) => fixed(p.start, 1) },
+    { label: 'Range (°)', of: (p) => fixed(p.range, 1) },
+    { label: 'Image width (°)', of: (p) => fixed(p.oscillation, 2) },
+    { label: 'Images', of: (p) => count(p.images) },
+    { label: 'Exposure (s)', of: (p) => fixed(p.exposure, 4) },
+    { label: 'Transmission (%)', of: (p) => fixed(p.transmission, 2) },
+    { label: 'Distance (mm)', of: (p) => fixed(p.distance, 0) },
+    { label: 'Resolution (Å)', of: (p) => (p.d_cc_half == null ? '–' : fixed(p.d_cc_half, 2)) },
+    { label: 'Completeness (%)', of: (p) => (p.completeness == null ? '–' : fixed(p.completeness, 1)) },
+    {
+      label: 'Anomalous pairs (%)',
+      of: (p) => (p.anom_completeness == null ? '–' : fixed(p.anom_completeness, 1)),
+    },
+    { label: 'Multiplicity', of: (p) => (p.multiplicity == null ? '–' : fixed(p.multiplicity, 1)) },
+  ];
+
+  protected readonly planNotes = computed(() => {
+    const t = this.summary().strategy;
+    if (!t) return [];
+    return [...new Set([...(t.notes ?? []), ...(t.native.notes ?? []), ...(t.anomalous.notes ?? [])])];
+  });
+
+  protected limits(names: string[] | undefined): string {
+    return (names ?? []).map((n) => LIMITS[n] ?? n).join(', ');
+  }
 
   protected readonly reason = characteriseReason;
   protected readonly words = latticeWords;

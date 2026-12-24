@@ -193,7 +193,7 @@ def test_a_pair_is_indexed_wedge_by_wedge_at_the_collection_s_angles(fake, tmp_p
     assert summary["resolution_estimate"] == {"d": 2.01, "method": "spot extent (mxi index)"}
     assert [f["role"] for f in done.document["files"]] == ["log"]
     progress = [json.loads(x) for x in (work / "progress.jsonl").read_text().splitlines()]
-    assert [p["after"] for p in progress] == ["find"]
+    assert [p["after"] for p in progress] == ["find", "index"]
     assert "strong1.log" in (work / "mxi.log").read_text()
     assert verify(done.document, storages={"work": work}).failed is False
 

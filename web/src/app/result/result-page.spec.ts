@@ -8,6 +8,7 @@ import {
   reduceSummary,
   resultContext,
   resultDocument,
+  strategy,
 } from '../../testing/fixtures';
 import { FakeHub } from '../../testing/fakes';
 import { HUB } from '../hub';
@@ -216,8 +217,39 @@ describe('the result page', () => {
     ]);
     expect(part('Images').textContent).toContain('as the collection used them');
     expect(rows('Lattice').map((r) => r[0])).toEqual(['oC', 'aP']);
-    expect(part('Strategy').textContent).toContain('not yet available for snapshots');
+    expect(part('Strategy').textContent).toContain('DIALS is not installed on this worker');
     expect(page.querySelector('.note.problem')).toBeNull();
+  });
+
+  it('shows a snapshot’s strategy, and says when the beamline’s limits were guessed', async () => {
+    const shown = async (over: object) => {
+      TestBed.resetTestingModule();
+      const summary = {
+        ...characteriseSummary(),
+        strategy: { ...strategy(), ...over },
+        strategy_missing: null,
+      };
+      return open(
+        hubWith(
+          resultDocument({
+            question: 'characterise', summary_version: 'characterise/1', summary, blocks: [], files: [],
+          }),
+        ),
+      );
+    };
+    const { rows, part } = await shown({});
+    expect(rows('Strategy').slice(0, 2)).toEqual([
+      ['Start (°)', '211.0', '211.0'],
+      ['Range (°)', '94.0', '360.0'],
+    ]);
+    expect(rows('Strategy').find((r) => r[0] === 'Resolution (Å)')).toEqual(['Resolution (Å)', '1.52', '–']);
+    expect(part('Strategy').textContent).toContain('point group 4');
+    expect(part('Strategy').textContent).toContain('no dose is computed');
+    expect(part('Strategy').querySelector('.note.problem')).toBeNull();
+    const guessed = await shown({ assumed_limits: ['distance_limits', 'max_time'] });
+    expect(guessed.part('Strategy').querySelector('.note.problem')?.textContent).toContain(
+      'guessed the detector distance, longest collection',
+    );
   });
 
   it('warns when a characterisation took the master file’s angles, and leads a negative with its reason', async () => {

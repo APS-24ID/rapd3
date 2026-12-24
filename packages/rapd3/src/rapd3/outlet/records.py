@@ -351,7 +351,7 @@ def _show_characterise_1(figures: dict) -> dict:
         "cell": _show_cell(figures["cell"]),
         "indexed": _round(figures["indexed_fraction"], 3),
         "d_estimate": _round(figures["d_estimate"], 2),
-        "strategy": None,  # rapd3 plans none from a snapshot yet (ADR 0018)
+        "strategy": None,  # not sent to remote yet: its limits are guesses (ADR 0025)
     }
 
 

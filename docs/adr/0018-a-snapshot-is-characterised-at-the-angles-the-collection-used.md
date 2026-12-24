@@ -16,7 +16,7 @@ All four pairs collected on 21 Dec are one detector series of two images. The ma
 
 Indexing a pair's two wedges together was unreliable even at the right angles: 23–75% of spots indexed, depending on the options, with or without the known cell. Each wedge on its own did better. A first image indexed 99–100% to thaumatin's cell, and the second images did once mxi was allowed a longer cell edge (its guess from the spot spacing was 79–90 Å against a 150 Å edge). With that retry, three pairs gave tP, 57.7 57.7 149.8 Å, from 99% of their best wedge's spots. The fourth pair, at 0.2% transmission, had no spots, which is a correct negative.
 
-mxi 1.3.6 cannot integrate a one-image wedge yet: it predicts no reflections. rapd3-strategy's `plan` needs integrated reflections, so a strategy has to wait for that.
+mxi 1.3.6 cannot integrate a one-image wedge yet: it predicts no reflections. rapd3-strategy's `plan` needs integrated reflections, so a strategy has to wait for that. (*It did not have to: since 2026-12-24 DIALS integrates them, in the same job; see [ADR 0025](0025-dials-integrates-a-snapshot-for-its-strategy.md).*)
 
 ## Considered Options
 

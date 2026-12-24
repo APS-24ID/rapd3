@@ -239,11 +239,47 @@ class ResolutionEstimate(Model):
     method: str = Field(min_length=1, description="how it was found, e.g. spot extent")
 
 
+class CollectionPlan(Model):
+    """One collection a strategy proposes, and what it is predicted to give."""
+
+    start: float = Field(description="the rotation it starts at, degrees")
+    range: float = Field(gt=0, description="degrees in all")
+    oscillation: float = Field(gt=0, description="degrees an image")
+    images: int = Field(ge=1)
+    exposure: float = Field(gt=0, description="seconds an image")
+    transmission: float = Field(ge=0, le=100, description="percent")
+    distance: float = Field(gt=0, description="mm")
+    time: float = Field(ge=0, description="seconds in all")
+    d_cc_half: float | None = Field(None, gt=0, description="Å, where CC½ falls to 0.3")
+    d_i_over_sigma: float | None = Field(None, gt=0, description="Å, where ⟨I/σ⟩ falls to 2")
+    completeness: float | None = Field(None, ge=0, le=100, description="percent")
+    anom_completeness: float | None = Field(None, ge=0, le=100, description="percent of pairs")
+    multiplicity: float | None = Field(None, ge=0)
+    limited_by: list[str] = Field(default_factory=list, description="what set it")
+    notes: list[str] = Field(default_factory=list)
+
+
+class Strategy(Model):
+    """How to collect from the crystal, planned from the snapshot (ADR 0025)."""
+
+    native: CollectionPlan
+    anomalous: CollectionPlan
+    point_group: str = Field(min_length=1, description="the symmetry the range is planned for")
+    lattice: Bravais = Field(description="the lattice the images were integrated in")
+    from_images: list[int] = Field(min_length=1, description="the images it was planned from")
+    assumed_limits: list[str] = Field(
+        default_factory=list,
+        description="the beamline's limits the site did not give, so guessed: with any, the "
+        "plan is not one to collect by",
+    )
+    notes: list[str] = Field(default_factory=list)
+
+
 class Characterise1(Summary):
     """`characterise/1`: what a snapshot shows of a crystal, before a run is collected.
 
-    Phase 2 starts with spots and the lattice. A strategy joins later as an optional
-    field (ADR 0018). A negative summary keeps what the job got, such as the spots.
+    The spots and the lattice, and a strategy where one could be planned (ADR 0018,
+    0025). A negative summary keeps what the job got, such as the spots.
     """
 
     question: ClassVar[str] = "characterise"
@@ -262,6 +298,14 @@ class Characterise1(Summary):
         description="signal: the collection's wedges as the sender gave them; master: the "
         "master file's angles, a two-image master read as a pair 90° apart",
     )
+    strategy: Strategy | None = None
+    strategy_missing: str | None = Field(None, description="why there is none, for a person")
+
+    @model_validator(mode="after")
+    def _planned_or_not(self):
+        if self.strategy and self.strategy_missing:
+            raise ValueError("a strategy is given, or why it is missing, not both")
+        return self
 
 
 SUMMARIES: dict[str, type[Summary]] = {c.name(): c for c in (Reduce1, FitLigand1, Characterise1)}
