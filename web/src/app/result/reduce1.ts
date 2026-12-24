@@ -17,6 +17,8 @@ export interface Shell {
   number_obs?: number | null;
   number_unique?: number | null;
   percent_possible?: number | null;
+  /** within an anisotropic cut's surface, for data with one */
+  percent_possible_ellipsoidal?: number | null;
   multiplicity?: number | null;
   mean_i_over_sigma?: number | null;
   r_merge?: number | null;
@@ -114,6 +116,14 @@ export interface Negative {
   message: string;
 }
 
+/** The same measurements treated a second way, as STARANISO's cut beside an isotropic one. */
+export interface Treatment {
+  program: string;
+  version?: string | null;
+  statistics: Statistics;
+  resolution: Resolution;
+}
+
 export interface Reduce1 {
   negative?: Negative | null;
   extras?: Record<string, unknown>;
@@ -121,6 +131,7 @@ export interface Reduce1 {
   resolution?: Resolution | null;
   cell_symmetry?: CellSymmetry | null;
   processing?: Processing | null;
+  anisotropic?: Treatment | null;
 }
 
 /** The negative reasons `reduce/1` knows, in words; another is shown as "other". */

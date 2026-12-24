@@ -33,6 +33,7 @@ A reduction ends with merged data. `mxi-reduce` runs mxi and then `mxi merge`; t
 | `d_res_low`, `d_res_high` | The shell's limits, Å |
 | `number_obs`, `number_unique` | Observed and unique reflections |
 | `percent_possible` | Completeness, percent |
+| `percent_possible_ellipsoidal` | Optional: completeness within an anisotropic cut's surface, percent |
 | `multiplicity` | |
 | `mean_i_over_sigma` | ⟨I/σ(I)⟩ after merging |
 | `r_merge`, `r_meas`, `r_pim` | Fractions |
@@ -65,6 +66,10 @@ The rule is a pipeline setting a site may set; the default is the program's own.
 These sit together under `cell_symmetry` in the summary (*2026-12-13*, as built).
 
 Twinning belongs to `assess`.
+
+### 3.3a A second treatment
+
+`anisotropic` (*added 2026-12-24, optional*) holds the same measurements cut a second way: `program` (as `STARANISO`), its `version`, and a `statistics` and `resolution` of their own. The summary's other parts, and the `merged` file, are of the first treatment; the second's merged file is an `other` file with a label.
 
 ### 3.4 Processing
 

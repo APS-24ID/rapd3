@@ -2660,9 +2660,9 @@ export interface components {
             waits_for?: string | null;
             /**
              * Time Limit S
-             * @default 3600
+             * @description default: the pipeline's own
              */
-            time_limit_s: number;
+            time_limit_s?: number | null;
             /** Requester */
             requester?: {
                 [key: string]: unknown;

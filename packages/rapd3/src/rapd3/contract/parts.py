@@ -21,6 +21,9 @@ class Shell(Model):
     number_obs: int | None = Field(None, ge=0)
     number_unique: int | None = Field(None, ge=0)
     percent_possible: float | None = Field(None, ge=0, le=100)
+    percent_possible_ellipsoidal: float | None = Field(
+        None, ge=0, le=100, description="of the reflections within an anisotropic limit"
+    )
     multiplicity: float | None = Field(None, ge=0)
     mean_i_over_sigma: float | None = Field(None, description="after merging")
     r_merge: float | None = Field(None, ge=0, description="fraction")
@@ -93,6 +96,15 @@ class Resolution(Model):
     rule: Rule
     estimates: list[Estimate] = Field(default_factory=list)
     anisotropic: list[AnisotropicLimit] | None = None
+
+
+class Treatment(Model):
+    """The same integrated data, merged another way: its own cut and figures."""
+
+    program: str = Field(min_length=1, description="e.g. STARANISO")
+    version: str | None = None
+    statistics: Statistics
+    resolution: Resolution
 
 
 class Value(Model):

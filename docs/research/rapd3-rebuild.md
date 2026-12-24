@@ -69,7 +69,7 @@ The first version of this note was written before the requirements existed. The 
 
 **Recommendations changed.**
 
-- RAPD 2's `integrate` pipeline is not ported and RAPD 2's pipelines are not called as outside programs. The recommended option in section 7 is new.
+- RAPD 2's `integrate` pipeline is not ported (*changed 2026-12-24*: its method is rebuilt, ADR 0024) and RAPD 2's pipelines are not called as outside programs. The recommended option in section 7 is new.
 - The order of work is redone, with a first usable milestone on one machine (section 8.1).
 - The effort estimate is redone for the larger scope: about 17 to 25 person-months to cut-over, against the first version's six to nine months for a smaller scope (section 8.3). It is my inference.
 - The open questions the maintainer has answered are removed (section 9.1).
@@ -544,7 +544,7 @@ This replaces the life-cycle methods that RAPD 2 copies into every pipeline (`ch
 
 *Why index-plus-strategy is ported (inference).* mxi calculates no strategy (R 5.3.7). The first version of this note judged that strategy has no drop-in maintained replacement, with EDNA2 the nearest (section 4.2), and that stands. The port keeps the indexing step and the strategy step separate inside the tool so that a different indexer can be tried later.
 
-*What is not ported.* RAPD 2's `integrate` (3,056 lines), `mintegrate`, the `merge` pipeline's own clustering, and the wrappers for autoPROC and DIALS. autoPROC and DIALS can be added later as thin tools when someone needs them; the interface is what makes that cheap.
+*What is not ported.* *Changed 2026-12-24 (ADR 0024):* the maintainer decided to run other integrations beside mxi for comparison, so the methods of RAPD 2's `integrate` and DIALS pipelines are rebuilt as `rapd-integrate` and `dials`, and autoPROC and xia2 have pipelines too. The first version read: RAPD 2's `integrate` (3,056 lines), `mintegrate`, the `merge` pipeline's own clustering, and the wrappers for autoPROC and DIALS. autoPROC and DIALS can be added later as thin tools when someone needs them; the interface is what makes that cheap.
 
 **Judgement is RAPD's, in one place (R 3.1).** The usable-or-not verdict and the resolution estimate are computed from the common summary by one module in the hub, not by each tool. RAPD 2's resolution rule (`src/pipelines/integrate/pipeline.py:2159-2185`) is the starting point. Two tools given the same data are then judged the same way, and changing the standard tool does not change the rule.
 

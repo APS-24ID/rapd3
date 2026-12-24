@@ -19,12 +19,15 @@ from pydantic import BaseModel
 from rapd3.runner.programs import Runner
 
 ENTRY_POINTS = "rapd3.pipelines"
+DEFAULT_TIME_LIMIT_S = 3600.0
 
 
 class Wrapper(Protocol):
     """One program: its name, the oldest version it works with, and how to ask the version.
 
-    `minimum` is optional (None: any version); a site may set a higher one.
+    `minimum` is optional (None: any version); a site may set a higher one. So is
+    `problem(path)`: why the program found there cannot be used here, such as a plug-in
+    or a licence it lacks, or None if it can.
     """
 
     program: ClassVar[str]
@@ -120,6 +123,11 @@ class Pipeline(Protocol):
     `needs`, the files it takes besides images, by name: each `result:<role>` for a
     file of another job's result, or `project_file` for a file of a project; with a
     trailing `?` (`project_file?`) the file may be left out.
+
+    Two more are for pipelines that hold a machine for long. `time_limit_s` is how long
+    a job of it may take when its requester does not say (default: an hour). With
+    `named_only`, a worker takes it only when told to by name (`--takes`), so a worker
+    that takes everything installed is not given it unasked.
     """
 
     name: ClassVar[str]
@@ -135,6 +143,14 @@ class Pipeline(Protocol):
 
 def reads_images(pipeline: type) -> bool:
     return getattr(pipeline, "reads_images", True)
+
+
+def time_limit_s(pipeline: type) -> float:
+    return getattr(pipeline, "time_limit_s", DEFAULT_TIME_LIMIT_S)
+
+
+def named_only(pipeline: type) -> bool:
+    return getattr(pipeline, "named_only", False)
 
 
 def needs(pipeline: type) -> dict[str, str]:
@@ -171,6 +187,8 @@ def describe(pipeline: type) -> dict:
         "uses_gpu": pipeline.uses_gpu,
         "reads_images": reads_images(pipeline),
         "needs": dict(getattr(pipeline, "needs", {})),
+        "time_limit_s": time_limit_s(pipeline),
+        "named_only": named_only(pipeline),
         "settings": pipeline.Settings.model_json_schema(),
     }
 

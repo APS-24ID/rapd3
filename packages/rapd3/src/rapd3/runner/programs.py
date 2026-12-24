@@ -7,6 +7,7 @@ stated failure. What is recorded never holds a secret: secret values are replace
 in the command, and in the program's log once it has finished.
 """
 
+import logging
 import os
 import subprocess
 import time
@@ -14,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 REDACTED = "[secret]"
 DEFAULT_TIMEOUT_S = 3600.0
@@ -93,8 +96,17 @@ class Runner:
         version: str | None = None,
         cwd: Path | None = None,
         timeout_s: float | None = None,
+        stdin: str | None = None,
+        env: dict[str, str] | None = None,
+        watch: Callable[[], None] | None = None,
+        watch_s: float = 5.0,
     ) -> Call:
         """Run a program to the end, its output to a log in the work directory.
+
+        `stdin` is given to the program as its input, and kept beside the log as
+        `<log name>.in`; `env` is added to its environment. `watch` is called every
+        `watch_s` seconds while it runs, for a wrapper that follows a long program's own
+        log; a watch that raises stops nothing.
 
         Raises ProgramNotFound or ProgramTimedOut; a non-zero exit is returned in
         the call for the wrapper to turn into its own named error.
@@ -106,17 +118,21 @@ class Runner:
         t0 = time.perf_counter()
         returncode: int | None = None
         timed_out = False
+        given = self.workdir / f"{log_name}.in" if stdin is not None else Path(os.devnull)
+        if stdin is not None:
+            given.write_text(self.redact(stdin))
         try:
-            with log.open("w") as out:
+            with log.open("w") as out, given.open() as keywords:
                 proc = subprocess.Popen(
                     command,
                     cwd=cwd,
+                    stdin=keywords,
                     stdout=out,
                     stderr=subprocess.STDOUT,
-                    env=program_env(self.env),
+                    env=program_env({**(self.env or {}), **(env or {})}),
                 )
                 try:
-                    returncode = proc.wait(timeout=limit)
+                    returncode = _wait(proc, limit, watch, watch_s)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
@@ -150,6 +166,25 @@ class Runner:
         clean = self.redact(text)
         if clean != text:
             log.write_text(clean)
+
+
+def _wait(
+    proc: subprocess.Popen, limit: float, watch: Callable[[], None] | None, every: float
+) -> int:
+    if watch is None:
+        return proc.wait(timeout=limit)
+    end = time.monotonic() + limit
+    while True:
+        left = end - time.monotonic()
+        try:
+            return proc.wait(timeout=max(0.0, min(every, left)))
+        except subprocess.TimeoutExpired:
+            if left <= every:
+                raise
+        try:
+            watch()
+        except Exception:
+            log.exception("following %s failed", proc.args)
 
 
 def probe_version(command: list[str], parse: Callable[[str], str | None]) -> str | None:

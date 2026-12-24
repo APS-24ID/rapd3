@@ -74,3 +74,24 @@ def test_what_a_worker_can_run_and_why_not(tmp_path, monkeypatch):
     }
     assert set(programs) == {"mxi", "dimple", "refmac5"}
     assert why_not(pipelines["gpu-only"], programs, gpu=True) is None
+
+
+def test_a_program_that_cannot_be_used_here_says_why(tmp_path, monkeypatch):
+    _program(tmp_path, "xds", "2026.4.16")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}/usr/bin:/bin")
+    wrapper = _wrapper("xds")
+    wrapper.problem = staticmethod(lambda path: "xds has no HDF5 plug-in")
+    pipeline = _pipeline("integrate", wrapper)
+    takes, cannot, programs = capabilities(["integrate"], gpu=False, find=lambda n: pipeline)
+    assert takes == [] and cannot == {"integrate": "xds has no HDF5 plug-in"}
+    assert programs["xds"]["problem"] == "xds has no HDF5 plug-in"
+    wrapper.problem = staticmethod(lambda path: None)
+    assert capabilities(["integrate"], gpu=False, find=lambda n: pipeline)[0] == ["integrate"]
+
+
+def test_a_named_only_pipeline_is_taken_only_by_name():
+    pipeline = _pipeline("long")
+    pipeline.named_only = True
+    assert capabilities(["long"], gpu=False, find=lambda n: pipeline)[0] == ["long"]
+    takes, cannot, _ = capabilities(["long"], gpu=False, find=lambda n: pipeline, named=False)
+    assert takes == [] and cannot == {"long": "taken only when named with --takes"}

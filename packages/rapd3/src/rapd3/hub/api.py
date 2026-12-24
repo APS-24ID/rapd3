@@ -100,7 +100,7 @@ class NewJob(BaseModel):
     priority: int = 0
     standard: bool = False
     waits_for: str | None = None
-    time_limit_s: float = 3600.0
+    time_limit_s: float | None = Field(None, gt=0, description="default: the pipeline's own")
     requester: dict = Field(default_factory=lambda: {"kind": "person", "id": "local"})
     inputs: list[dict] = Field(
         default_factory=list,

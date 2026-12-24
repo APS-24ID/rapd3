@@ -199,4 +199,15 @@ describe('the dataset page', () => {
     expect(page.textContent).not.toContain('Snapshot ·');
     expect(card('Snapshots of this sample').textContent).toContain('No snapshot of this sample before this run.');
   });
+
+  it('leads to the comparison once more than one integration is there', async () => {
+    const hub = new FakeHub();
+    hub.reads = [{ data: processing([job()]), seq: 5 }];
+    const { page, streams, settle } = await open(hub);
+    expect(page.textContent).not.toContain('Compare its');
+    streams.send(eventAt(6, 'job.queued', T(30), { job_id: 'x', pipeline: 'xia2', question: 'reduce' }));
+    await settle();
+    const link = [...page.querySelectorAll('a')].find((a) => a.textContent?.includes('Compare its 2 integrations'));
+    expect(link?.getAttribute('href')).toBe(`/datasets/${DATASET_ID}/compare`);
+  });
 });

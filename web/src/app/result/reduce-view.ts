@@ -116,7 +116,7 @@ function anomalous(shells: Shell[]): boolean {
 /** Labels for a resolution axis drawn in 1/d², where shells of equal volume are equally wide. */
 const D_TICKS = [20, 10, 6, 4, 3, 2.5, 2, 1.8, 1.6, 1.5, 1.4, 1.3, 1.2, 1.1, 1, 0.9, 0.8, 0.7, 0.6];
 
-function resolutionAxis(shells: Shell[], dHigh: number | null | undefined): Record<string, unknown> {
+export function resolutionAxis(shells: Shell[], dHigh: number | null | undefined): Record<string, unknown> {
   const lo = 1 / shells[0].d_res_low ** 2;
   const hi = 1 / shells[shells.length - 1].d_res_high ** 2;
   const span = hi - lo;
@@ -137,7 +137,7 @@ function resolutionAxis(shells: Shell[], dHigh: number | null | undefined): Reco
 }
 
 /** A shell's place on the axis: the middle of its range in 1/d². */
-function middle(s: Shell): number {
+export function middle(s: Shell): number {
   return (1 / s.d_res_low ** 2 + 1 / s.d_res_high ** 2) / 2;
 }
 

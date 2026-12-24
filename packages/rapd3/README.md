@@ -218,7 +218,10 @@ The planner (`rapd3.planner`, ADR 0004) tells each rule found by the
 it proposes as the rule's, `{"kind": "rule", "id": "<name>@<version>"}`, which the
 result's provenance keeps. A rule reads the records through a read-only view
 and keeps no state; one that raises is recorded as a `rule.failed` event. Three come with
-rapd3: `reduce-when-complete`, `characterise-when-complete` and `dimple-after-reduce`;
+rapd3: `reduce-when-complete`, `characterise-when-complete`, `dimple-after-reduce` and
+`compare-integrations`, which queues the other integrations of a run at priority −10 when
+its standard one ends (ADR 0024), for pipelines some worker takes by name in `--takes`;
+`--min-priority 0` keeps a worker from them;
 `--without-rule NAME` turns one off, and may be repeated.
 
 **Signals from a beamline.** A site's sender adds a `signal.dataset` to the

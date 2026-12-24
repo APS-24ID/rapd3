@@ -1,8 +1,10 @@
-"""The DIMPLE and characterise rules on recorded events and records, without a hub (ADR 0004)."""
+"""The rules on recorded events and records, without a hub (ADR 0004)."""
 
 from rapd3.planner import JobRequest
 from rapd3.planner.characterise import CharacteriseWhenComplete
 from rapd3.planner.characterise import Options as CharacteriseOptions
+from rapd3.planner.compare import CompareIntegrations
+from rapd3.planner.compare import Options as CompareOptions
 from rapd3.planner.dimple import DimpleAfterReduce, Options
 
 PROJECT = "6b1f80000000000000000aaa"
@@ -112,3 +114,57 @@ def test_nothing_is_characterised_but_a_signalled_snapshot_without_a_standard_jo
     assert characterise(SNAPSHOT | {"via": "added"}) == []
     assert characterise(records=Records(jobs=[{"standard": True}])) == []
     assert len(characterise(records=Records(jobs=[{"standard": False}]))) == 1
+
+
+ENDED = {
+    "seq": 12,
+    "kind": "job.finished",
+    "dataset_id": "d1",
+    "job_id": "j1",
+    "question": "reduce",
+    "pipeline": "mxi-reduce",
+    "standard": True,
+    "outcome": "succeeded",
+    "summary": {},
+}
+BY_RULE = {"job_id": "j1", "pipeline": "mxi-reduce", "requester": {"kind": "rule", "id": "r@1"}}
+
+
+def compare(event=ENDED, jobs=(BY_RULE,), kind="run", taken=("rapd-integrate", "xia2"), **options):
+    records = Records(jobs=jobs)
+    records.dataset = lambda dataset_id: {"dataset_id": dataset_id, "kind": kind}
+    records.taken = lambda: {"mxi-reduce", *taken}
+    return CompareIntegrations().propose(event, records, CompareOptions(**options))
+
+
+def test_the_other_integrations_follow_the_standard_one_below_every_other_job():
+    requests = compare(settings={"xia2": {"pipeline": "3dii"}})
+    assert requests == [
+        JobRequest(pipeline="rapd-integrate", priority=-10, dataset_id="d1"),
+        JobRequest(pipeline="xia2", settings={"pipeline": "3dii"}, priority=-10, dataset_id="d1"),
+    ]  # autoproc: no worker has said it takes it
+    assert not any(r.standard for r in requests)
+    assert [r.pipeline for r in compare(jobs=[BY_RULE, {"job_id": "j2", "pipeline": "xia2"}])] == [
+        "rapd-integrate"
+    ]
+
+
+def test_the_others_are_tried_where_the_standard_one_gave_no_result():
+    lost = {k: v for k, v in ENDED.items() if k != "outcome"} | {"kind": "job.lost"}
+    unindexed = {"negative": {"reason": "could_not_index", "message": "m"}}
+    assert len(compare(ENDED | {"outcome": "failed"})) == 2
+    assert len(compare(ENDED | {"outcome": "negative", "summary": unindexed})) == 2
+    assert len(compare(lost | {"requeued": False})) == 2
+    assert compare(lost | {"requeued": True}) == []
+
+
+def test_no_comparison_where_none_was_wanted():
+    dark = {"negative": {"reason": "no_diffraction", "message": "m"}}
+    person = BY_RULE | {"requester": {"kind": "person", "id": "local"}}
+    assert compare(ENDED | {"standard": False}) == []
+    assert compare(ENDED | {"question": "fit-ligand"}) == []
+    assert compare(ENDED | {"outcome": "cancelled"}) == []
+    assert compare(ENDED | {"outcome": "negative", "summary": dark}) == []
+    assert compare(kind="snapshot") == []
+    assert compare(jobs=[person]) == []
+    assert compare(taken=()) == []

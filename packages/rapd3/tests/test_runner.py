@@ -52,6 +52,38 @@ def test_runner_keeps_secrets_out_of_commands_and_logs(tmp_path):
     assert (tmp_path / "s.log").read_text() == "password [secret]\n"
 
 
+def test_a_program_is_given_its_keywords_and_they_are_kept(tmp_path):
+    r = Runner(tmp_path, secrets=["hunter2"])
+    read = [PY, "-c", "import os,sys; print(sys.stdin.read().upper() + os.environ['LIB'])"]
+    r.run(read, log_name="k.log", stdin="cycles 0\n", env={"LIB": "here"})
+    assert (tmp_path / "k.log").read_text() == "CYCLES 0\nhere\n"
+    assert (tmp_path / "k.log.in").read_text() == "cycles 0\n"
+    r.run([PY, "-c", "import sys; print(repr(sys.stdin.read()))"], log_name="n.log")
+    assert (tmp_path / "n.log").read_text() == "''\n"  # nothing to wait for
+
+
+def test_a_long_program_is_followed_while_it_runs(tmp_path):
+    seen = []
+
+    def watch():
+        seen.append(1)
+        raise ValueError("a bad line")  # stops nothing
+
+    r = Runner(tmp_path, timeout_s=20)
+    call = r.run(
+        [PY, "-c", "import time; time.sleep(0.5)"], log_name="w.log", watch=watch, watch_s=0.1
+    )
+    assert call.ok and len(seen) >= 2
+    with pytest.raises(ProgramTimedOut):
+        r.run(
+            [PY, "-c", "import time; time.sleep(10)"],
+            log_name="x.log",
+            timeout_s=0.3,
+            watch=watch,
+            watch_s=0.1,
+        )
+
+
 def test_version_is_asked_once(tmp_path):
     asked = []
     r = Runner(tmp_path)

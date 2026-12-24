@@ -94,7 +94,10 @@ class Worker:
         here = self.available()
         names = here if self.takes is None else self.takes
         takes, cannot, programs = capabilities(
-            [n for n in names if n in here], gpu=self.gpu, find=self.find
+            [n for n in names if n in here],
+            gpu=self.gpu,
+            find=self.find,
+            named=self.takes is not None,
         )
         for name in names:
             if name not in here:
@@ -289,6 +292,8 @@ class Worker:
             "-j",
             str(self.threads),
         ]
+        if offer.get("time_limit_s"):  # the hub ends the job then; no program outlives it
+            command += ["--timeout", str(offer["time_limit_s"])]
         if self.upload_to:
             command.append("--on-hub")
         else:

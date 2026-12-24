@@ -40,6 +40,15 @@ describe('a dataset’s row', () => {
     expect(said({ state: 'queued' })).toEqual([]);
   });
 
+  it('says it once where a rule ran other integrations for comparison', () => {
+    const rule = { kind: 'rule', id: 'compare-integrations@1.0' };
+    const beside = job({ job_id: '2', pipeline: 'xia2', standard: false, requester: rule, state: 'succeeded', result: figures({ d_high: 1.3 }) });
+    const standard = job({ state: 'succeeded', result: figures() });
+    expect(findings([standard, beside])).toEqual(['I 2 3 · 1.26 Å · 99.9% complete']);
+    expect(findings([job({ state: 'failed', reason: 'no space left' }), beside]).length).toBe(2);
+    expect(findings([standard, { ...beside, requester: { kind: 'person', id: 'x' } }]).length).toBe(2);
+  });
+
   it('counts images from the wedges collected, or the range', () => {
     const wedge = { start: 0, width: 1, images: 90 };
     expect(imagesOf(dataset({ wedges: [wedge, wedge] }))).toBe(180);

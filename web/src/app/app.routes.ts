@@ -117,6 +117,11 @@ export const routes: Routes = [
     loadComponent: () => import('./dataset/dataset-page').then((m) => m.DatasetPage),
   },
   {
+    path: 'datasets/:id/compare',
+    title: 'rapd3 · integrations compared',
+    loadComponent: () => import('./compare/compare-page').then((m) => m.ComparePage),
+  },
+  {
     path: 'results/:id',
     title: 'rapd3 · result',
     loadComponent: () => import('./result/result-page').then((m) => m.ResultPage),

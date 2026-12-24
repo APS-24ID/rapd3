@@ -113,7 +113,7 @@ const DASHES: Record<string, string> = { dash: '6 4', dot: '2 3', dashdot: '6 3 
       @if (d.series.length > 1) {
         <p class="legend">
           @for (s of d.series; track $index) {
-            <span><i [style.background]="s.colour"></i>{{ s.name }}</span>
+            <span><i [class.dashed]="s.dash" [style.border-color]="s.colour"></i>{{ s.name }}</span>
           }
         </p>
       }
@@ -129,7 +129,8 @@ const DASHES: Record<string, string> = { dash: '6 4', dot: '2 3', dashdot: '6 3 
     .grid { stroke: var(--soft); }
     .axis { stroke: var(--line); }
     .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 0 54px; font-size: 12px; color: var(--mute); }
-    .legend i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
+    .legend i { display: inline-block; width: 16px; border-top: 3px solid; margin-right: 5px; vertical-align: middle; }
+    .legend i.dashed { border-top-style: dashed; }
   `,
 })
 export class Plot {

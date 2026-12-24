@@ -15,14 +15,13 @@ import configparser
 import json
 import os
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, ClassVar
 
 from rapd3.runner.programs import Runner
+from rapd3_pipelines.wrappers.ccp4 import _ccp4_environment, ccp4_environment  # noqa: F401
 
 _VERSION = re.compile(r"(?:^|\s)dimple\s+(\d+(?:\.\d+)+)", re.MULTILINE)
 _ERROR = re.compile(r"^Error: (.+?)\.?\s*$", re.MULTILINE)
@@ -47,32 +46,6 @@ class DimpleError(Exception):
 def parse_version(text: str) -> str | None:
     m = _VERSION.search(text)
     return m.group(1) if m else None
-
-
-@lru_cache(maxsize=8)
-def _ccp4_environment(found: str | None, ccp4: str | None) -> tuple[tuple[str, str], ...]:
-    if ccp4 or not found:
-        return ()
-    setup = Path(os.path.realpath(found)).parent / "ccp4.setup-sh"
-    if not setup.is_file():
-        return ()
-    try:
-        done = subprocess.run(
-            ["/bin/sh", "-c", '. "$0" >/dev/null 2>&1; env -0', str(setup)],
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ()
-    pairs = (item.partition(b"=") for item in done.stdout.split(b"\0") if b"=" in item)
-    env = {k.decode(errors="replace"): v.decode(errors="replace") for k, _, v in pairs}
-    return tuple(sorted((k, v) for k, v in env.items() if os.environ.get(k) != v))
-
-
-def ccp4_environment(executable: str = "dimple") -> dict[str, str]:
-    """What CCP4's setup script adds to this environment; empty when `$CCP4` is set."""
-    return dict(_ccp4_environment(shutil.which(executable), os.environ.get("CCP4")))
 
 
 @dataclass

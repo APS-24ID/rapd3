@@ -34,3 +34,7 @@ rapd3 = { workspace = true }
 mxi-reduce = "rapd3_pipelines.mxi_reduce:MxiReduce"
 mxi-characterise = "rapd3_pipelines.mxi_characterise:MxiCharacterise"
 dimple-refine = "rapd3_pipelines.dimple_refine:DimpleRefine"
+rapd-integrate = "rapd3_pipelines.rapd_integrate:RapdIntegrate"
+dials = "rapd3_pipelines.dials_reduce:DialsReduce"
+xia2 = "rapd3_pipelines.xia2_reduce:Xia2Reduce"
+autoproc = "rapd3_pipelines.autoproc:Autoproc"

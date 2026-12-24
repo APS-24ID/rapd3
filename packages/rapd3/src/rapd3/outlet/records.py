@@ -239,7 +239,9 @@ def dataset_summary_record(dataset: dict, jobs: list[dict], results: list[dict])
     running, or that fails, does not. With no success yet it is the newest job, and
     with no job, the dataset. A run's summary is its reduction, with the R-values of a
     ligand fit made from that reduction. A result that another supersedes was wrong: it
-    is neither shown nor counted.
+    is neither shown nor counted. The integrations a rule runs beside the standard job,
+    for comparison, do not replace its answer: one is shown only where nothing else
+    succeeded.
     """
     wrong = {(r.get("document") or {}).get("supersedes") for r in results} - {None}
     results = [r for r in results if str(r["_id"]) not in wrong]
@@ -253,6 +255,9 @@ def dataset_summary_record(dataset: dict, jobs: list[dict], results: list[dict])
     by_id = {j["_id"]: j for j in jobs}
     state, pipeline, result_id, shown, fit = dataset.get("state"), None, None, None, None
     good = [r for r in answers if r["outcome"] == "succeeded"]
+    beside = {j["_id"] for j in asked if _beside(j)}
+    good = [r for r in good if r["job_id"] not in beside] or good
+    asked = [j for j in asked if j["_id"] not in beside] or asked
     if good:
         best = good[-1]
         state, result_id, shown = "succeeded", best["_id"], _show_result(best)
@@ -274,6 +279,11 @@ def dataset_summary_record(dataset: dict, jobs: list[dict], results: list[dict])
         "results": len(answers),
         "processing": any(j["state"] in ("queued", "running") for j in asked),
     }
+
+
+def _beside(job: dict) -> bool:
+    """Whether a rule queued the job beside the dataset's standard one."""
+    return not job.get("standard") and (job.get("requester") or {}).get("kind") == "rule"
 
 
 def _show_job(job: dict, result: dict | None) -> dict | None:
