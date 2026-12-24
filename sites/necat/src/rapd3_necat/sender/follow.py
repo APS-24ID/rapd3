@@ -23,6 +23,9 @@ re-reads its pending entries. Replication is asynchronous, so the new master may
 lack the last acknowledgements and deliver those entries again: an entry already
 logged is logged again marked `redelivered`, and changes nothing the sender
 remembers about its collection.
+
+rapd3's own Redis may change master too, and drop the last signals it took: the
+sender sends those of the last minutes again (`Follower.resend_lost`).
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ import json
 import logging
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
@@ -62,6 +65,14 @@ log = logging.getLogger(__name__)
 MAX_BACKOFF_S = 60.0
 BEAT_AWAY_S = 60.0  # after the heartbeat could not be set: leave it this long
 SEEN_LIMIT = 200_000  # entry ids remembered to recognise a redelivery
+
+# Signals sent this recently are sent again when rapd3's Redis changes master: longer than
+# an old master can go on taking writes that the new one never gets.
+RESEND_S = 600.0
+RECENT_LIMIT = 10_000  # signals remembered for it
+ASK_MASTER_S = 5.0  # between questions to the Sentinels
+SETTLE_S = 15.0  # after a change of master: long enough for every Sentinel to know
+SENTINELS_SLOW_S = 60.0  # after they were slow to answer: leave them this long
 
 ANNOUNCED_LIMIT = 1000  # series whose files were announced before their end was seen
 
@@ -149,6 +160,12 @@ class Follower:
         self._beaten: float | None = None
         self._beat_away_until = 0.0
         self._beat_refused = False
+        # Signals sent, and when: a new master may lack the last ones (`resend_lost`).
+        self.recent: deque[tuple[float, dict[str, Any]]] = deque(maxlen=RECENT_LIMIT)
+        self._master: tuple | None = None  # of rapd3's Redis, as last heard
+        self._failures = 0  # its failed tries when last looked at
+        self._ask_master_after = 0.0
+        self._settled_at: float | None = None  # when to send them once more
 
     # Groups
 
@@ -246,18 +263,65 @@ class Follower:
     def _send(self, record: dict[str, Any]) -> None:
         signal = record.get("signal")
         if signal is not None and self.target is not None:
-            try:
-                record["sent"] = self.target.add(
-                    "signals",
-                    signal["type"],
-                    signal["body"],
-                    sender=signal["from"],
-                    v=signal["v"],
-                    msg_id=signal["msg_id"],
-                )
-            except redis.RedisError as e:  # away, or refusing this user
-                raise TargetAway(f"rapd3's Redis: {e}") from e
+            record["sent"] = self._add(signal)
+            self.recent.append((time.monotonic(), signal))
             self.signals_sent += 1
+
+    def _add(self, signal: dict[str, Any]) -> str:
+        try:
+            return self.target.add(
+                "signals",
+                signal["type"],
+                signal["body"],
+                sender=signal["from"],
+                v=signal["v"],
+                msg_id=signal["msg_id"],
+            )
+        except redis.RedisError as e:  # away, or refusing this user
+            raise TargetAway(f"rapd3's Redis: {e}") from e
+
+    def resend_lost(self) -> int:
+        """Send the last signals again if rapd3's Redis has another master, or a
+        connection to it was lost; how many.
+
+        Replication is asynchronous, and an old master may take writes for some seconds
+        after another has replaced it: the new one never gets them. Which ones cannot be
+        asked, as the sender may only add, and need not be: the hub drops a signal
+        whose state the dataset is already past. They go in the order they were sent,
+        and once more `SETTLE_S` later: while the master changes, a Sentinel behind the
+        others may send the first round to the old one.
+        """
+        if self.target is None:
+            return 0
+        now = time.monotonic()
+        while self.recent and now - self.recent[0][0] > RESEND_S:
+            self.recent.popleft()
+        failures, master = getattr(self.target, "failures", 0), self._master_now()
+        moved = None not in (master, self._master) and master != self._master
+        changed = moved or failures != self._failures
+        settled = self._settled_at is not None and now >= self._settled_at
+        again = list(self.recent) if changed or settled else []
+        for _, signal in again:
+            self._add(signal)
+        # Only now: had one failed, they would all be owed still.
+        self._failures, self._master = failures, master or self._master
+        if changed or settled:
+            self._settled_at = now + SETTLE_S if changed else None
+        if again:
+            why = f"has a new master, {master[0]}:{master[1]}" if moved else "was away"
+            why = why if changed else "has settled"
+            log.warning("rapd3's Redis %s: sent the last %d signals again", why, len(again))
+        return len(again)
+
+    def _master_now(self) -> tuple | None:
+        """Where the master of rapd3's Redis is, asked every few seconds if there are
+        Sentinels to ask; None if not asked, or if they cannot say."""
+        ask, started = getattr(self.target, "master", None), time.monotonic()
+        if ask is None or started < self._ask_master_after:
+            return None
+        found, ended = ask(), time.monotonic()
+        self._ask_master_after = ended + (SENTINELS_SLOW_S if ended - started > 1 else ASK_MASTER_S)
+        return found
 
     def look_again(self, now: datetime | None = None) -> None:
         """Send each held signal whose master file is now written; give up on those
@@ -482,6 +546,7 @@ class Follower:
                     self.drain_pending()
                     drained = True
                 self.beat()
+                self.resend_lost()
                 if not self.ready:
                     self.look_again()
                     stop.wait(self.config.block_ms / 1000)

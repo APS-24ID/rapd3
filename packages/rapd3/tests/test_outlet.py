@@ -688,6 +688,28 @@ def test_a_summary_gone_from_one_redis_is_sent_again_after_a_lost_connection(hub
     assert sorted(_sent_seqs(bus)) == seqs
 
 
+def test_a_loss_the_first_look_could_not_see_is_found_once_the_change_has_settled(
+    hub, make_outlet, bus, monkeypatch
+):
+    """The first look may reach the old master, which still holds everything."""
+    monkeypatch.setattr("rapd3.outlet.outlet.SETTLE_S", 0.2)
+    one = make_outlet()
+    one.prepare()
+    with one.open() as stream:
+        queue(hub)
+        _follow_until(one, stream, lambda: one.state()["summary_seq"] and all_sent(one, bus))
+        one.resend_lost()
+        bus.redis.failures += 1
+        assert one.resend_lost() == 0  # all still there
+        newest = max(_sent_seqs(bus))
+        entry = {m.body["seq"]: m.entry_id for m in bus.entries(STREAM)}
+        assert bus.redis.xdel(bus.prefix + STREAM, entry[newest]) == 1
+        assert one.resend_lost() == 0  # not looked for yet
+        time.sleep(0.25)
+        assert [one.resend_lost(), one.resend_lost()] == [1, 0]
+        assert max(_sent_seqs(bus)) == newest
+
+
 def test_a_restart_sends_again_from_where_the_stream_ends(hub, make_outlet, bus):
     """An outlet that starts remembers nothing of where its summaries went: it goes by
     the stream's newest entry, and sends again no more than the stream keeps."""

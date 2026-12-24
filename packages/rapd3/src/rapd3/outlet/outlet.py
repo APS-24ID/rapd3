@@ -67,6 +67,7 @@ STREAM_MAX = 100_000
 BEAT_S = 10.0  # how often the heartbeat is set
 PLACED = 2000  # summaries whose entry in the stream is remembered, to look for again
 HUB_AWAY_S = 60.0  # after the hub's message layer refused the heartbeat: leave it this long
+SETTLE_S = 15.0  # after Redis changed master: long enough for every Sentinel to know
 WATCHED = ("datasets", "jobs", "results")
 
 
@@ -139,6 +140,7 @@ class Outlet:
         # The last summaries sent, as (sequence, entry id): where each went in the stream.
         self._placed: deque[tuple[int, str]] = deque(maxlen=PLACED)
         self._unlooked = 0  # how many of them, the newest, have not been looked for yet
+        self._settled_at: float | None = None  # when to look at them all once more
         self._failures = 0  # the message layer's failed tries when they were last looked for
         self._master: tuple | None = None  # its master then, if it is one of several
         self._ask_master_after = 0.0
@@ -404,10 +406,20 @@ class Outlet:
         the Sentinels name another master, or a connection was lost, all of them are,
         since an old master may hold for a while what the new one never gets. A summary whose
         entry is gone is sent again, unless a newer one of its dataset has been sent
-        since. An entry older than the stream's oldest was trimmed away, not lost."""
+        since. An entry older than the stream's oldest was trimmed away, not lost.
+
+        All are looked for once more `SETTLE_S` later: while the master changes, a
+        Sentinel behind the others may send the first look to the old one, which still
+        holds everything."""
         failures, master = getattr(self.bus, "failures", 0), self._master_now()
         moved = None not in (master, self._master) and master != self._master
-        look = len(self._placed) if moved or failures != self._failures else self._unlooked
+        changed, now = moved or failures != self._failures, time.monotonic()
+        settled = self._settled_at is not None and now >= self._settled_at
+        look = len(self._placed) if changed or settled else self._unlooked
+        if changed:
+            self._settled_at = now + SETTLE_S
+        elif settled:
+            self._settled_at = None
         self._failures, self._unlooked = failures, 0
         self._master = master or self._master
         if not look:

@@ -1370,6 +1370,97 @@ def test_run_goes_on_after_a_signal_could_not_be_sent(server, tmp_path):
     assert client(server).xpending(STREAM, "rapd3-sender")["pending"] == 0
 
 
+class Moves:
+    """rapd3's message layer behind Sentinel: a new master lacks what the old one took."""
+
+    def __init__(self, bus):
+        self.bus, self.failures, self.at, self.fails = bus, 0, ("a", 6379), 0
+
+    def master(self):
+        return self.at
+
+    def add(self, *args, **kw):
+        if self.fails:
+            self.fails -= 1
+            raise redis.ConnectionError("rapd3's Redis is away")
+        return self.bus.add(*args, **kw)
+
+    def __getattr__(self, name):
+        return getattr(self.bus, name)
+
+
+@pytest.fixture
+def moving(told, monkeypatch):
+    monkeypatch.setattr("rapd3_necat.sender.follow.ASK_MASTER_S", 0)
+    told.f.target = Moves(told.bus)
+    assert told.f.resend_lost() == 0
+    return told
+
+
+def states(told) -> list[str]:
+    return [m.body["state"] for m in told.bus.entries("signals")]
+
+
+def test_a_new_master_is_sent_the_last_signals_again_in_order_and_once(moving):
+    moving.say(*RUN)
+    assert moving.f.resend_lost() == 0
+    moving.f.target.at = None  # the Sentinels cannot say: nothing is known to be lost
+    assert moving.f.resend_lost() == 0
+    moving.f.target.at = ("b", 6379)
+    assert moving.f.resend_lost() == 2
+    assert moving.f.resend_lost() == 0
+    assert states(moving) == ["anticipated", "started"] * 2
+    first, second, *again = [m.msg_id for m in moving.bus.entries("signals")]
+    assert again == [first, second]  # the ids they had
+    assert moving.f.signals_sent == 2
+
+
+def test_signals_are_sent_again_after_a_lost_connection_to_the_same_master(moving):
+    moving.say(*RUN)
+    moving.f.target.failures += 1
+    assert (moving.f.resend_lost(), moving.f.resend_lost()) == (2, 0)
+
+
+def test_signals_are_sent_once_more_when_the_change_has_settled(moving, monkeypatch):
+    moving.say(*RUN)
+    monkeypatch.setattr("rapd3_necat.sender.follow.SETTLE_S", 0)
+    moving.f.target.at = ("b", 6379)
+    assert [moving.f.resend_lost() for _ in range(3)] == [2, 2, 0]
+
+
+def test_signals_that_could_not_be_sent_again_are_still_owed(moving):
+    moving.say(*RUN)
+    moving.f.target.at, moving.f.target.fails = ("b", 6379), 1
+    with pytest.raises(redis.ConnectionError):
+        moving.f.resend_lost()
+    assert moving.f.resend_lost() == 2
+
+
+def test_only_the_last_minutes_signals_are_sent_again(moving, monkeypatch):
+    moving.say(*RUN)
+    monkeypatch.setattr("rapd3_necat.sender.follow.RESEND_S", 0)
+    moving.f.target.at = ("b", 6379)
+    assert moving.f.resend_lost() == 0
+
+
+def test_signals_sent_again_change_nothing_at_the_hub(moving, tmp_path, mongo_database):
+    from rapd3.hub import Hub, open_store
+    from rapd3.hub.dispatch import Dispatcher
+
+    hub = Hub(open_store())
+    dispatcher = Dispatcher(hub, moving.bus, storages={"results": tmp_path})
+    ready = files("files_ready", master_file="/data/project_x/a.nxs")
+    moving.say(*RUN, RUN_END, ready)
+    dispatcher.tick()
+    before = hub.datasets(), hub.event_head()
+    assert [d.state for d in before[0]] == ["complete"]
+    moving.f.target.at = ("b", 6379)
+    assert moving.f.resend_lost() == 3
+    dispatcher.tick()
+    assert (hub.datasets(), hub.event_head()) == before
+    assert hub.anticipations() == []
+
+
 def test_a_signal_held_for_its_files_is_held_again_after_a_restart(told):
     told.say(*RUN, RUN_END)
     told.restart()
