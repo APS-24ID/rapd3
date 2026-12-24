@@ -14,6 +14,7 @@ import { wanted } from './asked';
 const as = (staff: boolean, admin = false): Me => ({
   sign_in: false,
   view_as: true,
+  sharing: false,
   person: {
     sub: staff ? 'u9' : 'u1',
     name: staff ? 'Stan Example' : 'Ada Example',
@@ -154,7 +155,7 @@ describe('a group’s page', () => {
   });
 
   it('shows no people where the hub knows no one', async () => {
-    const hub = filled({ sign_in: false, view_as: false, person: null });
+    const hub = filled({ sign_in: false, view_as: false, sharing: false, person: null });
     const { text } = await open(hub, '/groups/g1');
     expect(text()).toContain('People are shown only where rapd3 knows who asks');
     expect(hub.asked).not.toContain('members g1');

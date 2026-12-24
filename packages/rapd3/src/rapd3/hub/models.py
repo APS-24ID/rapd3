@@ -196,6 +196,27 @@ class Result(Record):
 
 
 @dataclass(kw_only=True)
+class Share(Record):
+    """A link that opens one result for someone with no account (`shares.py`)."""
+
+    collection: ClassVar[str] = "shares"
+    ids: ClassVar[frozenset[str]] = frozenset({"id", "result_id"})
+
+    id: str
+    result_id: str
+    mode: str  # view, or download
+    token_hash: str  # sha256 of its token
+    by: dict
+    made: str
+    expires: str
+    ended: str | None = None
+    ended_by: dict | None = None
+    opened: int = 0
+    downloaded: int = 0
+    last_used: str | None = None
+
+
+@dataclass(kw_only=True)
 class Event(Record):
     """The ordered event log: the source of truth for every live feed (section 10).
     Its `_id` is its place in the log, given in the order transactions commit."""
@@ -466,6 +487,7 @@ RECORDS: tuple[type[Record], ...] = (
     Dataset,
     Job,
     Result,
+    Share,
     Event,
     LedgerEntry,
     ProjectFile,

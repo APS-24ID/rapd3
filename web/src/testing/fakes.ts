@@ -1,3 +1,4 @@
+import { HubError } from '../app/api/client';
 import type {
   Asked,
   BeamSession,
@@ -23,9 +24,12 @@ import type {
   Read,
   ResultContext,
   ResultDocument,
+  NewShare,
   Sample,
   SaveDraft,
   Saved,
+  Share,
+  SharedResult,
   Status,
   Upload,
   User,
@@ -323,12 +327,12 @@ export class FakeHub implements HubClient {
   }
 
   /** What `/me` says: by default, a hub without sign-in. */
-  meIs: Me | Error = { sign_in: false, view_as: false, person: null };
+  meIs: (Omit<Me, 'sharing'> & { sharing?: boolean }) | Error = { sign_in: false, view_as: false, person: null };
 
   async me() {
     this.asked.push('me');
     if (this.meIs instanceof Error) throw this.meIs;
-    return this.meIs;
+    return { sharing: false, ...this.meIs };
   }
 
   async signOut() {
@@ -360,6 +364,46 @@ export class FakeHub implements HubClient {
     const text = this.texts.get(name);
     if (text === undefined) throw new Error(`404: no file ${name}`);
     return text;
+  }
+
+  /** The links to a result; and what an opened one shows, by its token. */
+  sharesAre: Share[] = [];
+  sharedIs?: SharedResult;
+  sharedToken = 'right-token';
+  private cookie = false;
+
+  async shares(id: string) {
+    this.asked.push(`shares ${id}`);
+    if (this.failWith) throw this.failWith;
+    return this.sharesAre;
+  }
+
+  async share(id: string, { mode, days }: NewShare) {
+    this.did.push(`share ${id} ${mode} ${days}`);
+    const share: Share = {
+      share_id: `s${this.sharesAre.length + 1}`, mode, state: 'working', made: '2026-12-20T11:00:00.000+00:00',
+      made_by: 'Ada Example', expires: '2027-01-19T11:00:00.000+00:00', ended: null, opened: 0, downloaded: 0, last_used: null,
+    };
+    this.sharesAre = [share, ...this.sharesAre];
+    return { share, link: `https://rapd3.example.org/shared/${share.share_id}#made-token` };
+  }
+
+  async endShare(id: string, shareId: string) {
+    this.did.push(`end ${id} ${shareId}`);
+    this.sharesAre = this.sharesAre.map((s) => (s.share_id === shareId ? { ...s, state: 'ended', ended: s.made } : s));
+    return this.sharesAre.find((s) => s.share_id === shareId) as Share;
+  }
+
+  async openShared(id: string, token: string) {
+    this.asked.push(`open ${id}`);
+    if (token !== this.sharedToken) throw new HubError(404, 'this link does not work');
+    this.cookie = true;
+  }
+
+  async shared(id: string) {
+    this.asked.push(`shared ${id}`);
+    if (!this.cookie || !this.sharedIs) throw new HubError(404, 'this link does not work');
+    return this.sharedIs;
   }
 }
 

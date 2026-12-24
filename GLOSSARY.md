@@ -69,6 +69,10 @@ _Avoid_: Test set, free flags file
 What a newer result does to an older, wrong one it corrects. Both stay, and the older is never edited, but readers leave it out. Running a job again does not by itself supersede its earlier result.
 _Avoid_: Replace, overwrite, update
 
+**Share link**:
+A link that opens one result, and nothing else, for someone with no account, until it expires or is ended. It lets them view the result, or view it and download the processed data.
+_Avoid_: Public link, guest access, shared result (the shared record is another thing)
+
 ### Running work
 
 **Hub**:

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rapd3.hub.access import Access
-from rapd3.hub.api import API, CONNECTOR_PATHS, WORKER_PATHS, make_app
+from rapd3.hub.api import API, CONNECTOR_PATHS, LINK_PATHS, WORKER_PATHS, make_app
 from rapd3.hub.hub import Hub
 from rapd3.hub.store import open_store
 from rapd3.ids import new_id
@@ -184,7 +184,7 @@ def test_every_address_is_the_staffs_unless_it_has_a_rule(world):
     access = Access(world.hub)
     opened = set()
     for path, methods in make_app(world.hub, site=None).openapi()["paths"].items():
-        if path in WORKER_PATHS | CONNECTOR_PATHS:
+        if path in WORKER_PATHS | CONNECTOR_PATHS | LINK_PATHS:
             continue
         path = path.removeprefix(API)
         example = re.sub(r"\{[^}]*\}", "a", path)
@@ -217,6 +217,9 @@ def test_every_address_is_the_staffs_unless_it_has_a_rule(world):
         "GET /results/{result_id}",
         "GET /results/{result_id}/context",
         "GET /results/{result_id}/files/{name}",
+        "GET /results/{result_id}/shares",
+        "POST /results/{result_id}/shares",
+        "POST /results/{result_id}/shares/{share_id}/end",
         "GET /projects/{project_id}/files",
         "GET /projects/{project_id}/files/{name}",
         "PUT /projects/{project_id}/files/{name}",

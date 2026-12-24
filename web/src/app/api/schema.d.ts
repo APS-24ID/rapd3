@@ -336,6 +336,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/{result_id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Shares
+         * @description The links made to a result, newest first, without their tokens.
+         */
+        get: operations["list_shares_api_v1_results__result_id__shares_get"];
+        put?: never;
+        /**
+         * Make Share
+         * @description A link that opens this one result for whoever holds it.
+         */
+        post: operations["make_share_api_v1_results__result_id__shares_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/{result_id}/shares/{share_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End Share
+         * @description The link stops working at once.
+         */
+        post: operations["end_share_api_v1_results__result_id__shares__share_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/{share_id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Share
+         * @description The token, for a cookie good for this link's addresses alone.
+         */
+        post: operations["open_share_api_v1_shared__share_id__open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Shared
+         * @description The result, as its link shows it.
+         */
+        get: operations["read_shared_api_v1_shared__share_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared/{share_id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Shared File
+         * @description One of the files the link gives.
+         */
+        get: operations["get_shared_file_api_v1_shared__share_id__files__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -2358,6 +2462,15 @@ export interface components {
             /** Added */
             added: string | null;
         };
+        /** MadeShare */
+        MadeShare: {
+            share: components["schemas"]["ShareOut"];
+            /**
+             * Link
+             * @description shown only here: the hub keeps no copy
+             */
+            link: string;
+        };
         /** ManyRecords */
         ManyRecords: {
             /**
@@ -2395,6 +2508,12 @@ export interface components {
              * @default false
              */
             view_as: boolean;
+            /**
+             * Sharing
+             * @description whether `person` can make links to results (`share_api.py`)
+             * @default false
+             */
+            sharing: boolean;
         };
         /**
          * MemberOut
@@ -2743,6 +2862,20 @@ export interface components {
              */
             support_id?: string | null;
         };
+        /** NewShare */
+        NewShare: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "view" | "download";
+            /**
+             * Days
+             * @default 30
+             * @enum {integer}
+             */
+            days: 7 | 30 | 90 | 365;
+        };
         /** NewUser */
         NewUser: {
             /** User Name */
@@ -2832,6 +2965,11 @@ export interface components {
             storage: string;
             /** Path */
             path: string;
+        };
+        /** Opening */
+        Opening: {
+            /** Token */
+            token: string;
         };
         /** Person */
         Person: {
@@ -3860,6 +3998,106 @@ export interface components {
              */
             next: string | null;
         };
+        /** ShareOut */
+        ShareOut: {
+            /** Share Id */
+            share_id: string;
+            /**
+             * Mode
+             * @description view, or download: also the processed data
+             */
+            mode: string;
+            /**
+             * State
+             * @description working, expired, ended, or stopped: whoever made it may no longer see the result
+             */
+            state: string;
+            /** Made */
+            made: string;
+            /**
+             * Made By
+             * @description their name
+             */
+            made_by: string;
+            /** Expires */
+            expires: string;
+            /** Ended */
+            ended: string | null;
+            /**
+             * Opened
+             * @description how many times
+             */
+            opened: number;
+            /**
+             * Downloaded
+             * @description files, how many times
+             */
+            downloaded: number;
+            /** Last Used */
+            last_used: string | null;
+        };
+        /** SharedFile */
+        SharedFile: {
+            /** Role */
+            role: string;
+            /** Name */
+            name: string;
+            /** Size */
+            size: number;
+            /** Sha256 */
+            sha256: string;
+            /** Format */
+            format: string;
+        };
+        /** SharedProgram */
+        SharedProgram: {
+            /** Name */
+            name: string | null;
+            /** Version */
+            version: string | null;
+        };
+        /**
+         * SharedResult
+         * @description All that a link shows of a result.
+         */
+        SharedResult: {
+            /** Mode */
+            mode: string;
+            /** Expires */
+            expires: string;
+            /** Question */
+            question: string;
+            /** Outcome */
+            outcome: string;
+            /**
+             * Superseded
+             * @description it was wrong, and another result corrects it
+             */
+            superseded: boolean;
+            /** Summary Version */
+            summary_version: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Blocks */
+            blocks: {
+                [key: string]: unknown;
+            }[];
+            /** Pipeline */
+            pipeline: string | null;
+            /** Pipeline Version */
+            pipeline_version: string | null;
+            /** Programs */
+            programs: components["schemas"]["SharedProgram"][];
+            /** Finished */
+            finished: string | null;
+            /**
+             * Files
+             * @description those the link gives; none to look only
+             */
+            files: components["schemas"]["SharedFile"][];
+        };
         /** SheetFile */
         SheetFile: {
             /** Name */
@@ -4681,6 +4919,200 @@ export interface operations {
             header?: never;
             path: {
                 result_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_shares_api_v1_results__result_id__shares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_share_api_v1_results__result_id__shares_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewShare"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadeShare"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_share_api_v1_results__result_id__shares__share_id__end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_share_api_v1_shared__share_id__open_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Opening"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_shared_api_v1_shared__share_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_shared_file_api_v1_shared__share_id__files__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
                 name: string;
             };
             cookie?: never;

@@ -193,6 +193,7 @@ def test_without_sign_in_the_api_is_open_and_says_so(hub, provider, tmp_path):
         "sign_in": False,
         "person": None,
         "view_as": False,
+        "sharing": False,
     }
     assert client.get("/api/v1/datasets").status_code == 200
     assert client.get("/api/v1/sign-in", follow_redirects=False).status_code == 404
@@ -211,6 +212,7 @@ def test_with_sign_in_the_api_needs_a_session(client):
         "sign_in": True,
         "person": None,
         "view_as": False,
+        "sharing": False,
     }
     assert client.get("/datasets/abc").status_code == 200
 
@@ -245,6 +247,7 @@ def test_signing_in_makes_a_session_and_keeps_none_of_the_providers_tokens(clien
             "groups": [],
         },
         "view_as": False,
+        "sharing": True,
     }
     assert client.get("/api/v1/datasets").status_code == 200
     # the session is kept by the key's hash, and nothing of the provider's

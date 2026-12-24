@@ -8,21 +8,18 @@ import {
   PendingTasks,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { type FileRef, type ResultContext, type ResultDocument, resultFile } from '../api/client';
 import { masterKey } from '../datasets/datasets-state';
 import { bytes, clock, dateTime, fileName, images, seconds, shortHash } from '../format';
-import { HUB, LiveMark } from '../hub';
+import { HUB, LiveMark, Session } from '../hub';
 import { StateChip } from '../ui/state-chip';
-import { type Block, BlockView } from './blocks';
-import { CharacteriseView, characteriseTitle } from './characterise-view';
-import type { Characterise1 } from './characterise1';
-import { FitLigandView, fitTitle } from './fit-ligand-view';
-import type { FitLigand1 } from './fit-ligand1';
-import { ReduceView, reduceTitle } from './reduce-view';
-import type { Reduce1 } from './reduce1';
+import type { Block } from './blocks';
+import { ResultBody, resultTitle } from './result-body';
+import { ShareDialog } from './share-dialog';
 
 /**
  * A result (web design, 5.5): the question's view of its summary, the pipeline's
@@ -60,20 +57,13 @@ interface Provenance {
   input_hash?: string;
 }
 
-/** The view of each summary version this site knows: a new question is a contract release. */
-const VIEWS: Record<string, { title: (summary: never) => string }> = {
-  'reduce/1': { title: reduceTitle },
-  'characterise/1': { title: characteriseTitle },
-  'fit-ligand/1': { title: fitTitle },
-};
-
 /** Roles in the order people look for them. */
 const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrated', 'report', 'log', 'other'];
 
 @Component({
   selector: 'r-result-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StateChip, ReduceView, CharacteriseView, FitLigandView, BlockView],
+  imports: [RouterLink, StateChip, ResultBody, ShareDialog],
   template: `
     <main>
       <p class="crumb">
@@ -100,6 +90,9 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
             @if (merged(); as m) {
               <a class="btn p" [href]="href(m)" download>Download {{ m.name }}</a>
             }
+            @if (sharing()) {
+              <button type="button" class="btn" (click)="shareDialog()?.show()">Share</button>
+            }
           </span>
         </div>
         <p class="sub" style="margin: 2px 0 0">
@@ -113,32 +106,7 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
           · <span class="mono">{{ r.result_id }}</span>
         </p>
 
-        @switch (r.summary_version) {
-          @case ('reduce/1') {
-            <r-reduce-view [summary]="reduce()" />
-          }
-          @case ('characterise/1') {
-            <r-characterise-view [summary]="characterise()" />
-          }
-          @case ('fit-ligand/1') {
-            <r-fit-ligand-view [summary]="fit()" />
-          }
-          @default {
-            <p class="note">This site has no view of a {{ r.summary_version }} summary yet. Its display blocks, files and provenance follow.</p>
-          }
-        }
-
-        @for (run of blockRuns(); track $index) {
-          @if (run.length > 1) {
-            <div class="plot-grid">
-              @for (b of run; track $index) {
-                <r-block [block]="b" />
-              }
-            </div>
-          } @else {
-            <r-block [block]="run[0]" />
-          }
-        }
+        <r-result-body [version]="r.summary_version" [summary]="r.summary" [blocks]="blocks()" />
 
         <section class="card" aria-label="Files">
           <h2>Files</h2>
@@ -259,15 +227,16 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
             <pre class="log cmd">rapd3 verify {{ r.result_id }}</pre>
           }
         </section>
+        @if (sharing()) {
+          <r-share-dialog [result]="r.result_id" [files]="files()" />
+        }
       } @else if (!error()) {
         <p class="sub">Reading…</p>
       }
     </main>
   `,
   styles: `
-    .plot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 14px; align-items: start; }
-    .plot-grid > r-block { display: block; min-width: 0; }
-    .act { display: inline-flex; gap: 10px; align-items: center; }
+    .act { display: inline-flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .btn.p { background: var(--run); border-color: var(--run); color: #fff; }
     .btn.p:hover { text-decoration: none; }
     .link { background: none; border: 0; padding: 0; color: var(--link); font: inherit; cursor: pointer; }
@@ -284,6 +253,8 @@ export class ResultPage {
 
   private readonly hub = inject(HUB);
   private readonly tasks = inject(PendingTasks);
+  protected readonly sharing = inject(Session).sharing;
+  protected readonly shareDialog = viewChild(ShareDialog);
   private reading = 0;
 
   protected readonly doc = signal<ResultDocument | null>(null);
@@ -298,12 +269,7 @@ export class ResultPage {
   protected readonly short = shortHash;
 
   protected readonly prov = computed(() => (this.doc()?.provenance ?? {}) as Provenance);
-  protected readonly reduce = computed(() => (this.doc()?.summary ?? {}) as Reduce1);
-  protected readonly characterise = computed(() => (this.doc()?.summary ?? {}) as Characterise1);
-  protected readonly fit = computed(() => (this.doc()?.summary ?? {}) as FitLigand1);
   protected readonly blocks = computed(() => (this.doc()?.blocks ?? []) as unknown as Block[]);
-  /** The blocks in order, plots that follow one another together: they share a grid. */
-  protected readonly blockRuns = computed(() => plotRuns(this.blocks()));
   protected readonly outcome = computed(
     () => this.context()?.result.outcome ?? (this.doc()?.summary['negative'] ? 'negative' : 'succeeded'),
   );
@@ -318,9 +284,7 @@ export class ResultPage {
 
   protected readonly title = computed(() => {
     const r = this.doc();
-    if (!r) return 'Result';
-    const view = VIEWS[r.summary_version];
-    return view ? view.title(r.summary as never) : `${r.question} result`;
+    return r ? resultTitle(r.question, r.summary_version, r.summary) : 'Result';
   });
 
   protected readonly datasetName = computed(() => {
@@ -451,15 +415,4 @@ export function settingsText(settings: Record<string, unknown> | undefined): str
   return Object.entries(settings ?? {})
     .map(([k, v]) => `${k} ${v === null ? 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
     .join(' · ');
-}
-
-/** Blocks in their order, in runs: each run of plots together, every other block alone. */
-export function plotRuns(blocks: Block[]): Block[][] {
-  const runs: Block[][] = [];
-  for (const b of blocks) {
-    const last = runs.at(-1);
-    if (b.type === 'plot' && last && last[0].type === 'plot') last.push(b);
-    else runs.push([b]);
-  }
-  return runs;
 }

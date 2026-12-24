@@ -6,6 +6,7 @@ import {
   inject,
   untracked,
 } from '@angular/core';
+import { Location } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -19,6 +20,10 @@ import { LiveMarkView } from './ui/live-mark';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterOutlet, RouterLink, RouterLinkActive, LiveMarkView],
   template: `
+    @if (shared) {
+      <header class="top"><span class="brand">rapd3</span><span class="right">shared result</span></header>
+      <router-outlet />
+    } @else {
     <header class="top">
       <a class="brand" routerLink="/">rapd3</a>
       @if (state().kind !== 'unknown') {
@@ -71,6 +76,7 @@ import { LiveMarkView } from './ui/live-mark';
         <router-outlet />
       }
     }
+    }
   `,
   styles: `
     .top { background: var(--top); color: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 20px; }
@@ -96,6 +102,8 @@ export class App {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly mark = inject(LiveMark);
+  /** Opened by a share link, by someone with no account: no session is asked for. */
+  protected readonly shared = inject(Location).path().startsWith('/shared/');
   protected readonly state = this.session.state;
   /** To come back to the page the visitor asked for. */
   protected readonly signInHref = toSignal(
@@ -109,6 +117,7 @@ export class App {
   protected readonly staff = this.session.staff;
 
   constructor() {
+    if (this.shared) return;
     void this.session.check();
     // A stream that drops may mean the session has ended: ask the hub.
     effect(() => {

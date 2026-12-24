@@ -56,6 +56,7 @@ from rapd3.hub.models import (
     Result,
     Sample,
     Session,
+    Share,
     SheetUpload,
     User,
     Worker,
@@ -200,6 +201,7 @@ INDEXES[Sample] += [
     ([("project_id", ASCENDING), ("_id", DESCENDING)], {}),
 ]
 INDEXES[SheetUpload] = [([("group_id", ASCENDING), ("_id", DESCENDING)], {})]
+INDEXES[Share] = [([("result_id", ASCENDING), ("_id", DESCENDING)], {})]
 INDEXES[Connector] = [
     (
         [("token_hash", ASCENDING)],
