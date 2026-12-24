@@ -49,6 +49,7 @@ from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
 from rapd3.hub.people_api import _by, add_records
 from rapd3.hub.people_api import only as limited_to
+from rapd3.hub.pictures_api import add_pictures
 from rapd3.hub.share_api import HEADERS as SHARED_HEADERS
 from rapd3.hub.share_api import LARGEST_OPENING, SHARED_PATHS, add_shares
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
@@ -718,7 +719,7 @@ def make_app(
         reads = request.method == "GET" and request.url.path.startswith(API)
         if request.url.path.startswith(f"{API}/shared/"):  # how much goes on is not theirs
             return await call_next(request)
-        streamed = "/files/" in request.url.path or "/inputs/" in request.url.path
+        streamed = any(p in request.url.path for p in ("/files/", "/inputs/", "/pictures/"))
         if not reads or streamed or request.url.path.endswith("/events/stream"):
             return await call_next(request)
         seq = await run_in_threadpool(hub.event_head)
@@ -1095,6 +1096,7 @@ def make_app(
     add_records(api, hub, found, access)
     add_connectors(api, hub, found)
     add_entry(api, hub, found, _by)
+    add_pictures(api, hub, found)
 
     # Project files
 

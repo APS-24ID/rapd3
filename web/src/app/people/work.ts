@@ -19,8 +19,8 @@ import { Samples } from './samples';
         <p class="sub">No datasets{{ before() ? ' before this one' : ' yet' }}.</p>
       }
       <nav class="pager" aria-label="pages of datasets">
-        @if (before()) { <a [routerLink]="address()">Newest</a> }
-        @if (work().next; as n) { <a [routerLink]="address()" [queryParams]="{ before: n }">Older</a> }
+        @if (before()) { <a [routerLink]="address()" [queryParams]="query()">Newest</a> }
+        @if (work().next; as n) { <a [routerLink]="address()" [queryParams]="{ before: n, view: query().view }">Older</a> }
       </nav>
     </section>
     <section class="card" aria-label="Samples">
@@ -40,6 +40,8 @@ export class WorkView {
   readonly work = input.required<Work>();
   /** The page's own address, for its pages of datasets. */
   readonly address = input.required<string[]>();
+  /** Which of the page's views this is, kept in those addresses. */
+  readonly query = input<{ view?: string }>({});
   readonly before = input<string | undefined>();
   readonly beamlines = input(false);
   readonly projects = input<Names | null>(null);

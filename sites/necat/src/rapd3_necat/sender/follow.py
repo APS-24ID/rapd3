@@ -54,10 +54,14 @@ from rapd3_necat.sender.interpret import (
     find_master,
     interpret,
     lookup,
+    message_id,
+    picture_entry,
     record_id_of,
     settle,
     with_master,
 )
+from rapd3_necat.sender.pictures import CannotRead, read_file, signal_of
+from rapd3_necat.sender.pictures import Waiting as WaitingPicture
 from rapd3_necat.sender.records import RecordMemory
 
 log = logging.getLogger(__name__)
@@ -156,6 +160,9 @@ class Follower:
         # Files announced for a series whose signal is not held: a point's, before the
         # next one is armed.
         self.announced: OrderedDict[str, FilesEntry] = OrderedDict()
+        # Pictures to be sent, by stream and entry: only once the entries read are done with
+        self.pictures: OrderedDict[tuple[str, str], WaitingPicture] = OrderedDict()
+        self.pictures_sent = self.pictures_given_up = 0
         self.last_entry: str | None = None  # when the newest entry was read
         self._beaten: float | None = None
         self._beat_away_until = 0.0
@@ -254,11 +261,53 @@ class Follower:
             if "waiting" in record:
                 held = Waiting.from_dict(stream, entry_id, record["waiting"])
                 self.waiting[held.signal["msg_id"]] = held
+            if "picture" in record:
+                self._await_picture(config, entry_id, fields)
         self.log.sync()
         self.client.xack(stream, self.config.group, *ids)
         self.entries_logged += len(ids)
         if ids:
             self.last_entry = datetime.now(UTC).isoformat(timespec="seconds")
+
+    def _await_picture(self, stream: StreamConfig, entry_id: str, fields: dict[str, str]) -> None:
+        values = entry_values(fields, self.config.payload)
+        self.pictures[(stream.name, entry_id)] = WaitingPicture(
+            entry=picture_entry(self.config, stream, entry_id, values),
+            msg_id=message_id(stream.name, entry_id),
+            sender=f"sender:{stream.beamline}",
+        )
+
+    def send_pictures(self) -> None:
+        """Send each waiting picture whose file can be read. One that cannot is tried again
+        a while later, a set number of times, and then given up: a picture never holds up
+        a signal, nor the entry that names it. Each outcome is logged under its entry."""
+        done = False
+        for key, waiting in list(self.pictures.items()):
+            if time.monotonic() < waiting.after:
+                continue
+            path, said = waiting.entry.path, self.config.pictures
+            record = {"stream": key[0], "id": key[1], "held": True}
+            try:
+                data = read_file(path, self.config.storage_root)
+            except CannotRead as error:
+                waiting.tries += 1
+                waiting.after = time.monotonic() + said.every_s
+                if waiting.tries < said.tries:
+                    continue
+                self.pictures_given_up += 1
+                record["picture"] = {"given_up": str(error), "tries": waiting.tries}
+                log.warning("picture %s given up after %d tries: %s", path, waiting.tries, error)
+            else:
+                signal = signal_of(waiting, data, datetime.now(UTC))
+                sent = self._add(signal)
+                self.recent.append((time.monotonic(), signal))
+                self.pictures_sent += 1
+                record["picture"] = {"sent": sent, "bytes": len(data)}
+            self.log.write(record)
+            del self.pictures[key]
+            done = True
+        if done:
+            self.log.sync()
 
     def _send(self, record: dict[str, Any]) -> None:
         signal = record.get("signal")
@@ -387,6 +436,11 @@ class Follower:
         )
         if reading.files is not None:
             return self._files(record, reading)
+        if reading.picture is not None:
+            _put(record, reading)
+            if reading.picture.problem is None and self.target is not None:
+                record["picture"] = {"waiting": True}
+            return record
         if record_id:
             self.memory.remember(record_id, reading.values, reading.state)
         if reading.waiting is not None and reading.waiting.for_files:
@@ -438,6 +492,10 @@ class Follower:
             fields = record.get("fields")
             if record.get("stream") not in self.streams or record.get("redelivered"):
                 continue
+            said = record.get("picture") or {}
+            if record.get("held") and said:  # a picture sent or given up
+                self.pictures.pop((record["stream"], record["id"]), None)
+                continue
             if record.get("held"):
                 # A held signal sent or given up: no longer waiting.
                 msg_id = (record.get("signal") or {}).get("msg_id")
@@ -459,6 +517,11 @@ class Follower:
                 values = entry_values(fields, self.config.payload)
             except ValueError:
                 continue
+            stream = self.streams[record["stream"]]
+            if picture_entry(self.config, stream, record["id"], values) is not None:
+                if said and self.target is not None:
+                    self._await_picture(stream, record["id"], fields)
+                continue
             files = files_entry(self.config, values)
             if files is not None:
                 if "settles" not in record:
@@ -469,7 +532,7 @@ class Follower:
                 continue
             # The entry's own status, not its signal's: that may be the end of a point
             # whose record goes on.
-            stream, status = self.streams[record["stream"]], self.config.fields.get("state")
+            status = self.config.fields.get("state")
             raw = lookup(values, status) if status else None
             state = stream.state or self.config.states.get(str(raw))
             self.memory.remember(record_id, values, state)
@@ -490,12 +553,15 @@ class Follower:
         self.ensure_groups()
         if self.ready:
             # Held signals are looked for at least every few seconds.
-            block = min(self.config.block_ms, 2000) if self.waiting else self.config.block_ms
+            held = self.waiting or self.pictures
+            block = min(self.config.block_ms, 2000) if held else self.config.block_ms
             for stream, entries in self._read(">", block=block):
                 if entries:
                     self.handle(stream, entries)
         if self.waiting:
             self.look_again()
+        if self.pictures:
+            self.send_pictures()
 
     def beat(self, problem: str | None = None) -> None:
         """Say in rapd3's message layer, at most every few seconds, that the sender is
@@ -523,6 +589,10 @@ class Follower:
             details["not there yet"] = ", ".join(waiting_for)
         if self.waiting:
             details["collections held for their files"] = str(len(self.waiting))
+        if self.config.pictures.ready:
+            details["pictures since it started"] = f"{self.pictures_sent:,} sent" + (
+                f", {self.pictures_given_up:,} could not be read" if self.pictures_given_up else ""
+            )
         try:
             uses = [redis_in_use(config.sentinels)] if config.sentinels else []
             beat = service_beat(details, problem=problem, uses=uses)
@@ -549,6 +619,7 @@ class Follower:
                 self.resend_lost()
                 if not self.ready:
                     self.look_again()
+                    self.send_pictures()
                     stop.wait(self.config.block_ms / 1000)
                     continue
                 self.step()

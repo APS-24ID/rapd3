@@ -61,6 +61,7 @@ frames_written = "frames_written"   # not sent yet
 modified = "modified"               # not sent yet
 session_id = "session_id"           # in the MongoDB record, not yet in the stream
 sample_id = "sample_id"             # in the MongoDB record, not yet in the stream
+mount_seq = "mount_seq"             # the beamline's count of mounted crystals
 reason = "exception"
 series_unique_id = "series_unique_id"  # the detector's id for each series; sent with every kind
 point = "arm_index"                 # which point of a multipoint record, from 0
@@ -117,6 +118,16 @@ ready = "files_ready"
 timeout = "files_timeout"
 error = "files_error"
 wait_s = 180
+
+# The entry that says a picture of the crystal is written, with its file's path, which
+# must be under [storage] root (ADR 0024). The sender sends the picture itself. One it
+# cannot read is tried `tries` times in all, every_s apart. An entry's names for the
+# rest (taken_at, omega, um_per_px_x, beam_x_px, ...) are rapd3's unless given in
+# [pictures.fields]. Leave this out to send no pictures.
+[pictures]
+ready = "image_ready"
+tries = 5
+every_s = 30
 
 # rapd3's Redis, where signals are sent (decision 39). Leave this section out and
 # the sender only logs. The user is made by an administrator, on every server, from

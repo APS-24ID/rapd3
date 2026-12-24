@@ -25,7 +25,7 @@ from pymongo import ASCENDING, DESCENDING
 from rapd3.contract import ledger as ledger_rules
 from rapd3.contract.result import check_result, first_error
 from rapd3.contract.summaries import validate_summary
-from rapd3.hub import overview, signals
+from rapd3.hub import overview, signals, timeline
 from rapd3.hub.connectors import Connectors
 from rapd3.hub.entry import Entry
 from rapd3.hub.errors import (
@@ -50,6 +50,7 @@ from rapd3.hub.models import (
     Worker,
     oid,
 )
+from rapd3.hub.pictures import Pictures
 from rapd3.hub.records import Records
 from rapd3.hub.shares import Shares
 from rapd3.hub.store import Store, Tx
@@ -116,6 +117,7 @@ class Hub:
         self.records = Records(self)  # people and samples
         self.connectors = Connectors(self)  # the systems some of them live in
         self.members = Members(self)  # and who is in each group
+        self.pictures = Pictures(self)  # of the crystals, from the beamlines
         self.entry = Entry(self)  # many of them together, as from a sample sheet
         self.shares = Shares(self)  # links to results, for people with no account
 
@@ -334,6 +336,10 @@ class Hub:
         """`find_datasets`, each with its processing as `dataset_processing` gives it."""
         datasets = self.find_datasets(**asked)
         return self._read(lambda tx: overview.with_processing(tx, datasets))
+
+    def timeline(self, session_id: str, most: int) -> list[dict]:
+        """A session's crystals and what was collected from them (`timeline.py`)."""
+        return self._read(lambda tx: timeline.read(tx, session_id, most))
 
     def status(self) -> dict:
         """Every beamline now, and what needs attention."""

@@ -41,6 +41,12 @@ export type SamplePage = Schemas['SamplePage'];
 export type GroupPage = Schemas['GroupPage'];
 export type User = Schemas['UserOut'];
 export type UserPage = Schemas['UserPage'];
+/** A session's crystals, and what was collected from each. */
+export type Timeline = Schemas['Timeline'];
+export type Crystal = Schemas['CrystalOut'];
+export type Collection = Schemas['Collection'];
+/** A picture of a crystal, taken before a collection. */
+export type Picture = Schemas['PictureOut'];
 /** Someone in a group, and one of the groups of a user. */
 export type Member = Schemas['MemberOut'];
 export type Role = Member['roles'][number];
@@ -181,6 +187,10 @@ export interface HubClient {
   addProjectFile(projectId: string, file: File, kind: string, goesWith?: string): Promise<void>;
   sessions(query?: RecordQuery): Promise<Read<SessionPage>>;
   session(sessionId: string): Promise<Read<BeamSession>>;
+  /** Every crystal of a session, the newest `most` with what was collected from them. */
+  timeline(sessionId: string, most?: number): Promise<Read<Timeline>>;
+  /** The pictures of the crystal taken for a dataset. */
+  datasetPictures(datasetId: string): Promise<Picture[]>;
   projects(query?: RecordQuery): Promise<Read<ProjectPage>>;
   project(projectId: string): Promise<Read<Project>>;
   /** Its models, free sets and other files. */
@@ -523,6 +533,21 @@ export function hubClient(
       );
     },
 
+    async timeline(sessionId, most) {
+      const got = await api.GET('/api/v1/sessions/{record_id}/timeline', {
+        params: { path: { record_id: sessionId }, query: { most } },
+      });
+      return { data: ok(got), seq: seqOf(got.response) };
+    },
+
+    async datasetPictures(datasetId) {
+      return ok(
+        await api.GET('/api/v1/datasets/{dataset_id}/pictures', {
+          params: { path: { dataset_id: datasetId } },
+        }),
+      );
+    },
+
     async resultContext(resultId) {
       return ok(
         await api.GET('/api/v1/results/{result_id}/context', {
@@ -577,6 +602,11 @@ export function resultFile(resultId: string, name: string, baseUrl = ''): string
 /** Where a file of an opened link is downloaded from. */
 export function sharedFile(shareId: string, name: string): string {
   return `/api/v1/shared/${encodeURIComponent(shareId)}/files/${encodeURIComponent(name)}`;
+}
+
+/** Where a crystal's picture is. */
+export function pictureFile(pictureId: string): string {
+  return `/api/v1/pictures/${encodeURIComponent(pictureId)}/file`;
 }
 
 /** Where a project's file is downloaded from. */

@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from rapd3_necat.sender.config import SenderConfig, StreamConfig
+from rapd3_necat.sender.pictures import PictureEntry, picture_body
 
 SIGNAL_TYPE = "signal.dataset"
 SIGNAL_VERSION = 1
@@ -44,6 +45,7 @@ class Reading:
     carried: list[str] = field(default_factory=list)  # values taken from earlier entries
     waiting: Waiting | None = None  # a signal held until its master file is known
     files: FilesEntry | None = None  # the entry says what became of a series' files
+    picture: PictureEntry | None = None  # the entry names a picture of the crystal
 
 
 def message_id(stream: str, entry_id: str) -> str:
@@ -183,6 +185,30 @@ def files_entry(config: SenderConfig, values: dict[str, Any]) -> FilesEntry | No
         master=str(master) if master else None,
         reason=str(reason) if reason else None,
     )
+
+
+def picture_entry(
+    config: SenderConfig, stream: StreamConfig, entry_id: str, values: dict[str, Any]
+) -> PictureEntry | None:
+    """What an entry says of a picture, or None if it is about something else."""
+
+    def get(key: str) -> Any:
+        path = config.fields.get(key)
+        return lookup(values, path) if path else None
+
+    ready = config.pictures.ready
+    if ready is None or str(get("state")) != ready:
+        return None
+
+    def text(key: str) -> str | None:
+        value = get(key)
+        return None if value is None else str(value)
+
+    kind = stream.kind or config.kinds.get(str(get("kind")))
+    given = {k: text(k) for k in ("record_id", "session_id", "sample_id", "series_unique_id")}
+    given |= {"beamline": stream.beamline, "kind": kind}
+    given |= {"mount_seq": _int(get("mount_seq")), "point": _int(get("point"))}
+    return picture_body(config.pictures, values, given, entry_id)
 
 
 @dataclass
@@ -364,6 +390,13 @@ def interpret(
         reading.no_signal = f"files of series {files.series_unique_id or '?'}: {files.outcome}"
         return reading
 
+    picture = picture_entry(config, stream, entry_id, own)
+    if picture is not None:
+        # Nor does this: a multipoint record's is written before its point is armed.
+        reading.picture, reading.values = picture, {}
+        reading.no_signal = picture.problem and f"picture not sent: {picture.problem}"
+        return reading
+
     raw_kind = stream.kind or get("kind")
     series = raw_kind is not None and str(raw_kind) in config.series.actions
     if series:
@@ -490,6 +523,9 @@ def _signal(
         # identify the data by it.
         body["series_unique_id"] = str(detector_series)
 
+    mount = get("mount_seq")
+    if mount is not None:
+        body["mount_seq"] = _int(mount)
     for key in ("run_number", "puck", "sample_position", "session_id", "sample_id"):
         value = get(key)
         if value is not None:
