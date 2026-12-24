@@ -89,6 +89,31 @@ describe('the infrastructure page', () => {
     expect(page.querySelector('[aria-label="Needs attention"]')).toBeNull();
   });
 
+  it('draws an icon beside each heading, hidden from screen readers', async () => {
+    const hub = new FakeHub();
+    const at = places();
+    hub.places = { ...at, services: [...at.services, { ...at.services[1], name: 'another' }] };
+    const { page } = await open(hub);
+    const headings = [...page.querySelectorAll('h2')];
+    expect(headings.map((h) => h.textContent)).toEqual([
+      'Jobs', 'What runs where', 'Workers', 'Hub', 'Sender', 'Outlet', 'another',
+    ]);
+    const icons = headings.map((h) => h.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d'));
+    expect(icons.every(Boolean)).toBe(true);
+    expect(new Set(icons).size).toBe(headings.length);
+  });
+
+  it('draws an icon beside each part', async () => {
+    const hub = new FakeHub();
+    hub.places = places();
+    const { page } = await open(hub);
+    const cells = [...page.querySelectorAll('section[aria-label="What runs where"] tbody td:nth-child(2)')];
+    expect(cells.every((c) => c.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d'))).toBe(true);
+    expect(parts(hub.places).map((p) => p.icon)).toEqual([
+      'hub', 'workers', 'sender', 'messages', 'database', 'messages', 'database', 'messages', 'outlet',
+    ]);
+  });
+
   it('says what needs attention', () => {
     const at = places();
     at.services[0] = { ...at.services[0], state: 'silent', message: 'its heartbeat has stopped' };
