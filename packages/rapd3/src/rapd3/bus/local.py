@@ -209,9 +209,33 @@ class LocalBus:
         )
         return [self._message(r) for r in rows]
 
+    def entries_from(self, stream: str, first: str) -> list[Message]:
+        return self.entries(stream, str(int(first) - 1))
+
+    def first(self, stream: str) -> Message | None:
+        return self._end(stream, "ASC")
+
+    def last(self, stream: str) -> Message | None:
+        return self._end(stream, "DESC")
+
+    def _end(self, stream: str, order: str) -> Message | None:
+        row = (
+            self._db()
+            .execute(
+                "SELECT id, stream, type, v, msg_id, at, sender, body FROM entries "
+                f"WHERE stream = ? ORDER BY id {order} LIMIT 1",
+                (self._name(stream),),
+            )
+            .fetchone()
+        )
+        return None if row is None else self._message(row)
+
     # Keys
 
-    def set_key(self, key: str, value: str, ttl_s: float | None = None) -> None:
+    def set_key(
+        self, key: str, value: str, ttl_s: float | None = None, *, once: bool = False
+    ) -> None:
+        """`once` is for Redis, where a write may wait; here none does."""
         expires = time.time() + ttl_s if ttl_s is not None else None
         with self._tx() as db:
             db.execute(

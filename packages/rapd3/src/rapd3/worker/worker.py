@@ -83,6 +83,7 @@ class Worker:
         self.upload_to = upload_to  # files go to the hub, not the results location
         self.fetch_from = fetch_from or upload_to  # inputs it cannot read come from the hub
         self.holding: str | None = None
+        self.child: subprocess.Popen | None = None  # the job's process, while it runs
         self.beat_lock = threading.RLock()
         self.jobs, self.control = f"jobs:{name}", f"control:{name}"
 
@@ -137,7 +138,9 @@ class Worker:
 
     def serve(self, stop: threading.Event, *, again_s: float = 5.0) -> None:
         """Serve until `stop`. A failure, such as the message layer gone for longer
-        than its retries, is logged and the worker starts again, as after a restart."""
+        than its retries, is logged and the worker starts again, as after a restart:
+        the job it was running is stopped and let go of, and the hub is told it was
+        abandoned (`_abandon`), so the worker is free for the next one."""
         beating = threading.Thread(target=self._beat, args=(stop,), daemon=True)
         beating.start()
         while not stop.is_set():
@@ -145,7 +148,19 @@ class Worker:
                 self._serve(stop)
             except Exception:
                 log.exception("worker %s failed; starting again in %.0f s", self.name, again_s)
+                self._let_go()
                 stop.wait(again_s)
+
+    def _let_go(self) -> None:
+        """After a failure: stop the job's process if it still runs, and hold nothing.
+        The heartbeat is not written here, since the message layer may be what failed:
+        the next beat says `idle`."""
+        child, self.child = self.child, None
+        if child is not None and child.poll() is None:
+            log.warning("stopping the job %s was running", self.name)
+            self._stop(child)
+        with self.beat_lock:
+            self.holding = None
 
     def _serve(self, stop: threading.Event) -> None:
         self._beat_once()
@@ -288,6 +303,7 @@ class Worker:
                 start_new_session=True,
                 env=program_env(),
             )
+        self.child = child
         sent, cancelled, interrupted = 0, None, False
         while child.poll() is None:
             sent = self._progress(workdir, ids, sent)
@@ -298,6 +314,7 @@ class Worker:
             if cancelled or stop.is_set():
                 interrupted = not cancelled
                 self._stop(child)
+        self.child = None
         self._progress(workdir, ids, sent)
         last_step = self._last_step(workdir)
         if cancelled:

@@ -685,7 +685,7 @@ def main_start(args: argparse.Namespace) -> int:
     redis_run = bus.run_id() if isinstance(bus, RedisBus) else None
     users = UserCheck(bus, hub) if isinstance(bus, RedisBus) else None
     while not stop.wait(5):
-        bus.set_key(LOCK, me, 15)
+        _renew_bus_lock(bus, me)
         try:
             hub.store.renew_lock()
         except LockLost as error:
@@ -706,10 +706,25 @@ def main_start(args: argparse.Namespace) -> int:
     http.join(10)
     place.address.unlink(missing_ok=True)
     place.key.unlink(missing_ok=True)
-    bus.delete_key(LOCK)
+    try:
+        bus.delete_key(LOCK)
+    except Exception:  # the message layer is away: its lock times out by itself
+        logging.getLogger(__name__).warning("could not give up the lock in the message layer")
     hub.store.release_lock()
     hub.store.close()
     return 0
+
+
+def _renew_bus_lock(bus, me: str) -> bool:
+    """Renew the hub's lock in the message layer; whether it could. The message layer
+    away for longer than its own retries must not stop the hub: the database holds the
+    lock that decides, and the hub renews this one as soon as it can again."""
+    try:
+        bus.set_key(LOCK, me, 15)
+    except Exception:
+        logging.getLogger(__name__).exception("could not renew the lock in the message layer")
+        return False
+    return True
 
 
 def _client(args, place: Place, name: str) -> HubClient | None:

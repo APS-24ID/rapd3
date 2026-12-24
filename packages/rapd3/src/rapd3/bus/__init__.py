@@ -56,7 +56,20 @@ class Bus(Protocol):
     def entries(self, stream: str, after: str = "0") -> list[Message]:
         """Every entry after an id, without a group (XRANGE)."""
 
-    def set_key(self, key: str, value: str, ttl_s: float | None = None) -> None: ...
+    def entries_from(self, stream: str, first: str) -> list[Message]:
+        """Every entry from an id on, that one included."""
+
+    def first(self, stream: str) -> Message | None:
+        """The stream's oldest entry, if it holds any."""
+
+    def last(self, stream: str) -> Message | None:
+        """The stream's newest entry, if it holds any."""
+
+    def set_key(
+        self, key: str, value: str, ttl_s: float | None = None, *, once: bool = False
+    ) -> None:
+        """Set a key, for `ttl_s` if given. `once`: do not wait for a message layer that
+        is away, for a key that is only shown."""
 
     def get_key(self, key: str) -> str | None: ...
 

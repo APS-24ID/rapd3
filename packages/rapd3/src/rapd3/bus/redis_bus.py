@@ -19,24 +19,31 @@ from a file under `~/.config/rapd3/`, readable by its owner alone, or from the
 environment.
 
 While Redis restarts or fails over, every operation waits and retries for up to a
-minute (`RETRY_S`), so the hub and the workers ride through it. A restarted server
-keeps what its append-only file kept; a failover may lose the last writes, since
-replication is asynchronous. Neither loses a result: the hub records a result in its
-own store before confirming it, and a worker sends `job.finished` again until it is
-confirmed (ADR 0014).
+minute (`RETRY_S`), so the hub and the workers ride through it (`Patient`). Each try
+takes its connection afresh, so through Sentinel each try asks where the master is
+now. A restarted server keeps what its append-only file kept; a failover may lose the
+last writes, since replication is asynchronous. Neither loses a result: the hub
+records a result in its own store before confirming it, and a worker sends
+`job.finished` again until it is confirmed (ADR 0014).
+
+A read whose connection failed may have been answered with entries that never
+arrived: they are pending for the reader, and no later read would give them. So
+after such a read the reader's pending entries are read again (`read`); every
+handler is safe to repeat.
 """
 
 import hashlib
 import json
+import logging
 import time
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
 
 import redis
-from redis.backoff import ExponentialBackoff
+from redis.backoff import NoBackoff
 from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import ResponseError
+from redis.exceptions import ReadOnlyError, ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from redis.retry import Retry
 from redis.sentinel import Sentinel
@@ -44,10 +51,15 @@ from redis.sentinel import Sentinel
 from rapd3.bus.address import parse
 from rapd3.bus.message import Message
 
+log = logging.getLogger(__name__)
+
 RETRY_S = 60.0
 # Longer than any blocking read rapd3 makes (at most a second), so that a master that
 # vanished without closing its connections is noticed, and the Sentinels asked again.
 SOCKET_TIMEOUT_S = 10.0
+# The waits between tries of one operation: doubling from the first to the last.
+RETRY_WAITS_S = (0.1, 2.0)
+PAGE = 1000  # pending entries read again at a time
 FIELDS = ("type", "v", "msg_id", "at", "from", "body")
 
 
@@ -58,6 +70,67 @@ def _now() -> str:
 def _next(entry_id: str) -> str:
     ms, seq = entry_id.split("-")
     return f"{ms}-{int(seq) + 1}"
+
+
+def _worth_another_try(error: Exception) -> bool:
+    """Whether an operation failed for want of a master to answer it: no connection,
+    no answer in time, a server that is now a replica (`READONLY`), or a blocking read
+    ended by the master's demotion (`UNBLOCKED`)."""
+    if isinstance(error, (RedisConnectionError, RedisTimeoutError, ReadOnlyError)):
+        return True
+    return isinstance(error, ResponseError) and str(error).startswith("UNBLOCKED")
+
+
+class Patient:
+    """A Redis client whose commands are each tried again while there is no master to
+    answer, for up to `retry_s`; every other attribute is the client's own.
+
+    redis-py's own retry is not used, since it sends a command again on the
+    connection it already had, to the address that connection already had: a
+    command in flight as the master changed, such as a blocking read, went on trying
+    the old master for as long as the retries lasted, though the Sentinels named the
+    new one within seconds. Here the client tries a command once and closes the
+    connection if it fails; the next try takes a connection from the pool, which
+    through Sentinel asks where the master is before it connects.
+    """
+
+    def __init__(self, client: redis.Redis, retry_s: float, sleep=time.sleep):
+        self.client, self.retry_s, self._sleep = client, retry_s, sleep
+        self.failures = 0
+
+    def call(self, name: str, *args, failed=None, once: bool = False, **kwargs):
+        """Run the command `name`. `failed` is called each time a try fails, before the
+        next; `once` gives up after the first try, for what is not worth waiting for."""
+        command = getattr(self.client, name)
+        deadline = time.monotonic() + (0 if once else self.retry_s)
+        wait, longest = RETRY_WAITS_S
+        while True:
+            try:
+                return command(*args, **kwargs)
+            except Exception as error:
+                if not _worth_another_try(error):
+                    raise
+                self.failures += 1
+                if failed is not None:
+                    failed()
+                # Idle connections may be to the server that just failed: close them,
+                # so that each is made again, to wherever the master now is.
+                self.client.connection_pool.disconnect(inuse_connections=False)
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise
+                self._sleep(min(wait, left))
+                wait = min(wait * 2, longest)
+
+    def __getattr__(self, name: str):
+        attribute = getattr(self.client, name)
+        if not callable(attribute):
+            return attribute
+
+        def call(*args, **kwargs):
+            return self.call(name, *args, **kwargs)
+
+        return call
 
 
 class RedisBus:
@@ -88,26 +161,25 @@ class RedisBus:
         self._password, self._ca, self._sentinel_password = password, ca, sentinel_password
         self._cert, self._key = cert, key
         self.sentinel: Sentinel | None = None
-        attempts = max(1, int(retry_s / 2))
         options = self._options() | {
             "health_check_interval": 15,
             "socket_keepalive": True,
-            "retry": Retry(ExponentialBackoff(cap=2.0, base=0.1), attempts),
-            "retry_on_error": [RedisConnectionError, RedisTimeoutError],
+            "retry": Retry(NoBackoff(), 0),  # one try: `Patient` does the retrying
         }
-        if client is not None:
-            self.redis = client
-        elif self.address.sentinel:
+        if client is None and self.address.sentinel:
             self.sentinel = Sentinel(
                 list(self.address.hosts), sentinel_kwargs=self._sentinel_options()
             )
-            self.redis = self.sentinel.master_for(
-                self.address.master, db=self.address.db, **options
-            )
-        else:
+            client = self.sentinel.master_for(self.address.master, db=self.address.db, **options)
+        elif client is None:
             host, port = self.address.hosts[0]
-            self.redis = redis.Redis(host, port, db=self.address.db, **options)
+            client = redis.Redis(host, port, db=self.address.db, **options)
+        self.redis = Patient(client, retry_s)
+        self._master: tuple[str, int] | None = None  # as last asked of the Sentinels
         self._groups: set[tuple[str, str]] = set()
+        # Readers (group, consumer, key) one of whose reads failed on the way: entries
+        # may be pending for them that they never saw.
+        self._unsure: set[tuple[str, str, str]] = set()
 
     def _tls(self, on: bool) -> dict:
         """The TLS settings of a connection: none without TLS; else the certificate
@@ -148,8 +220,25 @@ class RedisBus:
         master = self.sentinel.discover_master(self.address.master)
         return [master, *self.sentinel.discover_slaves(self.address.master)]
 
+    def master(self) -> tuple[str, int] | None:
+        """Where the Sentinels say the master is now; None for one server, which has
+        no other, and when they cannot say. When it has moved, idle connections are
+        closed, so that the next command goes to the new master even if the old one
+        has not yet closed them itself: it may take writes for some seconds more, and
+        then drop them."""
+        if self.sentinel is None:
+            return None
+        try:
+            found = tuple(self.sentinel.discover_master(self.address.master))
+        except redis.RedisError:
+            return None
+        if self._master is not None and found != self._master:
+            self.redis.connection_pool.disconnect(inuse_connections=False)
+        self._master = found
+        return found
+
     def server(self, host: str, port: int) -> redis.Redis:
-        """A client of one server, as this bus's user, retrying nothing."""
+        """A client of one server, as this bus's user, with redis-py's own few retries."""
         return redis.Redis(host, port, db=self.address.db, **self._options())
 
     def _name(self, stream: str) -> str:
@@ -211,19 +300,53 @@ class RedisBus:
         for key in keys:
             self._group(key, group)
         block = int(block_s * 1000) if block_s > 0 else None  # BLOCK 0 would wait for ever
+        readers = {(group, consumer, key) for key in keys}
         try:
-            found = self.redis.xreadgroup(
-                group, consumer, {k: ">" for k in keys}, count=count, block=block
+            found = self.redis.call(
+                "xreadgroup",
+                group,
+                consumer,
+                {k: ">" for k in keys},
+                count=count,
+                block=block,
+                failed=lambda: self._unsure.update(readers),
             )
+            out = []
+            for key, entries in found or []:
+                if (group, consumer, key) not in self._unsure:
+                    out += [self._message(key, entry_id, fields) for entry_id, fields in entries]
+            for key in keys:
+                if (group, consumer, key) in self._unsure:
+                    # What was just read is among them: it is pending too.
+                    out += self._delivered(group, consumer, key)
+                    self._unsure.discard((group, consumer, key))
         except ResponseError as error:
             if "NOGROUP" not in str(error):
                 raise
             for key in keys:  # Redis lost its data: start the groups again
                 self._group(key, group, again=True)
+            self._unsure -= readers
             return []
-        out = []
-        for key, entries in found or []:
-            out += [self._message(key, entry_id, fields) for entry_id, fields in entries]
+        return out
+
+    def _delivered(self, group: str, consumer: str, key: str) -> list[Message]:
+        """Every entry pending for this consumer: delivered to it and not acknowledged,
+        whether or not the answer that carried it arrived. One whose data the stream no
+        longer holds is acknowledged, since nothing can be done with it."""
+        out, after = [], "0"
+        while True:
+            found = self.redis.xreadgroup(group, consumer, {key: after}, count=PAGE)
+            entries = found[0][1] if found else []
+            for entry_id, fields in entries:
+                if fields:
+                    out.append(self._message(key, entry_id, fields))
+                else:
+                    self.redis.xack(key, group, entry_id)
+            if len(entries) < PAGE:
+                break
+            after = entries[-1][0]
+        if out:
+            log.info("%s: read %d pending entries again after a failed read", key, len(out))
         return out
 
     def pending(self, group: str, stream: str) -> list[Message]:
@@ -257,11 +380,35 @@ class RedisBus:
         start = "-" if after in ("0", "0-0") else f"({after}"
         return [self._message(key, i, f) for i, f in self.redis.xrange(key, min=start)]
 
+    def entries_from(self, stream: str, first: str) -> list[Message]:
+        key = self._name(stream)
+        return [self._message(key, i, f) for i, f in self.redis.xrange(key, min=first)]
+
+    def first(self, stream: str) -> Message | None:
+        key = self._name(stream)
+        found = self.redis.xrange(key, count=1)
+        return self._message(key, *found[0]) if found else None
+
+    def last(self, stream: str) -> Message | None:
+        key = self._name(stream)
+        found = self.redis.xrevrange(key, count=1)
+        return self._message(key, *found[0]) if found else None
+
+    @property
+    def failures(self) -> int:
+        """How many tries of a command have failed for want of a master: it moves
+        whenever a connection was lost, as it is when the master changes."""
+        return self.redis.failures
+
     # Keys
 
-    def set_key(self, key: str, value: str, ttl_s: float | None = None) -> None:
+    def set_key(
+        self, key: str, value: str, ttl_s: float | None = None, *, once: bool = False
+    ) -> None:
+        """`once`: tried once, not for up to a minute: for a key that is only shown,
+        whose writer has better to do than wait for Redis."""
         px = max(1, int(ttl_s * 1000)) if ttl_s is not None else None
-        self.redis.set(self.prefix + key, value, px=px)
+        self.redis.call("set", self.prefix + key, value, px=px, once=once)
 
     def get_key(self, key: str) -> str | None:
         return self.redis.get(self.prefix + key)

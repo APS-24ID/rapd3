@@ -50,6 +50,12 @@ SENDER = "hub"
 TIME_LIMIT = "time limit"
 
 
+def _order(entry_id: str) -> tuple[int, ...]:
+    """An entry id as the message layer orders them, across its streams: Redis's
+    `<ms>-<seq>`, by the server's clock, or the local back end's number."""
+    return tuple(int(part) for part in entry_id.split("-"))
+
+
 class Dispatcher:
     def __init__(
         self,
@@ -75,6 +81,7 @@ class Dispatcher:
         self.clock = clock
         self.started = clock()
         self.offered: dict[str, float] = {}  # job id: when its offer went out
+        self.offer_ids: dict[str, str] = {}  # job id: its offer's entry in the worker's stream
         self.cancel_sent: dict[str, float] = {}
         self.timed_out: set[str] = set()
         self.events_kept_s, self.events_trimmed = events_kept_s, None
@@ -96,7 +103,13 @@ class Dispatcher:
                 stop.wait(1)
 
     def tick(self, *, block_s: float = 0) -> int:
-        handled = self.read_reports(block_s=block_s)
+        try:
+            handled = self.read_reports(block_s=block_s)
+        except Exception:
+            # Messages read with the one that failed were delivered and not acted on:
+            # no later read gives them, so the next tick reads what is pending again.
+            self.recovered = False
+            raise
         self.check_heartbeats()
         self.check_cancels()
         self.assign()
@@ -134,14 +147,15 @@ class Dispatcher:
         """Workers' reports, and senders' signals: one read, so neither waits."""
         streams = [SIGNALS] + [f"worker-events:{w.name}" for w in self.hub.workers()]
         if not self.recovered:
-            # Read before a restart but never acknowledged: act on them again, which
-            # is safe, since every handler can be repeated (signalling note, 14.3).
-            self.recovered = True
+            # Read before a restart, or before a failure of this loop, but never
+            # acknowledged: act on them again, which is safe, since every handler can
+            # be repeated (signalling note, 14.3).
             again = [m for stream in streams for m in self.bus.pending(GROUP, stream)]
             if again:
-                log.info("acting again on %d messages read before a restart", len(again))
+                log.info("acting again on %d messages read and not acknowledged", len(again))
             for message in again:
                 self.act(message)
+            self.recovered = True
         messages = self.bus.read(GROUP, GROUP, streams, block_s=block_s)
         for message in messages:
             self.act(message)
@@ -193,7 +207,7 @@ class Dispatcher:
         body = message.body
         match message.type:
             case "worker.ready":
-                self._ready(worker, body)
+                self._ready(worker, body, message.entry_id)
             case "worker.stopping":
                 held = self.hub.worker(worker).job_id
                 if held and body.get("giving_up"):
@@ -218,7 +232,7 @@ class Dispatcher:
             case _:
                 log.warning("unknown report %s v%s from %s", message.type, message.v, worker)
 
-    def _ready(self, worker: str, body: dict) -> None:
+    def _ready(self, worker: str, body: dict, entry_id: str | None = None) -> None:
         for gone in body.get("abandoned", []):
             job = self.hub.job(gone["job_id"])
             if job.state == "running" and job.worker == worker and job.attempt == gone["attempt"]:
@@ -227,6 +241,12 @@ class Dispatcher:
         if held:
             job = self.hub.job(held)
             if job.state == "running" and job.worker == worker:
+                offer = self.offer_ids.get(job.id)
+                if entry_id and offer and _order(entry_id) < _order(offer):
+                    # Said before the job's offer went out, and only read now: it says
+                    # nothing of that job, which the worker has yet to take.
+                    log.info("%s said it was ready before job %s was offered", worker, job.id)
+                    return
                 self._lose(job, f"{worker} said it was ready while holding it")
         before = self.hub.worker(worker).ready
         self.hub.set_worker(worker, "idle", ready=body)
@@ -278,6 +298,7 @@ class Dispatcher:
         self.timed_out.discard(job_id)
         self.cancel_sent.pop(job_id, None)
         self.offered.pop(job_id, None)
+        self.offer_ids.pop(job_id, None)
         self._control(worker, "job.recorded", {"job_id": job.id, "attempt": job.attempt})
 
     def _interrupted(self, worker: str, job_id: str, attempt: int, why: str) -> None:
@@ -294,6 +315,7 @@ class Dispatcher:
         self.timed_out.discard(job_id)
         self.cancel_sent.pop(job_id, None)
         self.offered.pop(job_id, None)
+        self.offer_ids.pop(job_id, None)
         self._control(worker, "job.recorded", {"job_id": job_id, "attempt": attempt})
 
     def _files(self, document: dict) -> dict[str, Path]:
@@ -334,6 +356,7 @@ class Dispatcher:
         retry = job.attempt <= self.retries
         self.hub.mark_lost(job.id, job.attempt, retry=retry, why=why)
         self.offered.pop(job.id, None)
+        self.offer_ids.pop(job.id, None)
         self.cancel_sent.pop(job.id, None)
         log.warning(
             "job %s attempt %s lost (%s); %s",
@@ -534,7 +557,8 @@ class Dispatcher:
                 "last": d.last,
             }
         self.offered[job.id] = self.clock()
-        self.bus.add(
+        self.offer_ids.pop(job.id, None)
+        self.offer_ids[job.id] = self.bus.add(
             f"jobs:{worker}",
             "job.offer",
             {

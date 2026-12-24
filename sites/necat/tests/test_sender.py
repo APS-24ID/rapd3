@@ -276,6 +276,25 @@ def test_new_group_starts_at_new_entries(server, tmp_path):
     assert [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)] == ["new"]
 
 
+def test_a_group_lost_while_running_is_made_again_where_the_log_ends(server, tmp_path):
+    """Made again at new entries, as a first start is, it would pass over whatever
+    was written between the last entry logged and the moment it was made."""
+    r = client(server)
+    f, config = follower(server, tmp_path, start="new")
+    r.xadd(STREAM, entry(record_id="before"))  # older than the sender: never read
+    f.step()
+    r.xadd(STREAM, entry(record_id="first"))
+    f.step()
+    r.xgroup_destroy(STREAM, config.group)  # as a new master that never had it
+    for name in ("second", "third"):
+        r.xadd(STREAM, entry(record_id=name))
+    f.step()  # finds the group gone
+    f.step()
+    refs = [x["signal"]["body"]["sender_ref"] for x in logged(tmp_path)]
+    assert refs == ["first", "second", "third"]
+    assert r.xpending(STREAM, config.group)["pending"] == 0
+
+
 def test_group_can_start_at_the_oldest_entry(server, tmp_path):
     r = client(server)
     r.xadd(STREAM, entry(record_id="old"))
@@ -648,6 +667,9 @@ class Flaky:
             raise redis.ConnectionError("rapd3's Redis is away")
         return self.bus.add(*args, **kw)
 
+    def __getattr__(self, name):  # all else is the message layer's own
+        return getattr(self.bus, name)
+
 
 def sending(server, tmp_path, target):
     data = example(tmp_path)
@@ -898,6 +920,34 @@ def test_run_reconnects_after_losing_the_master(server, tmp_path, monkeypatch):
     stop.set()
     thread.join(timeout=5)
     assert failures == [1] and f.entries_logged == 1
+
+
+def test_run_goes_on_after_the_beamlines_redis_refuses_it(server, tmp_path, monkeypatch):
+    """A server that became a replica, or a new master that lacks this user's rights,
+    answers with a refusal, not a lost connection: the sender used to stop on it."""
+    r = client(server)
+    r.xadd(STREAM, entry())
+    f, _ = follower(server, tmp_path, start="all")
+    monkeypatch.setattr("rapd3_necat.sender.follow.MAX_BACKOFF_S", 0.01)
+    real_step, refusals = f.step, []
+
+    def step():
+        if not refusals:
+            refusals.append(1)
+            raise redis.exceptions.NoPermissionError("no permissions to run 'xreadgroup'")
+        real_step()
+
+    f.step = step
+    stop = threading.Event()
+    thread = threading.Thread(target=f.run, args=(stop,))
+    thread.start()
+    for _ in range(300):
+        if f.entries_logged:
+            break
+        stop.wait(0.01)
+    stop.set()
+    thread.join(timeout=5)
+    assert refusals == [1] and f.entries_logged == 1
 
 
 # Multipoint records: one detector series per point, each its own dataset (ADR 0017).
@@ -1288,6 +1338,38 @@ def test_files_that_failed_end_the_collection_aborted_with_the_reason(told):
     assert last.body["reason"] == "files not written: ERROR-missing"
 
 
+def test_a_runs_end_that_could_not_be_sent_is_sent_when_its_files_entry_is_read_again(told):
+    told.say(*RUN, RUN_END)
+    told.f.target = Flaky(told.bus)  # rapd3's Redis is away as the files are announced
+    with pytest.raises(redis.ConnectionError):
+        told.say(files("files_ready", master_file="/data/project_x/other_name.nxs"))
+    assert told.ended() == [] and len(told.f.waiting) == 1  # not sent, so still held
+    told.f.drain_pending()  # as `run` does after a send that failed
+    assert told.ended() == [("complete", "S1", "project_x/other_name.nxs")]
+    assert told.f.waiting == {}
+    assert told.r.xpending(STREAM, "rapd3-sender")["pending"] == 0
+
+
+def test_run_goes_on_after_a_signal_could_not_be_sent(server, tmp_path):
+    from rapd3.bus import LocalBus
+
+    bus = LocalBus(tmp_path / "bus.db", prefix="rapd3:t:")
+    f = sending(server, tmp_path, Flaky(bus))
+    client(server).xadd(STREAM, REQUESTED)
+    stop = threading.Event()
+    thread = threading.Thread(target=f.run, args=(stop,))
+    thread.start()
+    for _ in range(500):
+        if f.signals_sent:
+            break
+        stop.wait(0.01)
+    stop.set()
+    thread.join(timeout=5)
+    f.log.close()
+    assert [m.body["state"] for m in bus.entries("signals")] == ["anticipated"]
+    assert client(server).xpending(STREAM, "rapd3-sender")["pending"] == 0
+
+
 def test_a_signal_held_for_its_files_is_held_again_after_a_restart(told):
     told.say(*RUN, RUN_END)
     told.restart()
@@ -1346,6 +1428,25 @@ def test_the_sender_says_where_it_runs_and_what_it_follows(told):
     assert beat["details"]["collections held for their files"] == "1"
     told.f.beat("cannot reach the beamline's Redis")  # too soon to say again
     assert json.loads(told.bus.get_key("sender:hb")) == beat
+
+
+def test_a_heartbeat_rapd3s_redis_cannot_take_is_tried_once_and_left_a_while(told):
+    """It is only shown: reading the beamline's streams must not wait on it."""
+
+    class Away:
+        prefix = "rapd3:t:"
+        asked: list = []
+
+        def set_key(self, key, value, **options):
+            self.asked.append(options)
+            raise redis.ConnectionError("rapd3's Redis is away")
+
+    told.f.target = Away()
+    for _ in range(3):
+        told.f._beaten = None  # as if its few seconds had passed
+        told.f.beat()
+    assert Away.asked == [{"once": True}]
+    told.f.target = told.bus
 
 
 def test_a_sender_that_may_not_set_its_heartbeat_goes_on(told):
