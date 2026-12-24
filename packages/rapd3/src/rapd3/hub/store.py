@@ -50,6 +50,7 @@ from rapd3.hub.models import (
     Job,
     LedgerEntry,
     Membership,
+    Picture,
     Project,
     ProjectFile,
     Record,
@@ -109,6 +110,14 @@ INDEXES: dict[type[Record], list[tuple[list[tuple[str, int]], dict]]] = {
         ([("meta.beamline", ASCENDING), ("created", DESCENDING), ("_id", DESCENDING)], {}),
         ([("meta.session_id", ASCENDING), ("created", DESCENDING), ("_id", DESCENDING)], {}),
         ([("meta.sample_id", ASCENDING), ("created", DESCENDING), ("_id", DESCENDING)], {}),
+        ([("meta.sender_ref", ASCENDING)], {}),
+    ],
+    Picture: [
+        (
+            [(k, ASCENDING) for k in ("record_id", "beamline", "point", "taken_at")],
+            {"unique": True},
+        ),
+        ([("session_id", ASCENDING)], {}),
     ],
     Anticipation: [
         ([("source", ASCENDING), ("source_dataset_id", ASCENDING)], {}),

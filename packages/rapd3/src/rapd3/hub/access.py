@@ -31,6 +31,7 @@ from rapd3.hub.models import (
     Group,
     Job,
     Membership,
+    Picture,
     Result,
     User,
 )
@@ -117,6 +118,15 @@ def _made(cls: type[Job] | type[Result], what: str) -> Callable:
     return check
 
 
+def _picture(access: "Access", tx: Tx, viewer: Viewer, picture_id: str, **_) -> None:
+    """A picture: whoever sees the session it was taken in."""
+    picture = tx.get(Picture, picture_id)
+    if picture is None:
+        raise NotFound(f"no picture {picture_id}")
+    session = access.hub.pictures.session_of(tx, picture)
+    access.need(bool(session) and access._in_groups(tx, viewer, BeamSession, session), "picture")
+
+
 def _anyone(access: "Access", tx: Tx, viewer: Viewer, **_) -> None:
     """The address itself limits what it gives, or takes, by the viewer."""
 
@@ -131,6 +141,9 @@ RULES: list[tuple[str, str, Callable]] = [
     ("GET", "/events/stream", _anyone),
     ("GET", "/datasets/{dataset_id}", _dataset),
     ("GET", "/datasets/{dataset_id}/processing", _dataset),
+    ("GET", "/datasets/{dataset_id}/pictures", _dataset),
+    ("GET", "/sessions/{record_id}/timeline", _record("session")),
+    ("GET", "/pictures/{picture_id}/file", _picture),
     ("GET", "/jobs/{made_id}", _made(Job, "job")),
     ("GET", "/results/{made_id}", _made(Result, "result")),
     ("GET", "/results/{made_id}/context", _made(Result, "result")),
@@ -273,6 +286,12 @@ class Access:
                     key = ("dataset", dataset_id)
                     if key not in known:
                         known[key] = self.has_dataset(tx, viewer, dataset_id)
+                elif event["kind"] == "picture.added":
+                    if not (session := event.get("session_id")):
+                        return False
+                    key = ("session", session)
+                    if key not in known:
+                        known[key] = self._in_groups(tx, viewer, BeamSession, session)
                 elif event.get("record") in EVENT_KINDS:
                     key = (event["record"], event["record_id"])
                     if key not in known:

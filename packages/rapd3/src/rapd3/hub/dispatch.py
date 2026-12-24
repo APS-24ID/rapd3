@@ -40,6 +40,7 @@ from rapd3.hub.files import PROJECTS, resolve
 from rapd3.hub.hub import ANSWERS, INTERRUPTED, Hub
 from rapd3.hub.models import Job
 from rapd3.hub.signals import SIGNAL_TYPE
+from rapd3.picture import SIGNAL_TYPE as PICTURE
 from rapd3.runner.pipeline import reads_images
 
 log = logging.getLogger(__name__)
@@ -189,13 +190,12 @@ class Dispatcher:
     def signal(self, message: Message) -> None:
         """Act on a sender's signal, then acknowledge it and trim it away: the hub's
         record and events keep what it did (signalling note, section 3)."""
-        if message.type != SIGNAL_TYPE:
+        act = {SIGNAL_TYPE: self.hub.receive_signal, PICTURE: self.hub.pictures.receive}
+        if message.type not in act:
             log.warning("unknown message %s v%s on signals", message.type, message.v)
         else:
             try:
-                done = self.hub.receive_signal(
-                    message.body, sender=message.sender, msg_id=message.msg_id
-                )
+                done = act[message.type](message.body, sender=message.sender, msg_id=message.msg_id)
                 log.info("signal from %s: %s", message.sender, done)
             except Exception:  # one bad signal must not stop the others
                 log.exception("signal %s from %s not acted on", message.msg_id, message.sender)

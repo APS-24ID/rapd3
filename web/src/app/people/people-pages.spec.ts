@@ -97,12 +97,12 @@ describe('the lists of sessions and projects', () => {
 
 describe('a session', () => {
   it('shows its datasets with their samples, and its samples with their projects', async () => {
-    const { page, streams } = await open(SessionPage, filled(), { id: 's1' });
+    const { page, streams } = await open(SessionPage, filled(), { id: 's1', view: 'list' });
     expect(page.querySelector('h1')?.textContent).toContain('Session 42');
     expect(page.querySelector('[aria-label="Datasets"] .name')?.textContent).toContain('lyso-1');
     expect(cells(page, 'Samples')[0].slice(2, 4)).toEqual(['lyso-1', 'Lysozyme']);
     expect(links(page, '[aria-label="Samples"]')).toEqual(['/projects/p1']);
-    expect(links(page, '.pager')).toEqual(['/sessions/s1?before=older']);
+    expect(links(page, '.pager')).toEqual(['/sessions/s1?before=older&view=list']);
     // from the oldest of its reads: the records were read at 1, the datasets at 9
     expect(streams.last.after).toBe(1);
   });
