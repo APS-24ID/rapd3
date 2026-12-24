@@ -251,6 +251,8 @@ Events carry the summary, never display blocks or files (S 6), so a finished res
 
 One difference from the table in section 4: `/datasets`, `/sessions` and `/projects` are in a user's menu too, holding only their groups'.
 
+*Made 2026-12-24: a result shared by a link* (ADR 0023). Where the hub knows who asks, the result page has a Share button: its dialog makes a link to view, or to view and download the processed data, and lists and ends those made. The link opens `/shared/{id}`, a page of its own for someone with no account, which has no link to any other.
+
 **Reached from off site.** NE-CAT publishes rapd3's site as it publishes remote: a front (a reverse proxy at NE-CAT's edge) carrying TLS, passing people's requests to the hub's people address. Decision 36 says the hub may leave localhost once sign-in is configured, and this is that case. The workers' address stays separate and is not published (P decision 36, amended 2026-12-14). The host name and the front are NE-CAT's to choose and are kept out of this repository (ADR 0012).
 
 ## 8. rapd3's site beside remote

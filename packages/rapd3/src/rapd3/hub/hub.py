@@ -51,6 +51,7 @@ from rapd3.hub.models import (
     oid,
 )
 from rapd3.hub.records import Records
+from rapd3.hub.shares import Shares
 from rapd3.hub.store import Store, Tx
 from rapd3.ids import new_id
 from rapd3.runner.pipeline import find_pipeline, needs, required
@@ -116,6 +117,7 @@ class Hub:
         self.connectors = Connectors(self)  # the systems some of them live in
         self.members = Members(self)  # and who is in each group
         self.entry = Entry(self)  # many of them together, as from a sample sheet
+        self.shares = Shares(self)  # links to results, for people with no account
 
     # Transactions and events
 

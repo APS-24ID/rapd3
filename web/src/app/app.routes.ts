@@ -122,6 +122,11 @@ export const routes: Routes = [
     loadComponent: () => import('./result/result-page').then((m) => m.ResultPage),
   },
   {
+    path: 'shared/:id',
+    title: 'rapd3 · shared result',
+    loadComponent: () => import('./shared/shared-page').then((m) => m.SharedPage),
+  },
+  {
     path: 'sessions',
     title: 'rapd3 · sessions',
     loadComponent: () => import('./people/sessions-page').then((m) => m.SessionsPage),

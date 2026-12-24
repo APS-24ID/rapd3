@@ -56,6 +56,8 @@ export class Session {
   private readonly hub = inject(HUB);
   private readonly tasks = inject(PendingTasks);
   readonly state = signal<SessionState>({ kind: 'unknown' });
+  /** Whether this person can make links to results. */
+  readonly sharing = signal(false);
   private checking: Promise<void> | null = null;
   /** Whose pages these are; none on a hub that asks no one who they are. */
   readonly person = computed(() => {
@@ -85,7 +87,8 @@ export class Session {
     return this.hub
       .me()
       .then(
-        (me) =>
+        (me) => {
+          this.sharing.set(me.sharing);
           this.state.set(
             !me.sign_in
               ? me.view_as && me.person
@@ -94,7 +97,8 @@ export class Session {
               : me.person
                 ? { kind: 'signed-in', person: me.person }
                 : { kind: 'signed-out' },
-          ),
+          );
+        },
         (error: unknown) =>
           this.state.set({
             kind: 'unreachable',

@@ -65,6 +65,13 @@ export type Saved = Schemas['Saved'];
 export type Now = Schemas['Now'];
 export type Upload = Schemas['UploadOut'];
 
+/** A link to a result, as whoever may share it sees it: without its token. */
+export type Share = Schemas['ShareOut'];
+export type MadeShare = Schemas['MadeShare'];
+export type NewShare = Schemas['NewShare'];
+/** All that a link shows of a result, to someone with no account. */
+export type SharedResult = Schemas['SharedResult'];
+
 export const SEQ_HEADER = 'Rapd3-Event-Seq';
 /** The most events one read of `/events` gives. */
 export const EVENTS_PAGE = 500;
@@ -191,6 +198,15 @@ export interface HubClient {
   resultContext(resultId: string): Promise<ResultContext>;
   /** A result's file as text, such as its log. */
   resultText(resultId: string, name: string): Promise<string>;
+  /** The links made to a result, newest first. */
+  shares(resultId: string): Promise<Share[]>;
+  /** Makes a link; the hub gives its address this once. */
+  share(resultId: string, share: NewShare): Promise<MadeShare>;
+  endShare(resultId: string, shareId: string): Promise<Share>;
+  /** Gives the hub a link's token, for a cookie good for that link alone. */
+  openShared(shareId: string, token: string): Promise<void>;
+  /** What an opened link shows. */
+  shared(shareId: string): Promise<SharedResult>;
 }
 
 /**
@@ -520,12 +536,47 @@ export function hubClient(
       if (!response.ok) throw new HubError(response.status, response.statusText);
       return response.text();
     },
+
+    async shares(resultId) {
+      const params = { path: { result_id: resultId } };
+      return ok(await api.GET('/api/v1/results/{result_id}/shares', { params }));
+    },
+
+    async share(resultId, share) {
+      const params = { path: { result_id: resultId } };
+      return ok(await api.POST('/api/v1/results/{result_id}/shares', { params, body: share }));
+    },
+
+    async endShare(resultId, shareId) {
+      const params = { path: { result_id: resultId, share_id: shareId } };
+      return ok(await api.POST('/api/v1/results/{result_id}/shares/{share_id}/end', { params }));
+    },
+
+    async openShared(shareId, token) {
+      const got = await api.POST('/api/v1/shared/{share_id}/open', {
+        params: { path: { share_id: shareId } },
+        body: { token },
+      });
+      if (!got.response.ok) {
+        throw new HubError(got.response.status, detail(got.error) ?? got.response.statusText);
+      }
+    },
+
+    async shared(shareId) {
+      const params = { path: { share_id: shareId } };
+      return ok(await api.GET('/api/v1/shared/{share_id}', { params }));
+    },
   };
 }
 
 /** Where a result's file is downloaded from. */
 export function resultFile(resultId: string, name: string, baseUrl = ''): string {
   return `${baseUrl}/api/v1/results/${encodeURIComponent(resultId)}/files/${encodeURIComponent(name)}`;
+}
+
+/** Where a file of an opened link is downloaded from. */
+export function sharedFile(shareId: string, name: string): string {
+  return `/api/v1/shared/${encodeURIComponent(shareId)}/files/${encodeURIComponent(name)}`;
 }
 
 /** Where a project's file is downloaded from. */

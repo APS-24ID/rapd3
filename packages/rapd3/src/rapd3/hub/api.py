@@ -14,7 +14,8 @@ it the hub listens on localhost only (decision 36): anyone who can reach it is
 someone on this machine. With it, every address under `/api/v1/` except those in
 `OPEN_PATHS` needs a session, made by signing in through the OpenID Connect
 provider, or this machine's own key (`hub.key` in the data folder), which the
-command line sends; a worker's addresses keep their own tokens.
+command line sends; a worker's addresses keep their own tokens, and a share link's
+(`share_api.py`) theirs.
 """
 
 import asyncio
@@ -48,10 +49,13 @@ from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.models import Dataset, Job, ProjectFile, Worker
 from rapd3.hub.people_api import _by, add_records
 from rapd3.hub.people_api import only as limited_to
+from rapd3.hub.share_api import HEADERS as SHARED_HEADERS
+from rapd3.hub.share_api import LARGEST_OPENING, SHARED_PATHS, add_shares
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
 from rapd3.outlet.health import reading as outlet_health
 
 PING_S = 15.0
+LOCAL = "local"  # whoever holds this machine's key: no person
 API = "/api/v1"
 # Every read a page starts from carries the event log's head as it was just before
 # the read (web design, section 6): following the stream from it misses nothing.
@@ -645,6 +649,9 @@ class Me(Out):
     view_as: bool = Field(
         False, description="this address shows rapd3 as `person` sees it, for development"
     )
+    sharing: bool = Field(
+        False, description="whether `person` can make links to results (`share_api.py`)"
+    )
 
 
 def make_app(
@@ -692,8 +699,25 @@ def make_app(
     api = APIRouter(prefix=API)
 
     @app.middleware("http")
+    async def shared_headers(request: Request, call_next):
+        """What a share link opens is not indexed, framed, kept or named to other sites."""
+        path = request.url.path
+        if path.startswith(f"{API}/shared/") and request.method == "POST":
+            length = request.headers.get("content-length", "")
+            if not length.isdecimal() or int(length) > LARGEST_OPENING:  # open to anyone
+                return JSONResponse({"detail": "too large"}, status_code=413)
+        response = await call_next(request)
+        if path.startswith(("/shared/", f"{API}/shared/")):
+            response.headers.update(SHARED_HEADERS)
+            if path.startswith(API):
+                response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.middleware("http")
     async def event_seq(request: Request, call_next):
         reads = request.method == "GET" and request.url.path.startswith(API)
+        if request.url.path.startswith(f"{API}/shared/"):  # how much goes on is not theirs
+            return await call_next(request)
         streamed = "/files/" in request.url.path or "/inputs/" in request.url.path
         if not reads or streamed or request.url.path.endswith("/events/stream"):
             return await call_next(request)
@@ -711,7 +735,7 @@ def make_app(
             and scheme.lower() == "bearer"
             and hmac.compare_digest(token.encode(), local_key.encode())
         ):
-            return {"sub": "local", "name": "this machine", "email": None}, False
+            return {"sub": LOCAL, "name": "this machine", "email": None}, False
         return sign_in.person(request.cookies.get(sign_in.settings.cookie)), True
 
     def _same_site(request: Request) -> bool:
@@ -807,11 +831,12 @@ def make_app(
             viewer = request.state.viewer
             person = {"sub": viewer.id, "name": viewer.name, "staff": viewer.staff}
             person["groups"] = access.names(viewer)
-            return {"sign_in": False, "person": person, "view_as": True}
+            return {"sign_in": False, "person": person, "view_as": True, "sharing": True}
         if sign_in is None:
             return {"sign_in": False, "person": None}
         person, _ = _who(request)
-        return {"sign_in": True, "person": person}
+        known = person is not None and person["sub"] != LOCAL
+        return {"sign_in": True, "person": person, "sharing": known}
 
     @api.get("/sign-in", status_code=302, response_class=RedirectResponse)
     def begin_sign_in(next: str | None = None):
@@ -1041,6 +1066,29 @@ def make_app(
             return None
         path = (root / where["path"]).resolve()
         return path if path.is_relative_to(root.resolve()) else None
+
+    # Links to a result, for someone with no account
+
+    def _may_see(user_id: str, result_id: str) -> bool:
+        """Whether someone may see a result now: whoever is let in may see them all,
+        until signing in uses the rules of `access.py`."""
+        if sign_in is not None:
+            return user_id in sign_in.settings.allow
+        try:
+            access.check(access.viewer(user_id), "GET", f"/results/{result_id}")
+        except (Forbidden, NotFound):
+            return False
+        return True
+
+    add_shares(
+        api,
+        hub,
+        found,
+        who=_by,
+        may_see=_may_see if sign_in or view_as else None,
+        where=_where,
+        public_url=sign_in.settings.public_url if sign_in else None,
+    )
 
     # Groups, sessions, projects and samples
 
@@ -1362,15 +1410,18 @@ CONNECTOR_PATHS = frozenset(
         "/records/{kind}/compare",
     )
 )
-# What answers without a session when sign-in is on: what a worker or a connector
-# reaches, with its own token, and signing in itself. Sign-out ends whatever session it
-# is given.
+# What a share link opens, with its own token (`share_api.py`)
+LINK_PATHS = frozenset(f"{API}{path}" for path in SHARED_PATHS)
+# What answers without a session when sign-in is on: what a worker, a connector or a
+# share link reaches, with its own token, and signing in itself. Sign-out ends whatever
+# session it is given.
 OPEN_PATHS = (
     WORKER_PATHS
     | CONNECTOR_PATHS
+    | LINK_PATHS
     | frozenset(f"{API}{path}" for path in ("/me", "/sign-in", "/sign-in/callback", "/sign-out"))
 )
-_TOKENED = [compile_path(path)[0] for path in sorted(WORKER_PATHS | CONNECTOR_PATHS)]
+_TOKENED = [compile_path(path)[0] for path in sorted(WORKER_PATHS | CONNECTOR_PATHS | LINK_PATHS)]
 _OPEN = [compile_path(path)[0] for path in sorted(OPEN_PATHS)]
 
 

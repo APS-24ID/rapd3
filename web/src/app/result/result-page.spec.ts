@@ -11,7 +11,8 @@ import {
 } from '../../testing/fixtures';
 import { FakeHub } from '../../testing/fakes';
 import { HUB } from '../hub';
-import { ResultPage, plotRuns } from './result-page';
+import { plotRuns } from './result-body';
+import { ResultPage } from './result-page';
 
 async function open(hub: FakeHub, id = RESULT_ID) {
   TestBed.configureTestingModule({
