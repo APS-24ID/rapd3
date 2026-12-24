@@ -12,8 +12,9 @@ import { RouterLink } from '@angular/router';
 import type { Infrastructure } from '../api/client';
 import { between, bytes, clock, dateTime } from '../format';
 import { HUB } from '../hub';
+import { Icon } from '../ui/icon';
 import { StateChip } from '../ui/state-chip';
-import { parts, problems } from './infrastructure-state';
+import { parts, problems, serviceIcon } from './infrastructure-state';
 
 /** How often the page asks again: heartbeats come every 10 s. */
 const AGAIN_MS = 10_000;
@@ -21,7 +22,7 @@ const AGAIN_MS = 10_000;
 @Component({
   selector: 'r-infrastructure-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StateChip],
+  imports: [Icon, RouterLink, StateChip],
   template: `
     <main>
       <div class="hd">
@@ -43,7 +44,7 @@ const AGAIN_MS = 10_000;
         }
 
         <section class="card" aria-label="Jobs">
-          <h2>Jobs</h2>
+          <h2><r-icon name="jobs" />Jobs</h2>
           <div class="kf">
             <div><b>{{ i.queue.running }}</b><span>running</span></div>
             <div><b>{{ i.queue.queued }}</b><span>waiting</span></div>
@@ -54,7 +55,7 @@ const AGAIN_MS = 10_000;
         </section>
 
         <section class="card" aria-label="What runs where">
-          <h2>What runs where</h2>
+          <h2><r-icon name="machines" />What runs where</h2>
           <div class="tb">
             <table class="t">
               <thead>
@@ -71,7 +72,7 @@ const AGAIN_MS = 10_000;
                 @for (p of parts(); track $index) {
                   <tr>
                     <td class="mono">@if (p.first) { <b>{{ p.machine }}</b> }</td>
-                    <td>{{ p.part }}</td>
+                    <td class="part-name"><r-icon [name]="p.icon" />{{ p.part }}</td>
                     <td><r-state [state]="p.state" [label]="p.label" /></td>
                     <td>{{ p.does }}</td>
                     <td [title]="dateTime(p.since)">{{ lasted(p.since, i.at) }}</td>
@@ -84,7 +85,7 @@ const AGAIN_MS = 10_000;
         </section>
 
         <section class="card" aria-label="Workers">
-          <h2>Workers</h2>
+          <h2><r-icon name="workers" />Workers</h2>
           <div class="tb">
             <table class="t">
               <thead>
@@ -130,7 +131,7 @@ const AGAIN_MS = 10_000;
 
         <div class="g2">
           <section class="card" aria-label="Hub">
-            <h2>Hub</h2>
+            <h2><r-icon name="hub" />Hub</h2>
             <dl class="kv">
               <dt>site</dt><dd>{{ i.hub.site }}</dd>
               <dt>machine</dt><dd>{{ i.hub.host }}, {{ i.hub.system }}, process {{ i.hub.pid }}</dd>
@@ -145,7 +146,7 @@ const AGAIN_MS = 10_000;
           @for (s of i.services; track s.name) {
             <section class="card" [attr.aria-label]="s.name">
               <div class="hd">
-                <h2>{{ s.name === 'sender' ? 'Sender' : s.name === 'outlet' ? 'Outlet' : s.name }}</h2>
+                <h2><r-icon [name]="serviceIcon(s.name)" />{{ s.name === 'sender' ? 'Sender' : s.name === 'outlet' ? 'Outlet' : s.name }}</h2>
                 @if (s.age_s != null) { <span class="sub">last heard from {{ seconds(s.age_s) }} ago</span> }
               </div>
               @if (s.host) {
@@ -169,6 +170,7 @@ const AGAIN_MS = 10_000;
   styles: `
     dd { overflow-wrap: anywhere; }
     .kf { margin-top: 8px; }
+    .part-name { white-space: nowrap; }
   `,
 })
 export class InfrastructurePage {
@@ -178,6 +180,7 @@ export class InfrastructurePage {
   protected readonly error = signal<string | null>(null);
   protected readonly parts = computed(() => (this.now() ? parts(this.now()!) : []));
   protected readonly problems = computed(() => (this.now() ? problems(this.now()!) : []));
+  protected readonly serviceIcon = serviceIcon;
   protected readonly bytes = bytes;
   protected readonly clock = clock;
   protected readonly dateTime = dateTime;

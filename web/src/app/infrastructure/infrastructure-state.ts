@@ -1,4 +1,5 @@
 import type { Infrastructure } from '../api/client';
+import type { IconName } from '../ui/icon';
 
 /** One thing that runs, as a row of "what runs where". */
 export interface Part {
@@ -6,6 +7,7 @@ export interface Part {
   /** Whether the machine is named on this row: only on its first. */
   first: boolean;
   part: string;
+  icon: IconName;
   state: string;
   label: string;
   does: string;
@@ -26,13 +28,24 @@ const LABELS: Record<string, string> = {
   down: 'not reached',
 };
 
+/** The icon of a service, by the name it reports. */
+export function serviceIcon(name: string): IconName {
+  return name === 'sender' || name === 'outlet' ? name : 'service';
+}
+
+/** The icon of a server that a service relies on. */
+function serverIcon(part: string): IconName {
+  return part === 'Redis' ? 'messages' : /mongo|database/i.test(part) ? 'database' : 'service';
+}
+
 /** Everything that runs, by machine: the hub's own first, then the others by name. */
 export function parts(i: Infrastructure): Part[] {
   const rows: Omit<Part, 'first'>[] = [];
-  const add = (machine: string | null, part: string, state: string, does: string, more: Partial<Part> = {}) =>
+  const add = (machine: string | null, icon: IconName, part: string, state: string, does: string, more: Partial<Part> = {}) =>
     rows.push({
       machine: machine || 'unknown machine',
       part,
+      icon,
       state,
       label: LABELS[state] ?? state,
       does,
@@ -40,7 +53,7 @@ export function parts(i: Infrastructure): Part[] {
       version: '',
       ...more,
     });
-  add(i.hub.host, 'Hub', 'up', 'keeps the records and the queue, and serves these pages', {
+  add(i.hub.host, 'hub', 'Hub', 'up', 'keeps the records and the queue, and serves these pages', {
     since: i.hub.started,
     version: `rapd3 ${i.hub.version}`,
   });
@@ -48,11 +61,11 @@ export function parts(i: Infrastructure): Part[] {
     // The hub's own worker runs in the hub's process.
     const host = w.host ?? (w.name === 'local' ? i.hub.host : null);
     const doing = w.job ? `${w.job.pipeline}${w.job.step ? `, after ${w.job.step}` : ''}` : 'processes data';
-    add(host, `Worker ${w.name}`, w.state, doing, { since: w.ready_at });
+    add(host, 'workers', `Worker ${w.name}`, w.state, doing, { since: w.ready_at });
   }
   for (const s of i.services) {
     const known = NAMES[s.name] ?? { part: s.name, does: '' };
-    add(s.host, known.part, s.state, s.message ? `${known.does}: ${s.message}` : known.does, {
+    add(s.host, serviceIcon(s.name), known.part, s.state, s.message ? `${known.does}: ${s.message}` : known.does, {
       since: s.state === 'up' || s.state === 'warning' ? s.started : null,
       version: s.version ? `rapd3 ${s.version}` : '',
     });
@@ -60,13 +73,13 @@ export function parts(i: Infrastructure): Part[] {
   const database = i.database.version ? `MongoDB ${i.database.version}` : 'MongoDB';
   for (const m of i.database.members) {
     const does = m.role === 'primary' ? 'holds the records; takes the writes' : 'holds a copy of the records';
-    add(here(machineOf(m.address), i), 'Database', m.role, m.role === 'not reached' ? 'holds a copy of the records' : does, {
+    add(here(machineOf(m.address), i), 'database', 'Database', m.role, m.role === 'not reached' ? 'holds a copy of the records' : does, {
       version: database,
     });
   }
   const messages = i.messages.version ? `Redis ${i.messages.version}` : i.messages.kind;
   for (const host of i.messages.hosts.length ? i.messages.hosts : [i.hub.host]) {
-    add(here(host, i), i.messages.hosts.length ? 'Redis' : 'Messages', i.messages.state, 'carries messages between the hub and its workers', {
+    add(here(host, i), 'messages', i.messages.hosts.length ? 'Redis' : 'Messages', i.messages.state, 'carries messages between the hub and its workers', {
       version: messages,
     });
   }
@@ -84,7 +97,7 @@ export function parts(i: Infrastructure): Part[] {
     }
   }
   for (const u of users.values()) {
-    add(here(u.host, i), u.part, u.ok ? 'in use' : 'unknown', `used by the ${u.by.join(' and the ')}`);
+    add(here(u.host, i), serverIcon(u.part), u.part, u.ok ? 'in use' : 'unknown', `used by the ${u.by.join(' and the ')}`);
   }
 
   const order = (m: string) => (m === i.hub.host ? '' : m === 'unknown machine' ? '￿' : m);
