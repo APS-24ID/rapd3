@@ -28,6 +28,7 @@ FIELD_KEYS = (
     "sample_position",
     "session_id",
     "sample_id",
+    "mount_seq",
     "crystal",
     "group_name",
     "expected_frames",
@@ -92,6 +93,40 @@ class FilesConfig:
         return None if status is None else names.get(str(status))
 
 
+# What an entry says of a picture, by the name it has there unless the site file gives
+# another in [pictures.fields]. What [fields] names (the record, session, sample, mount,
+# point and series) is found as in any other entry.
+PICTURE_KEYS = (
+    "image_file",
+    "taken_at",
+    "action",
+    "omega",
+    "kappa",
+    "phi",
+    "zoom",
+    "um_per_px_x",
+    "um_per_px_y",
+    "beam_x_px",
+    "beam_y_px",
+    "sample_x_um",
+    "sample_y_um",
+    "sample_z_um",
+    "dark",
+)
+
+
+@dataclass(frozen=True)
+class PicturesConfig:
+    """The status of the entry that says a picture of the crystal is written (ADR 0024).
+    With none, no picture is sent. One that cannot be read is tried `tries` times in all,
+    `every_s` apart."""
+
+    ready: str | None = None
+    tries: int = 5
+    every_s: float = 30.0
+    fields: dict[str, str] = field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class Rapd3Target:
     """rapd3's Redis, where the sender adds its signals (decision 39): one server, or
@@ -141,6 +176,7 @@ class SenderConfig:
     kinds: dict[str, str] = field(default_factory=dict)
     series: SeriesConfig = field(default_factory=SeriesConfig)
     files: FilesConfig = field(default_factory=FilesConfig)
+    pictures: PicturesConfig = field(default_factory=PicturesConfig)
     rapd3: Rapd3Target | None = None  # where signals go; without it the sender only logs
 
     def password(self) -> str | None:
@@ -221,6 +257,32 @@ def _files(table: dict, fields_table: dict) -> FilesConfig:
     )
 
 
+def _pictures(table: dict, fields_table: dict, files: FilesConfig, root: object) -> PicturesConfig:
+    unknown = set(table) - {"ready", "tries", "every_s", "fields"}
+    if unknown:
+        raise ConfigError(f"[pictures] has unknown keys {sorted(unknown)}")
+    if not table:
+        return PicturesConfig()
+    if not table.get("ready"):
+        raise ConfigError("[pictures] needs ready, the status that names a picture's file")
+    if files.outcome(table["ready"]):
+        raise ConfigError("[pictures] ready is a status [files] uses")
+    if not root:
+        raise ConfigError("[pictures] needs [storage] root: only files under it are read")
+    missing = {"state", "record_id"} - set(fields_table)
+    if missing:
+        raise ConfigError(f"[pictures] needs [fields] {', '.join(sorted(missing))}")
+    names = table.get("fields", {})
+    if unknown := set(names) - set(PICTURE_KEYS):
+        raise ConfigError(f"[pictures.fields] has unknown keys {sorted(unknown)}")
+    return PicturesConfig(
+        ready=str(table["ready"]),
+        tries=max(1, int(table.get("tries", 5))),
+        every_s=float(table.get("every_s", 30)),
+        fields={k: str(v) for k, v in names.items()},
+    )
+
+
 def load(path: Path) -> SenderConfig:
     """Read the sender's settings from a site file."""
     with open(path, "rb") as f:
@@ -297,9 +359,11 @@ def parse(site: dict) -> SenderConfig:
         except ValueError as e:
             raise ConfigError(f"[rapd3] url: {e}") from None
     series = _series(site.get("series", {}), fields_table)
+    files = _files(site.get("files", {}), fields_table)
     return SenderConfig(
         series=series,
-        files=_files(site.get("files", {}), fields_table),
+        files=files,
+        pictures=_pictures(site.get("pictures", {}), fields_table, files, root),
         rapd3=target,
         beamline=default_beamline,
         redis_url=url,

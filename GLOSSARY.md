@@ -220,6 +220,14 @@ _Avoid_: Data collection, image set
 Datasets judged together, with a summary that updates as members arrive. Can span sessions. Not built yet: a sample's `group_label` only says which samples belong together.
 _Avoid_: Merge, merge set, collection
 
+**Picture**:
+A photograph of the mounted crystal from the beamline's camera, taken before a collection, with where the beam goes through it and its scale. The hub keeps its own copy (ADR 0024).
+_Avoid_: Image (that is a diffraction image), snapshot, crystal image
+
+**Timeline**:
+A session's crystals in the order they were mounted, each with its pictures and what was collected from it. The first view of a session's page.
+_Avoid_: History, log
+
 ### People and samples
 
 **Group**:

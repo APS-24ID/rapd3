@@ -27,6 +27,7 @@ KEPT = (
     "sample_position",
     "session_id",
     "sample_id",
+    "mount_seq",  # the beamline's count of mounts: what was collected from one crystal
     "crystal",
     "group_name",
     "reason",

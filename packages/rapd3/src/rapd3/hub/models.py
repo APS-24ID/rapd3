@@ -320,6 +320,54 @@ class Anticipation(Record):
 
 
 @dataclass(kw_only=True)
+class Picture(Record):
+    """A picture of the crystal, taken at the beamline before a collection (ADR 0024).
+    Known by the beamline's record, the point and when it was taken; which dataset it
+    belongs to is worked out when it is read. Never changed. Its bytes are apart, in
+    `PictureFile`, so that a list reads none."""
+
+    collection: ClassVar[str] = "pictures"
+    ids: ClassVar[frozenset[str]] = frozenset({"id"})
+
+    id: str
+    received: str
+    taken_at: str
+    record_id: str
+    beamline: str | None = None
+    point: int | None = None  # of a multipoint record, from 0
+    session_id: str | None = None
+    sample_id: str | None = None
+    mount_seq: int | None = None  # the beamline's count of mounts
+    series_unique_id: str | None = None
+    action: str | None = None  # what was collected, in the beamline's word
+    kind: str | None = None  # and in rapd3's; none for one it does not record
+    omega: float | None = None
+    kappa: float | None = None
+    phi: float | None = None
+    zoom: float | None = None
+    um_per_px: list | None = None  # across and down
+    beam_px: list | None = None  # from the top left
+    sample_um: list | None = None
+    dark: bool | None = None  # as the beamline marks it
+    name: str | None = None  # its file's, at the beamline
+    media_type: str
+    width: int
+    height: int
+    size: int
+
+
+@dataclass(kw_only=True)
+class PictureFile(Record):
+    """A picture's bytes, under the picture's id."""
+
+    collection: ClassVar[str] = "picture_files"
+    ids: ClassVar[frozenset[str]] = frozenset({"id"})
+
+    id: str
+    content: bytes
+
+
+@dataclass(kw_only=True)
 class PeopleRecord(Record):
     """A record of people and samples: what every kind shares. Its own fields are
     `values`, checked by `fields_model` (`people.py`) and kept at the top of the
@@ -493,4 +541,6 @@ RECORDS: tuple[type[Record], ...] = (
     ProjectFile,
     Worker,
     Anticipation,
+    Picture,
+    PictureFile,
 )

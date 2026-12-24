@@ -17,6 +17,7 @@ import { between, clock, dateTime, fileName, fixed, images, seconds } from '../f
 import { HUB, LiveMark, OPEN_STREAM } from '../hub';
 import type { EventStream } from '../live/stream';
 import { masterKey } from '../datasets/datasets-state';
+import { DatasetPictures } from '../timeline/dataset-pictures';
 import { StateChip } from '../ui/state-chip';
 import {
   DATASET_KINDS,
@@ -39,7 +40,7 @@ import { PartialFigures } from './partial-figures';
 @Component({
   selector: 'r-dataset-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StateChip, PartialFigures],
+  imports: [RouterLink, StateChip, PartialFigures, DatasetPictures],
   template: `
     <main>
       <p class="crumb"><a routerLink="/datasets">Datasets</a> › {{ title() }}</p>
@@ -69,6 +70,8 @@ import { PartialFigures } from './partial-figures';
           }
           · <span class="mono">{{ s.dataset.dataset_id }}</span>
         </p>
+
+        <r-dataset-pictures [datasetId]="s.dataset.dataset_id" [called]="title()" [state]="s.dataset.state" />
 
         @if (relatives(); as rel) {
           <section class="card" [attr.aria-label]="rel.title">

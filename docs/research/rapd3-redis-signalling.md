@@ -46,6 +46,7 @@ body:
   run_number?, puck?, sample_position?      # copied as the beamline gives them (ADR 0013)
   session_id?:  "<record id>"              # if the sender knows it
   sample_id?:   "<record id>"
+  mount_seq?:   <the beamline's count of mounted crystals>  # added 2026-12-24
   crystal?:     "<crystal label>"
   group_name?:  "<dataset group name from the collection software>"
   header?:      { ... }                    # header values, if the sender has them
@@ -100,6 +101,28 @@ The page can show "collecting, 1,200 of 3,600 frames" with nothing processing ye
 - `started` or `complete` with no `anticipated` before it is normal; there is nothing to match.
 - A `progress` whose frame count is lower than the last one is dropped as stale.
 - Section 4 still holds: a later modification time on a complete dataset makes a new dataset.
+
+### 3.4 A picture of the crystal (added 2026-12-24)
+
+`signal.picture` carries a picture taken before a collection, with its bytes (ADR 0024). Only the first four fields and `sha256` are required.
+
+```
+type: signal.picture    v: 1    from: sender:<beamline>
+body:
+  record_id:    "<the sender_ref of its collection>"
+  beamline:     "<beamline>"
+  taken_at:     "<UTC, ISO 8601>"
+  content:      "<the JPEG or PNG, base64, at most 2 MB before encoding>"
+  sha256:       "<of the picture>"
+  point?, mount_seq?, action?, kind?, session_id?, sample_id?, series_unique_id?, name?
+  omega?, kappa?, phi?, zoom?
+  um_per_px?:   [x, y]
+  beam_px?:     [x, y]                     # where the beam goes through, from the top left
+  sample_um?:   [x, y, z]
+  dark?:        true | false
+```
+
+The hub's event is `picture.added`, with the picture's id and no picture.
 
 ## 4. Which dataset a signal is about (decided 2026-12-01, revised 2026-12-06)
 

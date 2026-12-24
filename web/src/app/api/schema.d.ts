@@ -1448,6 +1448,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{record_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Timeline
+         * @description The session's crystals, newest first; the first `most` with what was
+         *     collected from them, each collection with its processing and its pictures.
+         */
+        get: operations["read_timeline_api_v1_sessions__record_id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/{dataset_id}/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Pictures
+         * @description The pictures taken for a dataset, oldest first.
+         */
+        get: operations["dataset_pictures_api_v1_datasets__dataset_id__pictures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Pictures
+         * @description Every picture, for staff: those of no known session are found only here.
+         */
+        get: operations["list_pictures_api_v1_pictures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pictures/{picture_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Picture File
+         * @description The picture itself, as the beamline wrote it. It never changes.
+         */
+        get: operations["picture_file_api_v1_pictures__picture_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/files/{name}": {
         parameters: {
             query?: never;
@@ -1815,6 +1896,38 @@ export interface components {
             changes: components["schemas"]["Handed"][];
         };
         /**
+         * Collection
+         * @description One collection from a crystal: its dataset, its pictures, or both.
+         */
+        Collection: {
+            /** Id */
+            id: string;
+            /** At */
+            at: string;
+            /**
+             * Point
+             * @description of a multipoint record, from 0
+             */
+            point: number | null;
+            /**
+             * Action
+             * @description what it is in the beamline's word, if told
+             */
+            action: string | null;
+            /**
+             * Recorded
+             * @description whether rapd3 records its kind; not so of a raster, which has no dataset
+             */
+            recorded: boolean;
+            /** @description none if it has no dataset, or not yet */
+            processing: components["schemas"]["Processing"] | null;
+            /**
+             * Pictures
+             * @description oldest first
+             */
+            pictures: components["schemas"]["PictureOut"][];
+        };
+        /**
          * Coming
          * @description A dataset its sender says is about to be collected.
          */
@@ -1865,6 +1978,57 @@ export interface components {
              * @description how many changes wait for it
              */
             waiting: number;
+        };
+        /**
+         * CrystalOut
+         * @description A crystal while it was mounted.
+         */
+        CrystalOut: {
+            /** Id */
+            id: string;
+            /** Beamline */
+            beamline: string | null;
+            /**
+             * Mount Seq
+             * @description the beamline's count of mounts
+             */
+            mount_seq: number | null;
+            /** Sample Id */
+            sample_id: string | null;
+            /**
+             * Sample Name
+             * @description if rapd3 has the sample
+             */
+            sample_name: string | null;
+            /**
+             * Crystal
+             * @description its label at the beamline, if given
+             */
+            crystal: string | null;
+            /** Puck Name */
+            puck_name: string | null;
+            /** Puck Pos */
+            puck_pos: string | null;
+            /**
+             * Start
+             * @description its first collection
+             */
+            start: string;
+            /**
+             * End
+             * @description its last
+             */
+            end: string;
+            /**
+             * Count
+             * @description how many collections
+             */
+            count: number;
+            /**
+             * Collections
+             * @description in the order they were made; none for a crystal before those asked for
+             */
+            collections: components["schemas"]["Collection"][] | null;
         };
         /** DatabaseMember */
         DatabaseMember: {
@@ -2448,6 +2612,80 @@ export interface components {
             /** Time */
             time: string;
         };
+        /** ListedPicture */
+        ListedPicture: {
+            /** Picture Id */
+            picture_id: string;
+            /** Taken At */
+            taken_at: string;
+            /**
+             * Point
+             * @description of a multipoint record, from 0
+             */
+            point: number | null;
+            /**
+             * Omega
+             * @description degrees
+             */
+            omega: number | null;
+            /**
+             * Kappa
+             * @description degrees
+             */
+            kappa: number | null;
+            /**
+             * Phi
+             * @description degrees
+             */
+            phi: number | null;
+            /** Zoom */
+            zoom: number | null;
+            /**
+             * Um Per Px
+             * @description µm a pixel, across and down
+             */
+            um_per_px: number[] | null;
+            /**
+             * Beam Px
+             * @description where the beam goes through: pixels of the file, from its top left
+             */
+            beam_px: number[] | null;
+            /**
+             * Width
+             * @description pixels
+             */
+            width: number;
+            /**
+             * Height
+             * @description pixels
+             */
+            height: number;
+            /** Received */
+            received: string;
+            /**
+             * Record Id
+             * @description the beamline's record it was taken for
+             */
+            record_id: string;
+            /** Beamline */
+            beamline: string | null;
+            /** Session Id */
+            session_id: string | null;
+            /** Sample Id */
+            sample_id: string | null;
+            /** Mount Seq */
+            mount_seq: number | null;
+            /**
+             * Action
+             * @description what was collected, in the beamline's word
+             */
+            action: string | null;
+            /**
+             * Dark
+             * @description as the beamline marks it
+             */
+            dark: boolean | null;
+        };
         /** LocationOut */
         LocationOut: {
             /** Storage */
@@ -3002,6 +3240,71 @@ export interface components {
              * @description whether they look after its members
              */
             admin: boolean;
+        };
+        /**
+         * PictureOut
+         * @description A picture of the crystal, taken before a collection.
+         */
+        PictureOut: {
+            /** Picture Id */
+            picture_id: string;
+            /** Taken At */
+            taken_at: string;
+            /**
+             * Point
+             * @description of a multipoint record, from 0
+             */
+            point: number | null;
+            /**
+             * Omega
+             * @description degrees
+             */
+            omega: number | null;
+            /**
+             * Kappa
+             * @description degrees
+             */
+            kappa: number | null;
+            /**
+             * Phi
+             * @description degrees
+             */
+            phi: number | null;
+            /** Zoom */
+            zoom: number | null;
+            /**
+             * Um Per Px
+             * @description µm a pixel, across and down
+             */
+            um_per_px: number[] | null;
+            /**
+             * Beam Px
+             * @description where the beam goes through: pixels of the file, from its top left
+             */
+            beam_px: number[] | null;
+            /**
+             * Width
+             * @description pixels
+             */
+            width: number;
+            /**
+             * Height
+             * @description pixels
+             */
+            height: number;
+        };
+        /** PicturePage */
+        PicturePage: {
+            /**
+             * Pictures
+             * @description the last received first
+             */
+            pictures: components["schemas"]["ListedPicture"][];
+            /**
+             * Next
+             * @description the `before` of the next page; none on the last
+             */
+            next: string | null;
         };
         /** Plan */
         Plan: {
@@ -4158,6 +4461,16 @@ export interface components {
              * @description its id in rapd3
              */
             record_id: string;
+        };
+        /** Timeline */
+        Timeline: {
+            /** Session Id */
+            session_id: string;
+            /**
+             * Crystals
+             * @description every one of the session, newest first
+             */
+            crystals: components["schemas"]["CrystalOut"][];
         };
         /** UnitCell */
         UnitCell: {
@@ -7268,6 +7581,136 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_timeline_api_v1_sessions__record_id__timeline_get: {
+        parameters: {
+            query?: {
+                most?: number;
+            };
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timeline"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dataset_pictures_api_v1_datasets__dataset_id__pictures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PictureOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_pictures_api_v1_pictures_get: {
+        parameters: {
+            query?: {
+                beamline?: string | null;
+                record_id?: string | null;
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PicturePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    picture_file_api_v1_pictures__picture_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                picture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

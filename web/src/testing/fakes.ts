@@ -15,6 +15,7 @@ import type {
   NewMember,
   Now,
   PeopleQuery,
+  Picture,
   Plan,
   Processing,
   ProcessingPage,
@@ -31,6 +32,7 @@ import type {
   Share,
   SharedResult,
   Status,
+  Timeline,
   Upload,
   User,
 } from '../app/api/client';
@@ -130,6 +132,20 @@ export class FakeHub implements HubClient {
 
   async session(id: string) {
     return this.one('session', id, this.sessionsAre, (r) => r.session_id);
+  }
+
+  /** A session's timeline; one of no crystals unless given. */
+  timelineIs?: Timeline;
+  picturesAre: Picture[] = [];
+
+  async timeline(id: string, most?: number) {
+    this.asked.push(`timeline ${id} most=${most ?? ''}`);
+    if (this.failWith) throw this.failWith;
+    return { data: this.timelineIs ?? { session_id: id, crystals: [] }, seq: this.recordsSeq };
+  }
+
+  async datasetPictures() {
+    return this.picturesAre;
   }
 
   async project(id: string) {
