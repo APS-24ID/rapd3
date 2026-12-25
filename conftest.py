@@ -59,6 +59,7 @@ class MongoServer:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         (folder / "db").mkdir()
+        self.log = folder / "mongod.log"
         self.process = subprocess.Popen(
             [
                 exe,
@@ -71,9 +72,14 @@ class MongoServer:
                 "--dbpath",
                 str(folder / "db"),
                 "--logpath",
-                str(folder / "mongod.log"),
+                str(self.log),
                 "--setParameter",
                 "transactionLifetimeLimitSeconds=60",
+                # Each test's database is dropped, but mongod keeps its files open for
+                # minutes, some 90 a test: past the limit on open files, 10240 on some
+                # Macs, it dies. This closes a file 10 seconds after its last use.
+                "--setParameter",
+                "wiredTigerFileHandleCloseIdleTime=10",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -100,6 +106,15 @@ class MongoServer:
         admin.close()
         self.url = f"mongodb://127.0.0.1:{self.port}/?replicaSet=rs0"
 
+    def check(self):
+        """Ends the run if mongod has died: every later test would wait 30 s and fail."""
+        code = self.process.poll()
+        if code is not None:
+            lines = self.log.read_text(errors="replace").splitlines()
+            bad = [line[:600] for line in lines if '"s":"E"' in line or '"s":"F"' in line]
+            said = "\n".join(bad[:5] or lines[-5:])
+            pytest.exit(f"mongod died during the tests (exit {code}). Its log:\n{said}", 1)
+
     def stop(self):
         self.process.terminate()
         self.process.wait(30)
@@ -119,6 +134,7 @@ def mongo_database(mongod, monkeypatch):
 
     from pymongo import MongoClient
 
+    mongod.check()
     name = f"t{uuid.uuid4().hex[:12]}"
     monkeypatch.setenv("RAPD3_MONGO", mongod.url)
     monkeypatch.setenv("RAPD3_MONGO_DATABASE", name)
