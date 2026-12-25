@@ -8,10 +8,11 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from rapd3.contract.summaries import validate_summary
 from rapd3.runner.job import run_job
-from rapd3_pipelines.mxi_characterise import MxiCharacterise
+from rapd3_pipelines.mxi_characterise import Hardware, MxiCharacterise, Settings
 from rapd3_pipelines.mxi_characterise.strategy import best_setting, move_beam, same_cell
 from rapd3_pipelines.wrappers.dials import read_experiment
 
@@ -115,6 +116,22 @@ def test_the_site_s_limits_and_beam_centre_are_used(programs, tmp_path):
     assert "--max-time 0" in planned and "--space-group P41212" in planned
     wedge = json.loads((tmp_path / "work" / "strategy" / "wedge1.expt").read_text())
     assert read_experiment(wedge)["beam_centre"] == pytest.approx([151.0, 158.5])
+
+
+def test_a_limit_the_site_guessed_is_used_and_still_named(programs, tmp_path):
+    hardware = {"distance_limits": [120, 900], "min_exposure": 0.01, "max_time": 0}
+    done = run(tmp_path, hardware=hardware | {"guessed": ["max_time", "distance_limits"]})
+    assert done.document["summary"]["strategy"]["assumed_limits"] == [
+        k for k in LIMITS if k != "min_exposure"
+    ]
+    (planned,) = calls(tmp_path, "rapd3-strategy")
+    assert "--distance-limits 120 900" in planned and "--max-time 0" in planned
+
+
+def test_every_limit_can_be_marked_as_guessed():
+    assert {*Hardware.model_fields} - {"guessed"} == {*Settings.hardware_names()}
+    with pytest.raises(ValidationError):
+        Hardware(guessed=["max_sped"])
 
 
 @pytest.mark.parametrize("together", [None, [0.95, 0.6]])

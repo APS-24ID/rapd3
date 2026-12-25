@@ -269,8 +269,8 @@ class Strategy(Model):
     from_images: list[int] = Field(min_length=1, description="the images it was planned from")
     assumed_limits: list[str] = Field(
         default_factory=list,
-        description="the beamline's limits the site did not give, so guessed: with any, the "
-        "plan is not one to collect by",
+        description="the beamline's limits that are guesses, not given by the site or given as "
+        "guesses: with any, the plan is not one to collect by",
     )
     notes: list[str] = Field(default_factory=list)
 

@@ -248,7 +248,7 @@ describe('the result page', () => {
     expect(part('Strategy').querySelector('.note.problem')).toBeNull();
     const guessed = await shown({ assumed_limits: ['distance_limits', 'max_time'] });
     expect(guessed.part('Strategy').querySelector('.note.problem')?.textContent).toContain(
-      'guessed the detector distance, longest collection',
+      'these are guesses: detector distance, longest collection',
     );
   });
 

@@ -288,7 +288,7 @@ def _collection(p: dict) -> dict:
 def summary(found: dict, bravais: str, images: list[int], st) -> dict:
     """rapd3-strategy's plan as the contract has it: transmission and completeness in
     percent."""
-    given = st.hardware.model_dump(exclude_none=True) if st.hardware else {}
+    confirmed = st.hardware.confirmed() if st.hardware else set()
     plans = found["plans"]
     # What the plans themselves say is not said again for the whole.
     said = {n for p in plans.values() for n in p.get("notes") or []}
@@ -298,7 +298,7 @@ def summary(found: dict, bravais: str, images: list[int], st) -> dict:
         "point_group": plans["native"]["symmetry"],
         "lattice": bravais,
         "from_images": images,
-        "assumed_limits": [k for k in type(st).hardware_names() if k not in given],
+        "assumed_limits": [k for k in type(st).hardware_names() if k not in confirmed],
         "notes": [w for w in found.get("warnings") or [] if w not in said],
     }
 

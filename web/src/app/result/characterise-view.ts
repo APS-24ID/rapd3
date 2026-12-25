@@ -137,8 +137,8 @@ export function angles(cell: Cell): string {
           @if (s.strategy; as t) {
             @if (t.assumed_limits?.length) {
               <p class="note problem" role="status">
-                Not a plan to collect by yet: rapd3 has not been given this beamline’s own limits, and
-                guessed the {{ limits(t.assumed_limits) }}.
+                Not a plan to collect by yet: some of this beamline’s limits have not been confirmed, and
+                these are guesses: {{ limits(t.assumed_limits) }}.
               </p>
             }
             <div class="tb" style="margin-top: 10px">
