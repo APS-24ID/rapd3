@@ -6,8 +6,11 @@ planner rule; the master's own when absent), its spots found, and indexed on its
 own: on today's pairs mxi indexes the first image of each well and the two together
 unreliably, so the lattice is the one of the wedge that indexes the most spots. The
 lattice's Bravais type and alternatives come from the cell's metric symmetry; no
-space group, which needs intensities. A strategy joins later, once mxi integrates
-one-image wedges.
+space group, which needs intensities.
+
+With a lattice, DIALS integrates the images and rapd3-strategy plans a collection from
+them (ADR 0025), where both are installed. `strategy_missing` says why there is no plan;
+the lattice stands without one.
 
 The crystal saying no (no spots, too few, no lattice) ends the job `negative` with
 the images' spots kept; mxi crashing or the images unreadable ends it `failed`.
@@ -21,6 +24,8 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.runner.pipeline import Context, Failed, Negative, OutFile, Output
+from rapd3.runner.programs import ProgramError
+from rapd3_pipelines.mxi_characterise import strategy as planning
 from rapd3_pipelines.mxi_characterise import summary as s
 from rapd3_pipelines.mxi_characterise.wedges import (
     NoAngles,
@@ -30,9 +35,25 @@ from rapd3_pipelines.mxi_characterise.wedges import (
     image_numbers,
 )
 from rapd3_pipelines.mxi_reduce import GPU_BITS, frame_bits
+from rapd3_pipelines.wrappers.dials import Dials, DialsError
 from rapd3_pipelines.wrappers.mxi import Mxi, MxiError, read_summary
 
+NOT_A_SCAN = re.compile(r"not a rotation scan", re.I)
 UNREADABLE = re.compile(r"could(?: not)? be read|cannot be read|could not (?:open|read)", re.I)
+
+
+class Hardware(BaseModel):
+    """The beamline's limits, which a plan keeps to. One left out is rapd3-strategy's
+    own guess, and the summary names it (`assumed_limits`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    distance_limits: tuple[float, float] | None = Field(None, description="mm, least and most")
+    min_exposure: float | None = Field(None, gt=0, description="seconds an image")
+    max_speed: float | None = Field(None, gt=0, description="the goniometer's, degrees a second")
+    min_transmission: float | None = Field(None, gt=0, le=100, description="percent")
+    min_oscillation: float | None = Field(None, gt=0, description="degrees an image")
+    max_time: float | None = Field(None, ge=0, description="seconds a collection; 0 for no limit")
 
 
 class Settings(BaseModel):
@@ -60,11 +81,22 @@ class Settings(BaseModel):
     min_fraction: float = Field(
         0.5, gt=0, le=1, description="the least fraction of its wedge's spots a lattice indexes"
     )
+    strategy: bool = Field(True, description="plan a collection, where DIALS can integrate")
+    beam_centre: tuple[float, float] | None = Field(
+        None,
+        description="where the beam meets the detector for the strategy, mm along its fast and "
+        "slow axes; unset, the image file's, which two thin wedges need right to within 0.2 mm",
+    )
+    hardware: Hardware | None = Field(None, description="the beamline's limits, for the strategy")
+
+    @staticmethod
+    def hardware_names() -> list[str]:
+        return list(Hardware.model_fields)
 
 
 class MxiCharacterise:
     name: ClassVar[str] = "mxi-characterise"
-    version: ClassVar[str] = "1.0.0"
+    version: ClassVar[str] = "1.1.0"
     question: ClassVar[str] = "characterise"
     summary_version: ClassVar[str] = "characterise/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -91,7 +123,7 @@ class MxiCharacterise:
         try:
             imported = mxi.import_(d.master, d.first, d.last, output="imported.expt")
         except MxiError as error:
-            raise Failed("mxi import", error.reason) from None
+            imported = self._import_one_image(ctx, st, error)
         listed = json.loads(imported.read_text())
         wedges, angles_from = st.wedges, "signal"
         if not wedges:
@@ -187,16 +219,39 @@ class MxiCharacterise:
             raise Negative(
                 "could_not_index", "mxi index gave no cell.", summary(indexed), files=log()
             )
+        found = {"lattice": lattice, "resolution_estimate": s.resolution_estimate(step)}
+        if not st.strategy:
+            return Output(summary=summary(indexed, **found), files=log())
+        ctx.progress("index", summary(indexed, **found))  # shown while the plan is made
+        planned = planning.plan(ctx, st, wedges, spots, step["cell"])
+        found |= {"strategy": planned.strategy, "strategy_missing": planned.missing}
         return Output(
-            summary=summary(
-                indexed, lattice=lattice, resolution_estimate=s.resolution_estimate(step)
-            ),
-            files=log(),
+            summary=summary(indexed, **found),
+            files=[OutFile("log", write_log(ctx, planned.logs), "text")],
         )
 
+    def _import_one_image(self, ctx: Context, st: Settings, error: MxiError) -> Path:
+        """mxi refuses a master of one image, which has no rotation to read. DIALS's
+        import, told the rotation, writes the same list, which mxi goes on from."""
+        failed = Failed("mxi import", error.reason)
+        d = ctx.dataset
+        if not (NOT_A_SCAN.search(error.reason) and st.wedges and d.first == d.last):
+            raise failed from None
+        dials = Dials(ctx.runner, folder=ctx.workdir, threads=ctx.threads)
+        if dials.version is None:
+            raise Failed(
+                "mxi import",
+                f"{error.reason}; a snapshot of one image needs DIALS, which is not installed",
+            ) from None
+        try:
+            planning.import_wedge(dials, d.master, st.wedges[0], [d.first, d.last], "imported.expt")
+        except (DialsError, ProgramError) as other:
+            raise Failed("dials import", str(other)) from None
+        return ctx.workdir / "imported.expt"
 
-def write_log(ctx: Context) -> Path:
-    """Every mxi step's log, in the order the steps ran, as one UTF-8 file."""
+
+def write_log(ctx: Context, more: list[tuple[str, Path]] = ()) -> Path:
+    """Every mxi step's log, in the order the steps ran, then `more`, as one UTF-8 file."""
     log = ctx.workdir / "mxi.log"
     parts = []
     for call in ctx.runner.calls:
@@ -204,5 +259,8 @@ def write_log(ctx: Context) -> Path:
         if call.name == "mxi" and path.is_file():
             parts.append(f"==== {' '.join(call.command[1:2])} {path.name}\n")
             parts.append(path.read_text(errors="replace"))
+    for title, path in more:
+        parts.append(f"==== {title}\n")
+        parts.append(path.read_text(errors="replace"))
     log.write_text("".join(parts))
     return log

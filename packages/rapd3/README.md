@@ -222,7 +222,22 @@ rapd3: `reduce-when-complete`, `characterise-when-complete`, `dimple-after-reduc
 `compare-integrations`, which queues the other integrations of a run at priority −10 when
 its standard one ends (ADR 0024), for pipelines some worker takes by name in `--takes`;
 `--min-priority 0` keeps a worker from them;
-`--without-rule NAME` turns one off, and may be repeated.
+`--without-rule NAME` turns one off, and may be repeated. `--rule-options FILE` gives the
+site's options for them, as TOML with a table for each rule; a rule's `settings` go to the
+jobs it proposes. A beamline's own values for a snapshot's strategy (ADR 0025), for example:
+
+```toml
+[characterise-when-complete.settings]
+beam_centre = [155.0, 163.0]          # mm along the detector's fast and slow axes
+
+[characterise-when-complete.settings.hardware]
+distance_limits = [150, 1000]         # mm
+min_exposure = 0.005                  # seconds an image
+max_speed = 90                        # degrees a second
+min_transmission = 0.1                # percent
+min_oscillation = 0.05                # degrees
+max_time = 300                        # seconds a collection
+```
 
 **Signals from a beamline.** A site's sender adds a `signal.dataset` to the
 `signals` stream for each change in a collection (signalling note, section 3),

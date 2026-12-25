@@ -34,6 +34,53 @@ export interface Lattice {
   from_images: number[];
 }
 
+/** One collection a strategy proposes, and what it is predicted to give. */
+export interface CollectionPlan {
+  start: number;
+  range: number;
+  oscillation: number;
+  images: number;
+  /** seconds an image */
+  exposure: number;
+  /** percent */
+  transmission: number;
+  /** mm */
+  distance: number;
+  /** seconds in all */
+  time: number;
+  /** Å, where CC½ falls to 0.3 */
+  d_cc_half?: number | null;
+  /** Å, where ⟨I/σ⟩ falls to 2 */
+  d_i_over_sigma?: number | null;
+  completeness?: number | null;
+  anom_completeness?: number | null;
+  multiplicity?: number | null;
+  limited_by?: string[];
+  notes?: string[];
+}
+
+/** How to collect from the crystal, planned from the snapshot (ADR 0025). */
+export interface Strategy {
+  native: CollectionPlan;
+  anomalous: CollectionPlan;
+  /** the symmetry the range is planned for */
+  point_group: string;
+  lattice: string;
+  from_images: number[];
+  /** the beamline's limits the site did not give, so guessed */
+  assumed_limits?: string[];
+  notes?: string[];
+}
+
+export const LIMITS: Record<string, string> = {
+  distance_limits: 'detector distance',
+  min_exposure: 'shortest exposure',
+  max_speed: 'goniometer speed',
+  min_transmission: 'lowest transmission',
+  min_oscillation: 'finest image width',
+  max_time: 'longest collection',
+};
+
 export interface Characterise1 {
   images?: SnapshotImage[];
   lattice?: Lattice | null;
@@ -41,6 +88,9 @@ export interface Characterise1 {
   mosaicity?: number | null;
   /** signal: the collection's angles; master: the master file's, a pair read as 90° apart */
   angles_from?: 'signal' | 'master' | null;
+  strategy?: Strategy | null;
+  /** why there is none */
+  strategy_missing?: string | null;
   negative?: { reason: string; message: string } | null;
   extras?: Record<string, unknown>;
 }

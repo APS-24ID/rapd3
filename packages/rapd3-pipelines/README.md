@@ -62,8 +62,17 @@ Run on each snapshot a sender signals as complete, by the planner rule
   lattice is that of the wedge with the most spots indexed, and must index at least half
   of them (`min_fraction`).
 - The summary: each image's angle, spots and spots indexed; the cell, its Bravais lattice
-  and the others it fits; and a resolution estimate. There is no space group, and no
-  strategy yet.
+  and the others it fits; and a resolution estimate. There is no space group.
+- The strategy ([ADR 0025](../../docs/adr/0025-dials-integrates-a-snapshot-for-its-strategy.md)):
+  with a lattice found, DIALS indexes and integrates the images and
+  [rapd3-strategy](https://github.com/APS-24ID/rapd3-strategy) plans a native and an
+  anomalous collection. It needs `dials.version` and `rapd3-strategy` on the worker's PATH,
+  and the `exposure` and `transmission` the sender gave. Without a plan the job still
+  succeeds, and `strategy_missing` says why. `strategy` set to false leaves it out.
+- `beam_centre` (mm along the detector's fast and slow axes) is where the beam really
+  meets the detector, if the image files have it wrong. `hardware` is the beamline's limits;
+  those not given are guessed, and named in the strategy's `assumed_limits`.
+- A snapshot of one image, which mxi cannot import, is imported by DIALS.
 - Negative answers: `no_diffraction`, `too_few_spots` and `could_not_index`. The only file
   is `log`.
 

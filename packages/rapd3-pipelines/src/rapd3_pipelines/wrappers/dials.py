@@ -88,8 +88,11 @@ class DialsError(Exception):
     """A step stopped: which, its reason, and the contract's negative reason if that is
     what it amounts to."""
 
-    def __init__(self, step: str, reason: str, negative: str | None = None):
+    def __init__(
+        self, step: str, reason: str, negative: str | None = None, *, stopped: bool = False
+    ):
         super().__init__(f"dials.{step}: {reason}")
+        self.stopped = stopped  # it ended by itself, rather than killed or writing nothing
         self.step = step
         self.reason = reason
         self.negative = negative
@@ -135,17 +138,25 @@ class Dials:
             return None
         return parse_version(done.stdout + "\n" + done.stderr)
 
-    def run(self, step: str, *args: str, writes: str, threaded: bool = False) -> str:
-        """Run `dials.<step>`, which is to write the file `writes`; what it printed."""
+    def run(
+        self,
+        step: str,
+        *args: str,
+        writes: str,
+        threaded: bool = False,
+        label: str | None = None,
+    ) -> str:
+        """Run `dials.<step>`, which is to write the file `writes`; what it printed. A
+        `label` keeps the logs of a step run more than once apart."""
         command = [f"dials.{step}", *args]
         if threaded and self.threads:
             command.append(f"nproc={self.threads}")
-        name = f"dials.{step}.out"
+        name = f"dials.{step}.{label}.out" if label else f"dials.{step}.out"
         call = self.runner.run(
             command, log_name=name, version=self.version, cwd=self.folder, env=self.env
         )
         log = Path(call.log)
-        self.logs.append((f"dials.{step}", log))
+        self.logs.append((f"dials.{step} {label}" if label else f"dials.{step}", log))
         text = log.read_text(errors="replace")
         if call.ok and (self.folder / writes).is_file():
             return text
@@ -154,7 +165,8 @@ class Dials:
         if call.ok:
             reason = f"finished but wrote no {writes}"
         patterns = () if killed else NEGATIVE.get(step, ())
-        raise DialsError(step, reason, next((n for p, n in patterns if p.search(text)), None))
+        negative = next((n for p, n in patterns if p.search(text)), None)
+        raise DialsError(step, reason, negative, stopped=not (call.ok or killed))
 
     def json(self, name: str) -> dict:
         return json.loads((self.folder / name).read_text())
@@ -303,8 +315,11 @@ def read_experiment(expt: dict) -> dict:
 
 def fraction_indexed(index_log: str) -> float | None:
     """The spots given an index, of all of them, from DIALS's last table of them."""
+    return next(iter(fractions_indexed(index_log, 1)), None)
+
+
+def fractions_indexed(index_log: str, sweeps: int) -> list[float]:
+    """The same for each of the sweeps indexed together, which are the last table's rows."""
     rows = re.findall(r"^\|\s+\d+ \|\s+(\d+) \|\s+(\d+) \|\s+[\d.]+ \|", index_log, re.M)
-    if not rows:
-        return None
-    indexed, not_indexed = map(int, rows[-1])
-    return indexed / (indexed + not_indexed) if indexed + not_indexed else None
+    counts = [(int(a), int(b)) for a, b in rows[-sweeps:]]
+    return [a / (a + b) for a, b in counts if a + b]

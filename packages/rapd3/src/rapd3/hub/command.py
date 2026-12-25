@@ -53,7 +53,7 @@ from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.store import LockLost, StoreError, open_store, remember
 from rapd3.ids import new_id
 from rapd3.outlet.outlet import BEAT as OUTLET_BEAT
-from rapd3.planner import start_planner
+from rapd3.planner import RuleOptionsError, read_options, start_planner
 from rapd3.runner.command import _setting
 from rapd3.worker import Worker
 
@@ -250,6 +250,12 @@ def add_parsers(commands, worker_commands) -> None:
         metavar="NAME",
         help="do not run this planner rule (such as dimple-after-reduce, or "
         "compare-integrations); may be repeated",
+    )
+    start.add_argument(
+        "--rule-options",
+        type=Path,
+        metavar="FILE",
+        help="the site's options for the planner rules: TOML, a table for each rule by name",
     )
     start.add_argument(
         "--hold-priority",
@@ -560,6 +566,11 @@ def main_start(args: argparse.Namespace) -> int:
     if refused:
         print(f"rapd3 start: {refused}", file=sys.stderr)
         return 2
+    try:
+        rule_options = read_options(args.rule_options) if args.rule_options else None
+    except RuleOptionsError as error:
+        print(f"rapd3 start: --rule-options: {error}", file=sys.stderr)
+        return 2
     place = Place(args.data)
     _logging(None if args.no_log_file else place.data / "logs" / "hub.log")
     try:
@@ -593,7 +604,7 @@ def main_start(args: argparse.Namespace) -> int:
         print(f"rapd3 start: the database: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
     bus.set_key(LOCK, me, 15)
-    planner = start_planner(hub, without=args.without_rule)
+    planner = start_planner(hub, without=args.without_rule, options=rule_options)
     logging.getLogger(__name__).info(
         "planner rules: %s", ", ".join(r.name for r, _ in planner.rules) or "none"
     )

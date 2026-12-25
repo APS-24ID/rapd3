@@ -324,8 +324,28 @@ export function characteriseSummary(): Record<string, unknown> {
     resolution_estimate: { d: 1.98, method: 'spot extent (mxi index)' },
     mosaicity: null,
     angles_from: 'signal',
+    strategy: null,
+    strategy_missing: 'DIALS is not installed on this worker.',
     negative: null,
     extras: {},
+  };
+}
+
+/** A `characterise/1` strategy, as the contract writes it. */
+export function strategy(): Record<string, unknown> {
+  const plan = (over: object) => ({
+    start: 211, range: 94, oscillation: 0.1, images: 940, exposure: 0.02, transmission: 6.25,
+    distance: 173, time: 18.8, d_cc_half: 1.52, d_i_over_sigma: 1.6, completeness: 99.6,
+    anom_completeness: 92.7, multiplicity: 3.5, limited_by: ['multiplicity aim'], notes: [], ...over,
+  });
+  return {
+    native: plan({}),
+    anomalous: plan({ range: 360, images: 3600, multiplicity: 12.2, d_cc_half: null }),
+    point_group: '4',
+    lattice: 'tP',
+    from_images: [1, 2],
+    assumed_limits: [],
+    notes: ['no flux: no dose is computed'],
   };
 }
 
