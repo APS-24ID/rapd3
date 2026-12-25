@@ -418,6 +418,7 @@ class SentinelCluster:
             for i in (1, 2)
         ]
         self.sentinels = []
+        self.log_files = [folder / f"s{i}" / "sentinel.log" for i in range(3)]
         for i in range(3):
             port = _free_port()
             conf = _mkdir(folder / f"s{i}") / "sentinel.conf"
@@ -444,8 +445,10 @@ class SentinelCluster:
                 f"sentinel monitor {MASTER} 127.0.0.1 {first.port} 2\n"
                 # Long enough that a busy machine's slow answer is not taken for a
                 # dead master: at 500 ms a second failover could follow the first,
-                # losing what had been written in between.
-                f"sentinel down-after-milliseconds {MASTER} 3000\n"
+                # losing what had been written in between. Sentinel also refuses replicas
+                # cut off for some ten times this long, and one held up for 2 s does
+                # nothing for 30 s: at 3000 it then found no replica to promote, ever.
+                f"sentinel down-after-milliseconds {MASTER} 5000\n"
                 f"sentinel failover-timeout {MASTER} 8000\n"
                 f"sentinel parallel-syncs {MASTER} 2\n"
             )
@@ -545,7 +548,9 @@ class SentinelCluster:
             self.server_at(old).stop(kill=True)
         else:
             self._sentinel(self.sentinels[0][0]).execute_command("SENTINEL", "FAILOVER", MASTER)
-        deadline = time.monotonic() + 30
+        # Some 8 s as a rule. A Sentinel that a busy machine held up for 2 s does nothing
+        # for the next 30, and split votes are held again only after 16.
+        deadline = time.monotonic() + 90
         while True:
             try:
                 new = self.master_port()
@@ -554,12 +559,18 @@ class SentinelCluster:
             except Exception:
                 pass
             if time.monotonic() > deadline:
-                raise RuntimeError("no failover")
+                raise RuntimeError(f"no failover in 90 s; the Sentinels' logs:\n{self.logs()}")
             time.sleep(0.05)
         if kill:
             time.sleep(down_s)
             self.server_at(old).start()
         return new
+
+    def logs(self) -> str:
+        """The end of each Sentinel's log."""
+        return "\n\n".join(
+            "\n".join(log.read_text(errors="replace").splitlines()[-15:]) for log in self.log_files
+        )
 
     def run_everywhere(self, lines: list[str]) -> None:
         """Run commands as an administrator does, in redis-cli on every server."""
