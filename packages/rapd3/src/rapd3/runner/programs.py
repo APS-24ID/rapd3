@@ -190,7 +190,14 @@ def _wait(
 def probe_version(command: list[str], parse: Callable[[str], str | None]) -> str | None:
     """Ask a program its version; None if it cannot say."""
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+        done = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired):
         return None
     return parse((done.stdout + done.stderr).strip())

@@ -1,3 +1,4 @@
+import os
 import sys
 import threading
 import time
@@ -8,6 +9,7 @@ import pytest
 from rapd3.contract.verify import verify
 from rapd3.hub import FINAL, Hub, JobStateError, NotFound, open_store
 from rapd3.hub.dispatch import Dispatcher
+from rapd3.runner.programs import probe_version
 from rapd3.worker import Worker
 
 PERSON = {"kind": "person", "id": "u1"}
@@ -132,6 +134,39 @@ def test_a_worker_runs_a_job_and_the_hub_records_its_result(place, running, nxmx
     assert stream == [f"event.{k}" for k in kinds]
     _until(dispatcher, lambda: hub.worker("w1").state == "idle")
     assert bus.pending("w1", "jobs:w1") == []  # acknowledged once recorded
+
+
+@pytest.fixture
+def own_input():
+    """This process with an input of its own, as one started from a terminal has."""
+    kept, (end, other) = os.dup(0), os.pipe()
+    os.dup2(end, 0)
+    yield
+    os.dup2(kept, 0)
+    for fd in (kept, end, other):
+        os.close(fd)
+
+
+NO_INPUT = "import os; assert os.path.samestat(os.fstat(0), os.stat(os.devnull)), 'an input'"
+
+
+def test_a_job_is_not_given_the_worker_s_input(place, running, nxmx, own_input, tmp_path):
+    hub, bus, results, dispatcher, _ = place
+    hub.add_worker("w1")
+    checked = tmp_path / "checked.py"
+    checked.write_text(
+        f"{NO_INPUT}\nimport runpy, sys\nsys.argv = sys.argv[1:]\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+    running(_worker(bus, results, command=[sys.executable, str(checked), STUB_RUN[1]]))
+    job = _queue(hub, nxmx)
+    _until(dispatcher, lambda: _state(hub, job) in FINAL)
+    assert hub.job(job.id).state == "succeeded", hub.job(job.id).reason
+
+
+def test_a_program_asked_its_version_is_not_given_the_worker_s_input(own_input):
+    asked = [sys.executable, "-c", f"{NO_INPUT}; print('1.2')"]
+    assert probe_version(asked, lambda said: said) == "1.2"
 
 
 def test_a_negative_answer_and_a_failure_come_back(place, running, nxmx):
