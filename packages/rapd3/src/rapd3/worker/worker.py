@@ -303,6 +303,9 @@ class Worker:
         with open(workdir.parent / f"{workdir.name}.out", "w") as out:
             child = subprocess.Popen(
                 command,
+                # Not the worker's own: that may be a terminal that has since closed,
+                # and no Python starts with it.
+                stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
