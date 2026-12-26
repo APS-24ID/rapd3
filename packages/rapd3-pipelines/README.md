@@ -71,7 +71,9 @@ Run on each snapshot a sender signals as complete, by the planner rule
   succeeds, and `strategy_missing` says why. `strategy` set to false leaves it out.
 - `beam_centre` (mm along the detector's fast and slow axes) is where the beam really
   meets the detector, if the image files have it wrong. `hardware` is the beamline's limits;
-  those not given are guessed, and named in the strategy's `assumed_limits`.
+  those not given are guessed, and named in the strategy's `assumed_limits`. A limit given
+  but not yet confirmed is named in `hardware.guessed`: the plan keeps to it, and
+  `assumed_limits` still names it.
 - A snapshot of one image, which mxi cannot import, is imported by DIALS.
 - Negative answers: `no_diffraction`, `too_few_spots` and `could_not_index`. The only file
   is `log`.

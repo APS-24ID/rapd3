@@ -67,7 +67,7 @@ export interface Strategy {
   point_group: string;
   lattice: string;
   from_images: number[];
-  /** the beamline's limits the site did not give, so guessed */
+  /** the beamline's limits that are guesses: not given by the site, or given as guesses */
   assumed_limits?: string[];
   notes?: string[];
 }

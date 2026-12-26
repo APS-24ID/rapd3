@@ -237,7 +237,11 @@ max_speed = 90                        # degrees a second
 min_transmission = 0.1                # percent
 min_oscillation = 0.05                # degrees
 max_time = 300                        # seconds a collection
+guessed = ["max_speed", "max_time"]   # given above, but not confirmed
 ```
+
+The plans use the limits named in `guessed`, and the website still warns that they are
+guesses. Take each out once it is confirmed.
 
 **Signals from a beamline.** A site's sender adds a `signal.dataset` to the
 `signals` stream for each change in a collection (signalling note, section 3),

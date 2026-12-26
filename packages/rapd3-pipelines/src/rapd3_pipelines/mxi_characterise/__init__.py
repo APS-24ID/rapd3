@@ -19,7 +19,7 @@ the images' spots kept; mxi crashing or the images unreadable ends it `failed`.
 import json
 import re
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -42,9 +42,20 @@ NOT_A_SCAN = re.compile(r"not a rotation scan", re.I)
 UNREADABLE = re.compile(r"could(?: not)? be read|cannot be read|could not (?:open|read)", re.I)
 
 
+Limit = Literal[
+    "distance_limits",
+    "min_exposure",
+    "max_speed",
+    "min_transmission",
+    "min_oscillation",
+    "max_time",
+]
+
+
 class Hardware(BaseModel):
     """The beamline's limits, which a plan keeps to. One left out is rapd3-strategy's
-    own guess, and the summary names it (`assumed_limits`)."""
+    own guess; one named in `guessed` is used, but is the site's guess. The summary
+    names both (`assumed_limits`)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -54,6 +65,13 @@ class Hardware(BaseModel):
     min_transmission: float | None = Field(None, gt=0, le=100, description="percent")
     min_oscillation: float | None = Field(None, gt=0, description="degrees an image")
     max_time: float | None = Field(None, ge=0, description="seconds a collection; 0 for no limit")
+    guessed: list[Limit] = Field(
+        default_factory=list, description="the limits given here that nobody has confirmed"
+    )
+
+    def confirmed(self) -> set[str]:
+        """The limits given as the beamline's own."""
+        return self.model_dump(exclude_none=True).keys() - {"guessed", *self.guessed}
 
 
 class Settings(BaseModel):
@@ -91,12 +109,12 @@ class Settings(BaseModel):
 
     @staticmethod
     def hardware_names() -> list[str]:
-        return list(Hardware.model_fields)
+        return list(get_args(Limit))
 
 
 class MxiCharacterise:
     name: ClassVar[str] = "mxi-characterise"
-    version: ClassVar[str] = "1.1.0"
+    version: ClassVar[str] = "1.2.0"
     question: ClassVar[str] = "characterise"
     summary_version: ClassVar[str] = "characterise/1"
     Settings: ClassVar[type[BaseModel]] = Settings
