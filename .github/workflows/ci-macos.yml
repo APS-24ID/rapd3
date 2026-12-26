@@ -18,3 +18,4 @@ jobs:
     with:
       os: macos-latest
       python: "3.13"
+      minutes: 60 # a run took 22 to 24 in December 2026
