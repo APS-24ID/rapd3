@@ -142,12 +142,17 @@ always before upgrading rapd3, which moves documents to a new shape when the hub
 next starts and cannot move them back. A worker needs no MongoDB.
 
 To keep it running, put `rapd3 service install --now --` before the command as you would
-type it. It becomes a service of your user (a launchd agent on macOS, a systemd user unit
-on Linux), started at login, or at boot on Linux once an administrator allows it:
+type it. It becomes a service that runs as you and starts at boot: a systemd user unit on
+Linux, once an administrator allows it, or a launchd daemon on macOS, which an administrator
+puts in place with the commands it prints. On your own Mac, `--at-login`
+starts it when you log in instead, with no administrator:
 
 ```bash
 rapd3 service show -- start --gpu           # what it would install
 rapd3 service install --now -- start --gpu  # write it and start it
+rapd3 service status                        # whether each service is running
+rapd3 service restart hub                   # as after an upgrade
+rapd3 service logs hub -f                   # follow its log
 rapd3 service uninstall hub --now           # stop it and remove it
 ```
 

@@ -15,6 +15,9 @@ The job's folder is `<results>/<dataset id>/<job id>.<attempt>`, in the storage
 location `results`, which the hub reads. A worker that cannot write there
 (`upload_to`) sends each file to the hub over HTTP before reporting, and the
 result names them as held by the hub.
+
+It names to the hub only the storage it can read just then, and looks again every
+`storage_s`, so it is given no job whose images are not mounted yet.
 """
 
 import json
@@ -31,9 +34,11 @@ from pathlib import Path
 
 from rapd3.bus import Bus, Message
 from rapd3.hub.client import HubClient
+from rapd3.hub.files import PROJECTS
 from rapd3.runner.pipeline import find_pipeline, installed
 from rapd3.runner.programs import program_env
 from rapd3.worker.probe import capabilities
+from rapd3.worker.storage import Storage
 
 log = logging.getLogger(__name__)
 
@@ -67,11 +72,15 @@ class Worker:
         fetch_from: HubClient | None = None,
         find: Callable[[str], type] = find_pipeline,
         reprobe_s: float = 3600.0,
+        storage_s: float = 10.0,
     ):
         self.name, self.bus = name, bus
         self.results_root = Path(results_root).resolve()
         self.takes = takes
         self.storage = storage if storage is not None else {"local": "/"}
+        # rapd3's own folder of project files may be empty; only images are looked for.
+        self.images = Storage({k: v for k, v in self.storage.items() if k != PROJECTS})
+        self.storage_s, self.looked_at = storage_s, 0.0
         self.threads, self.gpu, self.rank, self.min_priority = threads, gpu, rank, min_priority
         self.heartbeat_s, self.expiry_s = heartbeat_s, expiry_s
         self.resend_s, self.stop_grace_s = resend_s, stop_grace_s
@@ -112,6 +121,19 @@ class Worker:
             log.warning("cannot take %s: %s", name, reason)
         return changed
 
+    def look(self) -> bool:
+        """Find which storage can be read, now; whether that changed since the last look."""
+        before = self.images.unread
+        changed = self.images.look()
+        self.looked_at = time.monotonic()
+        for name, why in self.images.unread.items():
+            if name not in before:
+                log.warning("cannot read %s: %s", name, why)
+        for name in before:
+            if name not in self.images.unread:
+                log.info("can read %s again", name)
+        return changed
+
     def pipelines(self) -> list[str]:
         """The pipelines it takes and can run, as last probed."""
         if self.found is None:
@@ -128,7 +150,8 @@ class Worker:
             "cannot": cannot,
             "host": socket.gethostname().split(".")[0],
             "has": {"cores": os.cpu_count(), "gpu": self.gpu, "programs": programs},
-            "storage": self.storage,
+            "storage": {k: v for k, v in self.storage.items() if k not in self.images.unread},
+            "unread": self.images.unread,
             "rank": self.rank,
             "min_priority": self.min_priority,
             "abandoned": abandoned or [],
@@ -168,6 +191,7 @@ class Worker:
     def _serve(self, stop: threading.Event) -> None:
         self._beat_once()
         self.probe()
+        self.look()
         self._send("worker.ready", self.ready_body(self._abandon()))
         log.info("worker %s ready for %s", self.name, ", ".join(self.pipelines()) or "nothing")
         while not stop.is_set():
@@ -181,6 +205,9 @@ class Worker:
                     self.bus.ack(self.name, self.control, message.entry_id)
             if time.monotonic() - self.probed_at >= self.reprobe_s and self.probe():
                 log.info("its programs changed; telling the hub")
+                self._send("worker.ready", self.ready_body())
+            if time.monotonic() - self.looked_at >= self.storage_s and self.look():
+                log.info("the storage it can read changed; telling the hub")
                 self._send("worker.ready", self.ready_body())
         self._send("worker.stopping", {"giving_up": False})
         self.bus.delete_key(f"hb:{self.name}")
@@ -219,10 +246,16 @@ class Worker:
         job_id, attempt = offer["job_id"], offer["attempt"]
         ids = {"job_id": job_id, "attempt": attempt}
         dataset = (offer.get("inputs") or {}).get("dataset")
+        reason = None
         if offer["pipeline"] not in self.pipelines() or (
             dataset and dataset["storage"] not in self.storage
         ):
-            self._send("job.refused", ids | {"reason": "cannot run it here"})
+            reason = "cannot run it here"
+        elif dataset:
+            self.look()
+            reason = self.images.unread.get(dataset["storage"])
+        if reason:
+            self._send("job.refused", ids | {"reason": reason})
             self.bus.ack(self.name, self.jobs, message.entry_id)
             return
         self._hold(f"{job_id}:{attempt}")

@@ -1,6 +1,8 @@
+import getpass
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -30,8 +32,27 @@ HUB = [
 ]
 
 
-def _render(system, tmp_path, *words):
-    return service.render(system, tmp_path, *service.resolve(list(words)))
+def _render(system, tmp_path, *words, at_login=False):
+    kind = service.Kind(system, at_login)
+    return service.render(kind, tmp_path, *service.resolve(list(words)))
+
+
+@pytest.fixture
+def mac(tmp_path, monkeypatch):
+    """macOS as `rapd3 service` sees it, whatever this machine is; the commands it ran,
+    and a daemon folder standing in for the system's."""
+    daemons = tmp_path / "LaunchDaemons"
+    daemons.mkdir()
+    monkeypatch.setattr(service, "DAEMONS", daemons)
+    monkeypatch.setattr(service.sys, "platform", "darwin")
+    ran = []
+
+    def run(command, **_):
+        ran.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "")
+
+    monkeypatch.setattr(service.subprocess, "run", run)
+    return daemons, ran
 
 
 def test_the_command_is_kept_word_for_word_and_names_the_service(tmp_path):
@@ -75,13 +96,114 @@ def test_a_mistyped_option_is_refused_before_anything_is_written(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_the_launchd_agent_runs_the_command_and_restarts_it(tmp_path):
+def test_the_launchd_daemon_runs_as_its_user_with_what_a_login_gives(tmp_path):
     plist = plistlib.loads(_render("darwin", tmp_path, *HUB))
     assert plist["Label"] == "org.rapd3.hub"
     assert plist["ProgramArguments"] == [sys.executable, "-m", "rapd3", *HUB]
     assert plist["KeepAlive"] is True and plist["RunAtLoad"] is True
-    assert plist["EnvironmentVariables"]["PATH"] == os.environ["PATH"]
     assert plist["StandardOutPath"] == str(tmp_path / "Library/Logs/rapd3/hub.log")
+    user, env = getpass.getuser(), plist["EnvironmentVariables"]
+    assert plist["UserName"] == env["USER"] == user
+    assert (env["HOME"], env["PATH"]) == (str(tmp_path), os.environ["PATH"])
+    assert plist["ProcessType"] == "Interactive"
+    assert plist["SoftResourceLimits"]["NumberOfFiles"] > 256
+
+
+def test_a_launchd_agent_is_its_logins(tmp_path):
+    plist = plistlib.loads(_render("darwin", tmp_path, *HUB, at_login=True))
+    assert "UserName" not in plist and "HOME" not in plist["EnvironmentVariables"]
+
+
+def test_another_program_needs_its_whole_path_and_a_name(tmp_path, capsys):
+    words = [sys.executable, "gate.py", "--join", "x"]
+    assert service.resolve(words) == ("", words)
+    args = _args("service", "show", "--", *words)
+    assert args.func(args) == 2 and "--name" in capsys.readouterr().err
+    args = _args("service", "show", "--name", "gate", "--", *words)
+    assert args.func(args) == 0 and "gate.py" in capsys.readouterr().out
+    with pytest.raises(service.BadService, match="not a program"):
+        service.resolve([str(tmp_path / "none")])
+    whole = service.resolve([str(tmp_path / "rapd3"), "outlet"])
+    assert whole == service.resolve(["outlet"])
+
+
+def test_a_service_is_not_installed_as_root(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(service.os, "geteuid", lambda: 0)
+    args = _args("service", "install", "--home", str(tmp_path), "--", *HUB)
+    assert args.func(args) == 2 and "without sudo" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_daemon_is_written_for_an_administrator_and_nothing_is_run(mac, tmp_path, capsys):
+    daemons, ran = mac
+    home = tmp_path / "home"
+    install = _args("service", "install", "--now", "--home", str(home), "--", *HUB)
+    assert install.func(install) == 0
+    written, there = (
+        home / ".config/rapd3/services/org.rapd3.hub.plist",
+        daemons / "org.rapd3.hub.plist",
+    )
+    out = capsys.readouterr().out
+    assert written.is_file() and list(daemons.iterdir()) == ran == []
+    assert f"sudo install -o root -g wheel -m 644 {written} {there}" in out
+    assert f"sudo launchctl bootstrap system {there}" in out and "bootout" not in out
+
+    status = _args("service", "status", "--home", str(home))
+    assert status.func(status) == 1
+    assert "not put in place" in capsys.readouterr().out
+    shutil.copy(written, there)
+    ran.clear()
+    assert install.func(install) == 0 and ran == []
+    assert "sudo launchctl bootout system/org.rapd3.hub" in capsys.readouterr().out
+    written.write_bytes(b"other")
+    assert status.func(status) == 1
+    assert "changed since" in capsys.readouterr().out
+
+    both = _args("service", "install", "--at-login", "--home", str(home), "--", *HUB)
+    assert both.func(both) == 2 and "run twice" in capsys.readouterr().err
+
+    remove = _args("service", "uninstall", "hub", "--now", "--home", str(home))
+    ran.clear()
+    assert remove.func(remove) == 0 and ran == []
+    assert f"sudo rm {there}" in capsys.readouterr().out
+    assert not written.exists() and there.exists()
+    there.unlink()
+    assert remove.func(remove) == 2
+
+
+def test_restart_on_macos_stops_the_program_and_waits_for_the_next(mac, tmp_path, monkeypatch):
+    daemons, _ = mac
+    (daemons / "org.rapd3.hub.plist").touch()
+    pids, told = [100, 100, None, 200], []
+    monkeypatch.setattr(service, "state", lambda *_: service.State(True, pids.pop(0)))
+    monkeypatch.setattr(service.os, "kill", lambda pid, sig: told.append((pid, sig)))
+    monkeypatch.setattr(service.time, "sleep", lambda _s: None)
+    args = _args("service", "restart", "hub", "--home", str(tmp_path))
+    assert args.func(args) == 0
+    assert told == [(100, signal.SIGTERM)] and pids == []
+
+
+def test_what_each_system_says_of_a_service_is_read_alike():
+    inner = "\tspawn type = interactive (4)\n\tendpoints = {\n\t\tpid = 7\n\t}\n"
+    said = "system/org.rapd3.hub = {\n\tstate = running\n\tpid = 42\n" + inner
+    assert service.read_launchd(said + "\tlast exit code = (never exited)\n}") == service.State(
+        True, 42, "running"
+    )
+    ended = service.read_launchd("x = {\n\tstate = not running\n\tlast exit code = 1\n" + inner)
+    assert (ended.running, ended.pid, ended.said) == (False, None, "stopped, last exit 1")
+    up = "ActiveState=active\nSubState=running\nMainPID=42\nExecMainStatus=0\n"
+    assert service.read_systemd(up) == service.State(True, 42, "running")
+    down = "ActiveState=activating\nSubState=auto-restart\nMainPID=0\nExecMainStatus=1\n"
+    assert service.read_systemd(down).said == "activating (auto-restart), last exit 1"
+
+
+def test_the_log_is_the_journal_or_the_file(tmp_path):
+    linux, mac = service.Kind("linux"), service.Kind("darwin")
+    assert service.log_command(linux, tmp_path, "hub", 5, True) == [
+        *("journalctl", "--user", "-u", "rapd3-hub.service", "-n", "5", "-f")
+    ]
+    log = str(tmp_path / "Library/Logs/rapd3/hub.log")
+    assert service.log_command(mac, tmp_path, "hub", 5, False) == ["tail", "-n", "5", log]
 
 
 def test_the_systemd_unit_tells_only_the_program_to_stop(tmp_path):
@@ -108,13 +230,13 @@ def test_systemd_accepts_the_unit(tmp_path):
     assert done.returncode == 0 and "rapd3-hub" not in done.stderr, done.stderr
 
 
-def test_install_writes_the_file_and_uninstall_removes_it(tmp_path, capsys):
-    if sys.platform not in ("darwin", "linux"):
-        pytest.skip("launchd or systemd only")
-    home = tmp_path / "home"
-    args = _args("service", "install", "--home", str(home), "--", *HUB)
+@pytest.mark.parametrize("system", ["linux", "darwin"])
+def test_install_writes_the_file_and_uninstall_removes_it(system, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(service.sys, "platform", system)
+    home, at_login = tmp_path / "home", ["--at-login"] if system == "darwin" else []
+    args = _args("service", "install", *at_login, "--home", str(home), "--", *HUB)
     assert args.func(args) == 0
-    file = service.where("darwin" if sys.platform == "darwin" else "linux", home, "hub")
+    file = service.Kind(system, bool(at_login)).file(home, "hub")
     assert file.is_file()
     assert "start it with:" in capsys.readouterr().out
     args = _args("service", "uninstall", "hub", "--home", str(home))

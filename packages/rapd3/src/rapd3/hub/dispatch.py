@@ -512,7 +512,14 @@ class Dispatcher:
                 location = next((loc for loc in dataset.locations if loc.storage in reads), None)
                 if location is None:
                     stores = ", ".join(sorted({loc.storage for loc in dataset.locations}))
-                    reasons[worker.name] = f"does not read {stores}"
+                    unread = ready.get("unread") or {}
+                    why = next(
+                        (unread[loc.storage] for loc in dataset.locations if loc.storage in unread),
+                        None,
+                    )
+                    reasons[worker.name] = (
+                        f"cannot read {stores} now: {why}" if why else f"does not read {stores}"
+                    )
                     continue
             fits.append(
                 (ready.get("rank", 5), worker.idle_since or "", worker.name, worker, location)
