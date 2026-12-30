@@ -254,12 +254,140 @@ def link_images(master: Path, folder: Path, name: str = "x_master.h5") -> Path:
                 names.add(link.filename)
             elif isinstance(data[key], h5py.Dataset) and data[key].is_virtual:
                 names |= {v.file_name for v in data[key].virtual_sources()}
+    _beside(master, folder, names)
+    out = folder / name
+    out.symlink_to(master)
+    return out
+
+
+def _beside(master: Path, folder: Path, names: set[str]) -> None:
+    """Links in `folder` to the files a master names, as it names them."""
     for file in sorted(names - {"."}):
         if Path(file).is_absolute() or ".." in Path(file).parts:
             continue  # found from the master itself, wherever the master is
         link = folder / file
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(master.parent / file)
-    out = folder / name
-    out.symlink_to(master)
+
+
+# What autoPROC (2026-04) reads of a detector's lengths: as metres, whatever unit is given.
+METRES = ("x_pixel_size", "y_pixel_size", "sensor_thickness")
+
+
+def as_dectris_writes(master: Path, folder: Path, geometry: Geometry) -> Path | None:
+    """The dataset as DECTRIS's own file writer would describe it, in `folder`, for a program
+    that knows no other form: `x_master.h5`, whose images are links to the ones there are.
+    None if the master is in that form already, or its images cannot be listed so.
+
+    That form has the images as `data_000001` and on, lengths in metres, the angle of every
+    image under `sample/goniometer`, and the number of images in `detectorSpecific`. An
+    NXmx master may have one virtual dataset, units of its own, and the angles where its
+    `depends_on` says. The angles are the geometry's, so they go with its `axis`.
+    """
+    master = Path(master).resolve()
+    with h5py.File(master, "r", locking=False) as f:
+        numbered = [k for k in f["/entry/data"] if k.startswith("data_")]
+        if numbered and "/entry/sample/goniometer/omega" in f:
+            return None
+        blocks = _blocks(f)
+        if blocks is None:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        out = folder / "x_master.h5"
+        with h5py.File(out, "w") as g:
+            _copy(f, g)
+            data = g.require_group("/entry/data")
+            for i, (file, path) in enumerate(blocks, 1):
+                if file == ".":
+                    file = str(master)
+                data[f"data_{i:06d}"] = h5py.ExternalLink(file, path)
+            detector = g[DETECTOR]
+            lengths = {k: _mm(detector[k]) for k in METRES if k in detector}
+            lengths |= dict.fromkeys(("distance", "detector_distance"), geometry.distance)
+            for name, mm in lengths.items():
+                _put(detector, name, mm / 1e3)
+                detector[name].attrs["units"] = "m"
+            specific = detector.require_group("detectorSpecific")
+            _put(specific, "nimages", np.uint32(geometry.images))
+            _put(specific, "ntrigger", np.uint32(1))
+            turns = g.require_group("/entry/sample/goniometer")
+            angles = geometry.start + geometry.width * np.arange(geometry.images)
+            _put(turns, "omega", angles.astype("f4"))
+            _put(turns, "omega_end", (angles + geometry.width).astype("f4"))
+            _put(turns, "omega_range_average", np.float32(geometry.width))
+            _put(turns, "omega_range_total", np.float32(geometry.width * geometry.images))
+        _beside(master, folder, _files(f) | {file for file, _ in blocks})
     return out
+
+
+def _put(group: h5py.Group, name: str, value) -> None:
+    if name in group:
+        del group[name]
+    group[name] = value
+
+
+def _blocks(f: h5py.File) -> list[tuple[str, str]] | None:
+    """The datasets that hold the images, in order, each as its file (`.` is the master)
+    and its path; None if one holds other images, or some of them are left out."""
+    data = f["/entry/data"]
+    whole = data.get("data")
+    if whole is None:
+        found = []
+        for key in sorted(k for k in data if k.startswith("data_")):
+            link = data.get(key, getlink=True)
+            external = isinstance(link, h5py.ExternalLink)
+            found.append((link.filename, link.path) if external else (".", data[key].name))
+        return found or None
+    if not whole.is_virtual:
+        link = data.get("data", getlink=True)
+        external = isinstance(link, h5py.ExternalLink)
+        return [(link.filename, link.path) if external else (".", whole.name)]
+    found, frame = [], 0
+    for v in sorted(whole.virtual_sources(), key=lambda v: v.vspace.get_select_bounds()[0]):
+        (first, *_), (last, *_) = v.vspace.get_select_bounds()
+        images = last - first + 1
+        # A source used whole is written as "all", of no size; else it must be as many
+        # points as the source, checked below, has.
+        used, whole_source = v.src_space, v.src_space.get_select_type() == h5py.h5s.SEL_ALL
+        if first != frame or not (
+            whole_source or used.get_select_npoints() == v.vspace.get_select_npoints()
+        ):
+            return None
+        source = Path(f.filename).parent / v.file_name if v.file_name != "." else f.filename
+        with h5py.File(source, "r", locking=False) as held:
+            if held[v.dset_name].shape != (images, *whole.shape[1:]):
+                return None
+        found.append((v.file_name, v.dset_name))
+        frame += images
+    return found if frame == whole.shape[0] else None
+
+
+def _copy(source: h5py.Group, to: h5py.Group) -> None:
+    """Everything of a group but images, with its links as links."""
+    for name, value in source.attrs.items():
+        to.attrs[name] = value
+    for name in source:
+        link = source.get(name, getlink=True)
+        if isinstance(link, h5py.SoftLink | h5py.ExternalLink):
+            if source.name != "/entry/data":
+                to[name] = link
+        elif isinstance(source[name], h5py.Group):
+            _copy(source[name], to.create_group(name))
+        elif source[name].ndim < 3:
+            source.copy(name, to)
+
+
+def _files(f: h5py.File) -> set[str]:
+    """The other files a master's links name, outside its images."""
+    names: set[str] = set()
+
+    def look(group: h5py.Group) -> None:
+        for name in group:
+            link = group.get(name, getlink=True)
+            if isinstance(link, h5py.ExternalLink):
+                names.add(link.filename)
+            elif isinstance(link, h5py.HardLink) and isinstance(group[name], h5py.Group):
+                look(group[name])
+
+    look(f)
+    return names

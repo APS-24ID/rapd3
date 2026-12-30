@@ -582,6 +582,8 @@ def process():
     folder = Path(args[args.index("-d") + 1])
     name, where, master, _first, _last = args[args.index("-Id") + 1].split(",")
     assert (Path(where) / master).is_file()
+    folder.mkdir(parents=True)
+    (folder / "args.txt").write_text("\n".join(args))
     out = folder / name
     out.mkdir(parents=True)
     spots = 0 if MODE == "blank" else 1200
@@ -603,6 +605,7 @@ def process():
     write_mtz(out / "truncate-unique.mtz", merged=True, free="FreeR_flag")
     write_mtz(out / "aimless_unmerged.mtz", merged=False)
     (folder / "report.pdf").write_bytes(b"%PDF-1.4 a report")
+    (folder / "summary_inlined.html").write_text("<!DOCTYPE html><html><body>x</body></html>")
     if MODE != "plain":
         (folder / "autoPROC_staraniso.xml").write_text(_ispyb(1.30, inner, 60.7))
         write_mtz(out / "staraniso_alldata-unique.mtz", merged=True, free="FreeR_flag")

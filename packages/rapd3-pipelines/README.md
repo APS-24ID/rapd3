@@ -147,7 +147,11 @@ programs: `rapd3 worker start` finds what is on the PATH, and says what is missi
 | `rapd-integrate` | `xds_par` (June 2017 or later) with `durin-plugin.so` or `dectris-neggia.so` beside it, or named in `RAPD3_XDS_PLUGIN`; CCP4's `pointless`, `aimless`, `ctruncate`, `freerflag` | 2 h |
 | `dials` | DIALS 3.14 or later (CCP4 9 has it) | 4 h |
 | `xia2` | `xia2` 3.8 or later, with DIALS (CCP4 has both) | 4 h |
-| `autoproc` | autoPROC's `process` 1.0.5 or later with its licence, and the XDS, plug-in and CCP4 it uses | 6 h |
+| `autoproc` | autoPROC's `process` 1.0.5 or later, or a dated snapshot, with its licence, and the XDS, plug-in and CCP4 it uses | 6 h |
+
+**XDS's plug-in.** Where a master's images are one virtual dataset, as an NXmx master's often
+are, use [Durin](https://github.com/DiamondLightSource/durin) v2026-08 or later: on an EIGER2's,
+Durin 2023-10 could not read the images and Neggia 1.2.0 crashed. Name it in `RAPD3_XDS_PLUGIN`.
 
 On a machine for comparison work, with those programs on the PATH and the images mounted:
 
@@ -173,10 +177,11 @@ take these unless told to.
   XDS. Its limit is where CC½ falls to 0.3, as mxi's is here.
 - **`autoproc`** gives autoPROC's ordinary result, with STARANISO's in the summary's
   `anisotropic` and its merged file among the others. Figures are read from autoPROC's
-  XML and its tables.
+  XML and its tables. It knows a master only as DECTRIS's own file writer makes one, and takes
+  every length for metres, so an NXmx master is written again in that form in the job's folder
+  (`nxmx.as_dectris_writes`), its images linked, and the rotation axis is given apart.
 - ISa is given on one scale: 1/√(a·b) for XDS's error model, 1/(a·b) for DIALS's and mxi's.
 
 The tests run against stand-ins for all of these programs (`tests/data/fake_reductions.py`).
-*Tried on real data (2026-12-24):* `dials`, `xia2`, and `rapd-integrate` from POINTLESS on, with
-XDS's reports of an earlier run. *Not yet tried:* XDS started by the pipeline, autoPROC,
-and `pipeline=3dii`.
+*Tried on real data (2026-12-30):* all four, on 1,800 images of thaumatin from an EIGER2 16M, on a
+Linux machine of 32 threads. *Not yet tried:* `pipeline=3dii`.

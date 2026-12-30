@@ -10,12 +10,14 @@ import pytest
 
 from rapd3.contract.summaries import validate_summary
 from rapd3.runner.job import run_job
-from rapd3.worker.probe import capabilities
+from rapd3.worker.probe import capabilities, version_tuple
 from rapd3_pipelines.autoproc import Autoproc
 from rapd3_pipelines.dials_reduce import DialsReduce
-from rapd3_pipelines.nxmx import link_images, read_geometry
+from rapd3_pipelines.nxmx import as_dectris_writes, link_images, read_geometry
 from rapd3_pipelines.rapd_integrate import RapdIntegrate
 from rapd3_pipelines.wrappers import autoproc, dials, xds
+from rapd3_pipelines.wrappers.autoproc import Process
+from rapd3_pipelines.wrappers.autoproc import parse_version as autoproc_version
 from rapd3_pipelines.xia2_reduce import Xia2Reduce
 
 ALL = (RapdIntegrate, DialsReduce, Xia2Reduce, Autoproc)
@@ -352,3 +354,88 @@ def test_the_images_are_reached_through_links(tmp_path, nxmx):
         assert master.name == name and master.resolve() == nxmx.resolve()
         with h5py.File(master) as f:
             assert f["entry/data/data_000001"].shape == (5, 4, 4)
+
+
+@pytest.mark.parametrize(
+    ("said", "version"),
+    [
+        ("autoPROC\n      Version:  1.0.5  <2024-01-23 02:46:51>\n", "1.0.5"),
+        ("Global Phasing Limited\n      Version:  autoPROC 20260424\n", "20260424"),
+        ("process: a tool for something else\nVersion: 3.2\n", None),
+        ("autoPROC\nVersion: unknown\n", None),
+    ],
+)
+def test_autoprocs_version_is_a_releases_number_or_a_snapshots_date(said, version):
+    assert autoproc_version(said) == version
+    if version:
+        assert version_tuple(version) >= version_tuple(Process.minimum)
+
+
+def test_autoproc_is_given_an_nxmx_master_as_dectris_writes_one(tmp_path, nxmx, fake_reductions):
+    """It takes every length for metres, and finds angles and images only where DECTRIS's
+    own files have them; the way the axis turns it cannot find at all."""
+    before = nxmx.read_bytes()
+    assert _run(Autoproc, nxmx, tmp_path).outcome == "succeeded"
+    assert nxmx.read_bytes() == before
+    said = (tmp_path / "work/autoproc/args.txt").read_text().splitlines()
+    given = tmp_path / "work/images/x_master.h5"
+    assert f"rapd,{given.parent},x_master.h5,1,5" in said
+    assert "autoPROC_XdsKeyword_ROTATION_AXIS=1.000000 0.000000 0.000000" in said
+    with h5py.File(given) as f, h5py.File(nxmx) as was:
+        detector = f["entry/instrument/detector"]
+        lengths = ("distance", "detector_distance", "x_pixel_size", "sensor_thickness")
+        assert [detector[k][()] for k in lengths] == pytest.approx([0.2, 0.2, 7.5e-5, 4.5e-4])
+        assert {detector[k].attrs["units"] for k in lengths} == {"m"}
+        assert detector["detectorSpecific/nimages"][()] == 5
+        turns = f["entry/sample/goniometer"]
+        assert list(turns["omega"]) == pytest.approx([10, 10.2, 10.4, 10.6, 10.8])
+        assert turns["omega_end"][4] == pytest.approx(11)
+        assert list(f["entry/data"]) == ["data_000001"]
+        assert (f["entry/data/data_000001"][()] == was["entry/data/data"][()]).all()
+        assert detector["pixel_mask"].shape == (4, 4)
+
+
+def _split(folder, *, gap=False) -> Path:
+    """A master whose one virtual dataset is two files' images."""
+    folder.mkdir()
+    layout = h5py.VirtualLayout(shape=(5, 2, 2), dtype="u4")
+    for name, first, last in (("a.h5", 0, 3), ("b.h5", 4 if gap else 3, 5)):
+        with h5py.File(folder / name, "w") as f:
+            f["data"] = [[[n] * 2] * 2 for n in range(first, last)]
+            layout[first:last] = h5py.VirtualSource(f["data"])
+    with h5py.File(folder / "m.nxs", "w", libver="latest") as f:
+        f.create_group("entry/data").create_virtual_dataset("data", layout)
+        f["entry/instrument/detector/x_pixel_size"] = 0.075
+        f["entry/instrument/detector/x_pixel_size"].attrs["units"] = "mm"
+        f.create_group("entry/sample")
+    return folder / "m.nxs"
+
+
+def test_a_virtual_dataset_becomes_the_files_it_is_made_of(tmp_path, nxmx):
+    geometry = read_geometry(nxmx)
+    out = as_dectris_writes(_split(tmp_path / "two"), tmp_path / "out", geometry)
+    with h5py.File(out) as f:
+        assert [f[f"entry/data/data_00000{n}"][:, 0, 0].tolist() for n in (1, 2)] == [
+            [0, 1, 2],
+            [3, 4],
+        ]
+        assert f["entry/instrument/detector/x_pixel_size"][()] == pytest.approx(7.5e-5)
+    assert out.stat().st_size < 100_000
+
+
+def test_a_master_is_left_alone_if_it_needs_nothing_or_images_are_missing(tmp_path, nxmx):
+    geometry = read_geometry(nxmx)
+    once = as_dectris_writes(nxmx, tmp_path / "once", geometry)
+    assert as_dectris_writes(once, tmp_path / "again", geometry) is None
+    assert as_dectris_writes(_split(tmp_path / "gap", gap=True), tmp_path / "o", geometry) is None
+    assert not (tmp_path / "again").exists() and not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize(("most", "kept"), [(1000, True), (10, False)])
+def test_autoprocs_page_is_kept_unless_it_is_huge(
+    most, kept, tmp_path, nxmx, fake_reductions, monkeypatch
+):
+    monkeypatch.setattr("rapd3_pipelines.autoproc.MOST_REPORT", most)
+    done = _run(Autoproc, nxmx, tmp_path)
+    assert done.outcome == "succeeded"
+    assert ("report" in {role for role, _ in _files(done)}) is kept
