@@ -42,6 +42,7 @@ class Reading:
     values: dict[str, Any] = field(default_factory=dict)  # this entry's own values
     record_id: str | None = None
     state: str | None = None  # the rapd3 state, if the entry's status is mapped
+    unknown: bool = False  # it has a status, which the site file does not map
     carried: list[str] = field(default_factory=list)  # values taken from earlier entries
     waiting: Waiting | None = None  # a signal held until its master file is known
     files: FilesEntry | None = None  # the entry says what became of a series' files
@@ -419,6 +420,7 @@ def interpret(
         state = "withdrawn"  # it failed before any frame was collected
     reading.state = state
     if state is None:
+        reading.unknown = True
         reading.no_signal = f"state {raw_state!r} not mapped"
         return reading
     reading.carried.clear()

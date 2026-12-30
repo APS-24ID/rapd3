@@ -442,7 +442,7 @@ class Follower:
                 record["picture"] = {"waiting": True}
             return record
         if record_id:
-            self.memory.remember(record_id, reading.values, reading.state)
+            self.memory.remember(record_id, reading.values, reading.state, unknown=reading.unknown)
         if reading.waiting is not None and reading.waiting.for_files:
             files = self.announced.pop(reading.waiting.series_unique_id, None)
             if files is not None:  # they were announced before the end was seen
@@ -535,7 +535,8 @@ class Follower:
             status = self.config.fields.get("state")
             raw = lookup(values, status) if status else None
             state = stream.state or self.config.states.get(str(raw))
-            self.memory.remember(record_id, values, state)
+            unknown = raw is not None and state is None
+            self.memory.remember(record_id, values, state, unknown=unknown)
 
     def drain_pending(self) -> None:
         """Read this consumer's entries that were delivered but never acknowledged."""

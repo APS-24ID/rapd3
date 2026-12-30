@@ -39,12 +39,18 @@ class RecordMemory:
             return {}, None
         return dict(self._values[record_id]), record_id in self._started
 
-    def remember(self, record_id: str, values: dict[str, Any], state: str | None) -> None:
+    def remember(
+        self, record_id: str, values: dict[str, Any], state: str | None, *, unknown: bool = False
+    ) -> None:
+        """Keep an entry's values, over those of earlier entries. One whose state the site
+        file does not map (`unknown`) may add values and change none: it may be about
+        something still to come, as the picture of the next point is."""
         if state in FINAL:
             self._values.pop(record_id, None)
             self._started.discard(record_id)
             return
-        merged = {**self._values.pop(record_id, {}), **values}
+        earlier = self._values.pop(record_id, {})
+        merged = {**values, **earlier} if unknown else {**earlier, **values}
         self._values[record_id] = merged
         if state in COLLECTING:
             self._started.add(record_id)
