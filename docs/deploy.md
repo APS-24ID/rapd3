@@ -39,7 +39,8 @@ sudo firewall-cmd --reload                                # the workers' address
   logs are lost at a restart, and `rapd3 service logs` finds nothing. Make it once:
   `sudo mkdir -p /var/log/journal && sudo systemd-tmpfiles --create --prefix /var/log/journal && sudo journalctl --flush`.
 - **Reading the images.** The hub does not need to. A sender that looks at files does, and so
-  does a worker. Put the user in a group that may read them and not write. `usermod -aG` does
+  does a worker. Put the user in a group that may read them and not write, before turning
+  lingering on: services started earlier lack the group. `usermod -aG` does
   not add a local user to a directory's group (LDAP): give `/etc/group` a line of the same
   name and number, `GROUP:x:NUMBER:rapd3`.
 - **After a change of groups**, `sudo systemctl restart user@$(id -u rapd3).service`, which
@@ -180,6 +181,70 @@ Restart the machine and see that all come back with nobody logged in. On Linux, 
 that the kernel it will start (`sudo grubby --default-kernel`) has the drivers its storage
 needs: a kernel upgrade usually makes the new one the default, and a parallel file system's
 driver may not be built for it.
+
+## Adding a worker
+
+A machine that can reach the hub's workers' address and Redis, and read the images. These
+steps are for Linux; on macOS see also [On macOS](#on-macos).
+
+**1. The images.** Mount them read-only: a worker writes only in its own folder. Shared
+storage knows people by number, and a number may belong to someone else on this machine, so
+a writable mount could let one of its users change another's files. Time a read of a large
+file: a dataset is read about twice, so over a slow network that, and not the processor,
+sets how long a job takes.
+
+**2. The account,** as in [section 1](#1-the-account), in this order: the user, its group,
+then lingering. No port is opened: a worker only connects outwards.
+
+**3. The programs,** as that user. `mxi-cuda` in place of `mxi` for an NVIDIA GPU;
+`rapd3-strategy` only for plans from snapshots; a site's package is not needed.
+
+```bash
+uv tool install --managed-python --python 3.13 --constraints dist/constraints.txt \
+  dist/rapd3-0*.whl --with dist/rapd3_pipelines-*.whl
+uv tool install --managed-python --python 3.13 mxi
+uv tool install --managed-python --python 3.13 git+https://github.com/APS-24ID/rapd3-strategy
+```
+
+CCP4 gives `dimple` and DIALS. Put its own `etc` and `bin` folders on the `PATH`, not a
+wrapper's: rapd3 looks for `ccp4.setup-sh` beside `dimple`.
+
+**4. Try it before it joins,** on a dataset you know:
+
+```bash
+rapd3 run mxi-reduce --master /data/known_master.h5 --workdir ~/trial/1 -j 24
+rapd3 run mxi-reduce --master /data/known_master.h5 --workdir ~/trial/2 -j 24 --gpu --set gpu=true
+```
+
+**5. A token and a Redis user.** On the hub's machine, `rapd3 pool add-worker NAME --data
+~/rapd3-data` prints a token, good for 24 hours and for one use, and an `ACL SETUSER` line. An
+administrator runs that line on every Redis server, then `ACL SAVE`, or `CONFIG REWRITE` where
+users are kept in `redis.conf`. The line holds only a hash; the token is a secret, so send it to
+the new machine in a file of mode 600, with the authority's certificate beside it.
+
+**6. Join,** by hand. When it says `worker NAME ready for ...`, stop it with Ctrl-C:
+
+```bash
+rapd3 worker start NAME --hub https://HUB:8731 --ca ~/ca.pem --join "$(cat ~/token)" \
+  --storage STORAGE=/data -j 24 --upload --rank 5
+```
+
+- `--storage` gives the sender's name for the storage, and where it is mounted here.
+- `--upload` sends result files to the hub, for a machine that does not share its folder.
+- `--rank`: of the free workers that can take a job, the lowest rank gets it.
+- `-j` is how many threads a job may use: fewer than all, if the machine has other work.
+- `--gpu` says that it has a GPU to use. Leave it out if step 4 was no faster with it.
+
+**7. As a service:** the same command without `--join`, after `rapd3 service install --now --`,
+from a shell with the `PATH` of step 3.
+
+**8. See a real job through.** Joining does not show that it can read the images: it lists only
+the top of each storage, which may be open when the folders below are not. Queue the same
+known dataset twice at once, so that this worker and another each take one, and compare them.
+"cannot read the dataset: Permission denied" from a service, when a shell can read it, means
+that its services started before the user was in the group: see [section 1](#1-the-account).
+
+`rapd3 pool remove-worker NAME` takes one away.
 
 ## Upgrading
 
