@@ -26,6 +26,8 @@ from rapd3_pipelines.wrappers.autoproc import AutoprocError, AutoprocRun, Proces
 FREE = ("FREE", "RFREE", "FREER", "R-free-flags", "FreeRflag")  # other names of a free set
 UNREADABLE = re.compile(r"cannot (?:open|read)(?! (?:xparm|spot)\.xds)|licen[cs]e", re.I)
 LEAST_CC_HALF = 0.3  # in the strongest shell, for there to be any signal
+# Its page has every picture inside it: 168 MB for 1,800 images, and the hub keeps it.
+MOST_REPORT = 20_000_000
 
 
 class Settings(BaseModel):
@@ -43,7 +45,7 @@ class Settings(BaseModel):
 
 class Autoproc:
     name: ClassVar[str] = "autoproc"
-    version: ClassVar[str] = "1.0.0"
+    version: ClassVar[str] = "1.1.0"
     question: ClassVar[str] = "reduce"
     summary_version: ClassVar[str] = "reduce/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -110,7 +112,7 @@ class Autoproc:
             if path := run.find(name):
                 files.append(OutFile("other", path, kind, label=label))
         page = run.find("summary_inlined.html")
-        if page and check_report(page) is None:
+        if page and page.stat().st_size <= MOST_REPORT and check_report(page) is None:
             files.append(OutFile("report", page, "html"))
         return Output(summary=clean(summary), files=files)
 

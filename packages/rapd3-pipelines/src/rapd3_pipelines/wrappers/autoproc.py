@@ -22,11 +22,13 @@ from typing import Any, ClassVar
 import gemmi
 
 from rapd3.runner.programs import Runner
-from rapd3_pipelines.nxmx import link_images
+from rapd3_pipelines.nxmx import GeometryError, as_dectris_writes, link_images, read_geometry
 from rapd3_pipelines.wrappers.xds import MOST, PER_JOB, find_plugin
 
 NAME = "rapd"  # what the run is called, and so the folder of its files
-_VERSION = re.compile(r"Version:\s*v?(\d+(?:\.\d+)+)")
+# "Version:  1.0.5 <date>" of a release, or "Version:  autoPROC 20260424" of a snapshot,
+# whose date counts as later than any release.
+_VERSION = re.compile(r"Version:\s*(?:autoPROC\s+(\d{8})\b|v?(\d+(?:\.\d+)+))")
 _LICENCE = re.compile(
     r"^.*(?:licen[cs]e.*(?:expired|missing|invalid|not found)"
     r"|(?:no valid|no|missing|expired|invalid) licen[cs]e).*$",
@@ -75,7 +77,7 @@ def _is_autoproc(text: str) -> bool:
 
 def parse_version(text: str) -> str | None:
     found = _VERSION.search(text)
-    return found.group(1) if found and _is_autoproc(text) else None
+    return (found.group(1) or found.group(2)) if found and _is_autoproc(text) else None
 
 
 @dataclass
@@ -136,8 +138,16 @@ class Process:
     ) -> AutoprocRun:
         """Process the images. `begun` is told each step as its first file appears."""
         master = Path(master)
-        if re.search(r"[,\s]", str(master)):  # which would end an item of -Id
-            master = link_images(master, self.runner.workdir / "images", "x" + master.suffix)
+        images = self.runner.workdir / "images"
+        axis = None
+        try:
+            geometry = read_geometry(master)
+            if adapted := as_dectris_writes(master, images, geometry):
+                master, axis = adapted, geometry.axis
+        except (GeometryError, OSError):
+            pass  # autoPROC may still know the file for itself
+        if axis is None and re.search(r"[,\s]", str(master)):  # which would end an item of -Id
+            master = link_images(master, images, "x" + master.suffix)
         command = [
             self.executable,
             "-B",
@@ -161,6 +171,9 @@ class Process:
             f"autoPROC_XdsKeyword_MAXIMUM_NUMBER_OF_JOBS={jobs}",
             f"autoPROC_XdsKeyword_MAXIMUM_NUMBER_OF_PROCESSORS={min(MOST, max(1, cores // jobs))}",
         ]
+        if axis:  # which is said nowhere in that form, and which way it turns
+            turned = " ".join(f"{v:.6f}" for v in axis)
+            command.append(f"autoPROC_XdsKeyword_ROTATION_AXIS={turned}")
         plugin = find_plugin()
         if plugin:
             command.append(f"autoPROC_XdsKeyword_LIB={plugin}")
