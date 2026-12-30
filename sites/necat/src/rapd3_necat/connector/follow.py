@@ -47,11 +47,15 @@ class Hub:
 
 def everything(home: Home, kind: str, note: Callable[[str, str], None]) -> Iterator[tuple]:
     """Every record of a kind: (id, fields)."""
-    db = home.db
+    db, scope = home.db, home.scope
+    if kind in ("user", "membership") and not scope.only.people:
+        return
     if kind == "membership":
         fields = {"group_ids": 1}
         users = {str(u["_id"]): u for u in db.db["users"].find({}, fields)}
         for group in db.find("groups"):
+            if not scope.keeps(kind, group):
+                continue
             for user_id in dict.fromkeys(map(str, group.get("user_ids") or [])):
                 values = records.membership(group, users.get(user_id))
                 source_id = records.membership_id(group["_id"], user_id)
@@ -64,6 +68,8 @@ def everything(home: Home, kind: str, note: Callable[[str, str], None]) -> Itera
     if kind == "sample":
         pucks = {p["_id"]: p.get("puck_name") for p in db.db["pucks"].find({}, {"puck_name": 1})}
     for document in db.find(records.COLLECTIONS[kind]):
+        if not scope.keeps(kind, document):
+            continue
         source_id = str(document["_id"])
         values = records.record(
             kind,
@@ -88,6 +94,7 @@ class Connector:
         """Send every record, and the list of all there are, kind by kind."""
         sent: Counter = Counter()
         self.members.clear()
+        self.home.scope.look(self.home.db)
         for kind in records.KINDS:
             noted: Counter = Counter()
 
@@ -126,6 +133,9 @@ class Connector:
 
     def send_changed(self, changed: set[tuple[str, str]]) -> None:
         """Send the documents a stream told of, and what follows from each."""
+        if any(c == "sessions" for c, _ in changed) and self.home.scope.look(self.home.db):
+            # A group with its projects and samples is to be sent, or no longer to be
+            raise Lost("other groups have the sessions that are sent")
         batches: dict[str, dict] = defaultdict(dict)
         kinds = {c: k for k, c in records.COLLECTIONS.items()}
         memberships: set[str] = set()

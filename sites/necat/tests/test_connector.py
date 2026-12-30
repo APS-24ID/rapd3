@@ -27,9 +27,10 @@ from rapd3_necat.cli import main
 from rapd3_necat.connector import records
 from rapd3_necat.connector.authenticator import Authenticator, Away
 from rapd3_necat.connector.config import load
-from rapd3_necat.connector.database import WATCHED, Database, Streams
+from rapd3_necat.connector.database import WATCHED, Database, Lost, Streams
 from rapd3_necat.connector.follow import Connector, Hub
 from rapd3_necat.connector.home import Home
+from rapd3_necat.connector.scope import Only, Scope
 from rapd3_necat.sender.config import ConfigError
 
 STAFF = {"kind": "person", "id": "test"}
@@ -739,3 +740,106 @@ def test_the_settings(tmp_path, world, capsys):
     site.write_text(site.read_text() + "colour = 1\n")
     with pytest.raises(ConfigError, match="colour"):
         load(site)
+
+
+@pytest.fixture
+def two(world):
+    """Another group, with a project and a sample of its own and the only recent sessions:
+    on beamline Y, and on X. The first group's session is an old one on X."""
+    world.other, world.recent, world.elsewhere = ObjectId(), ObjectId(), ObjectId()
+    place = {"group_id": world.other, "group_name": "Other"}
+    names = {"group_name": "Other", "short_name": "other", "inst_short": "o", "institution": "O"}
+    world.db.groups.insert_one(
+        {"_id": world.other, "status": "ACTIVE", "user_ids": [world.bo], **names}
+    )
+    world.db.users.update_one({"_id": world.bo}, {"$set": {"group_ids": [world.other]}})
+    world.db.projects.insert_one({"_id": ObjectId(), "project_name": "p", **place})
+    world.db.samples.insert_one({"_id": ObjectId(), "sample_name": "s_1", **place})
+    recent = {"start_time": datetime(2026, 11, 1, tzinfo=UTC), "status": "CREATED", **place}
+    world.db.sessions.insert_many(
+        [
+            {"_id": world.recent, "session_number": 8, "beamline": "Y", **recent},
+            {"_id": world.elsewhere, "session_number": 9, "beamline": "X", **recent},
+        ]
+    )
+    return world
+
+
+def _only(world, **kw):
+    """What a connector with these limits sends to an empty rapd3, by kind."""
+    home = Home(world.home.db, None, Scope(Only(**kw)))
+    world.sent = {}
+
+    class Listens:
+        def call(self, method, path, body=None):
+            if method == "PUT":
+                world.sent.setdefault(path.split("/")[-1], set()).update(body["records"])
+                return {"refused": {}}
+            return {"retired": []}
+
+    world.limited = Connector(home, Listens())
+    return {k: n for k, n in world.limited.compare_all().items() if n}
+
+
+NOVEMBER = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def test_only_some_sessions_bring_only_their_groups(two):
+    everything = {"user": 3, "group": 2, "membership": 3, "session": 3, "project": 3, "sample": 2}
+    assert _only(two) == everything
+    found = _only(two, beamlines=("Y",), since=NOVEMBER)
+    assert found == {"user": 1, "group": 1, "membership": 1, "session": 1, "project": 1} | {
+        "sample": 1
+    }
+    assert two.sent["session"] == {str(two.recent)} and two.sent["user"] == {str(two.bo)}
+    assert two.sent["group"] == {str(two.other)}
+    assert _only(two, since=NOVEMBER)["session"] == 2
+    assert _only(two, beamlines=("X",))["group"] == 2
+    assert _only(two, beamlines=("Z",)) == {}
+    without = _only(two, beamlines=("Y",), since=NOVEMBER, people=False)
+    assert without == {"group": 1, "session": 1, "project": 1, "sample": 1}
+
+
+def test_what_is_not_kept_is_not_sent_when_it_changes_nor_fetched(two):
+    _only(two, beamlines=("Y",), since=NOVEMBER, people=False)
+    home = two.limited.home
+    assert home.read("session", str(two.recent)) and home.read("group", str(two.other))
+    for kind, key in (
+        ("session", two.elsewhere),
+        ("group", two.group),
+        ("project", two.project),
+        ("sample", two.sample),
+        ("user", two.bo),
+        ("membership", f"{two.other}:{two.bo}"),
+    ):
+        assert home.read(kind, str(key)) is None, kind
+
+
+def test_a_new_session_brings_its_group_with_all_it_has(two):
+    _only(two, beamlines=("Y",), since=NOVEMBER, people=False)
+    changed = {("sessions", str(two.recent))}
+    two.limited.send_changed(changed)  # the same groups: nothing to start again for
+    new = {"group_id": two.group, "session_number": 10, "beamline": "Y", "start_time": NOVEMBER}
+    key = two.db.sessions.insert_one(new).inserted_id
+    with pytest.raises(Lost):
+        two.limited.send_changed({("sessions", str(key))})
+    assert two.limited.compare_all()["project"] == 3
+    assert str(two.sample) in two.sent["sample"]
+
+
+def test_the_limits_are_checked(tmp_path):
+    site = tmp_path / "c.toml"
+    start = '[rapd3]\nurl = "http://x"\ntoken_file = "t"\n[database]\nurl_file = "u"\nname = "n"\n'
+    site.write_text(start)
+    assert load(site).only == Only()
+    site.write_text(start + '[only]\nbeamlines = ["Y"]\nsince = 2026-11-01\npeople = false\n')
+    assert load(site).only == Only(("Y",), NOVEMBER, False)
+    for wrong, said in (
+        ('beamlines = "Y"', "beamlines"),
+        ('since = "2026-11-01"', "since"),
+        ('people = "no"', "people"),
+        ("beamline = 1", "unknown"),
+    ):
+        site.write_text(f"{start}[only]\n{wrong}\n")
+        with pytest.raises(ConfigError, match=said):
+            load(site)
