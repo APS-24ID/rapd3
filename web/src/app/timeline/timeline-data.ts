@@ -33,6 +33,46 @@ export function calledOf(c: Collection): string {
   return c.processing ? nameOf(c.processing.dataset) : (c.action ?? 'collection').replaceAll('_', ' ');
 }
 
+/** The types of collection that are told apart, in the order they are always listed. */
+const TYPES = {
+  run: 'run',
+  multipoint: 'multipoint',
+  scan4d: '4D scan',
+  snapshot: 'snapshot',
+  raster: 'raster',
+  other: 'other',
+} as const satisfies Record<Collection['type'], string>;
+
+/** Some collections of one type: how many, its name, and its colour. */
+export interface Share {
+  type: string;
+  name: string;
+  count: number;
+  colour: string;
+}
+
+export function colourOf(type: string): string {
+  return type in TYPES && type !== 'other' ? `var(--t-${type})` : 'var(--mute)';
+}
+
+/** A collection's type in words: the beamline's own for one rapd3 does not know. */
+export function typeOf(c: Collection): string {
+  if (c.type === 'other') return (c.action ?? 'type not known').replaceAll('_', ' ');
+  return c.point == null ? TYPES[c.type] : `${TYPES[c.type]} · point ${c.point + 1}`;
+}
+
+/** How many collections of each type some crystals have together. */
+export function sharesOf(crystals: Crystal[]): Share[] {
+  return Object.entries(TYPES)
+    .map(([type, name]) => ({
+      type,
+      name,
+      count: crystals.reduce((sum, c) => sum + (c.types[type] ?? 0), 0),
+      colour: colourOf(type),
+    }))
+    .filter((s) => s.count);
+}
+
 /** Why a collection has no dataset. */
 export function noDataOf(c: Collection, now: number): string {
   if (!c.recorded) return 'rapd3 does not process this kind of collection';
@@ -143,6 +183,7 @@ export interface Bar {
   left: number;
   width: number;
   label: string;
+  shares: Share[];
 }
 export interface Tick {
   left: number;
@@ -158,14 +199,19 @@ export function visit(crystals: Crystal[]): { bars: Bar[]; ticks: Tick[] } {
   const last = Math.max(...crystals.map((c) => Date.parse(c.end)));
   const long = Math.max(last - first, HOUR / 2);
   const share = (t: number) => (100 * (t - first)) / long;
-  const bars = [...crystals].reverse().map((crystal) => ({
-    crystal,
-    left: share(Date.parse(crystal.start)),
-    width: share(Date.parse(crystal.end)) - share(Date.parse(crystal.start)),
-    label:
-      `${titleOf(crystal)}, ${day(crystal.start)} ${hourMinute(crystal.start)}, ` +
-      `${crystal.count} ${crystal.count === 1 ? 'collection' : 'collections'}`,
-  }));
+  const bars = [...crystals].reverse().map((crystal) => {
+    const shares = sharesOf([crystal]);
+    const made = `${crystal.count} ${crystal.count === 1 ? 'collection' : 'collections'}`;
+    return {
+      crystal,
+      shares,
+      left: share(Date.parse(crystal.start)),
+      width: share(Date.parse(crystal.end)) - share(Date.parse(crystal.start)),
+      label:
+        `${titleOf(crystal)}, ${day(crystal.start)} ${hourMinute(crystal.start)}, ${made}: ` +
+        shares.map((s) => `${s.count} ${s.name}`).join(', '),
+    };
+  });
   // Days if it lasted more than one, else hours; never more than a phone has room for
   const days = long > 24 * HOUR;
   const units = long / (days ? 24 * HOUR : HOUR);

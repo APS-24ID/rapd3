@@ -222,6 +222,40 @@ def test_a_raster_is_shown_by_its_picture_alone(hub, session):
     assert (one["action"], one["recorded"], one["processing"]) == ("raster", False, None)
 
 
+def test_each_collection_has_a_type_and_every_crystal_a_count_of_them(hub, session):
+    of = {"session_id": session, "mount_seq": 1}
+    signalled(hub, "17:00:00", data("run", **of))
+    signalled(hub, "17:01:00", data("snap", **of, kind="snapshot"))
+    signalled(hub, "17:02:00", data("mp", **of, point=0))  # known by its point alone
+    for n, (action, kind) in enumerate(
+        (
+            ("run_multipoint", "run"),
+            ("snap_pair", "snapshot"),
+            ("scan4d", "run"),
+            ("raster", None),
+            ("dance", None),
+        ),
+        3,
+    ):
+        body = picture(action, f"17:{n:02d}:00", action=action, kind=kind, **of)
+        hub.pictures.receive(body, sender=SENDER)
+    hub.pictures.receive(
+        picture("later", "18:00:00", session_id=session, mount_seq=2), sender=SENDER
+    )
+    newest, crystal = timeline(hub, session)
+    assert [c["type"] for c in crystal["collections"]] == [
+        *("run", "snapshot", "multipoint", "multipoint"),
+        *("snapshot", "scan4d", "raster", "other"),
+    ]
+    # Those without their collections too, so that a page can show the whole visit
+    newest, crystal = timeline(hub, session, most=1)
+    assert newest["types"] == {"run": 1} and crystal["collections"] is None
+    assert crystal["types"] == {
+        **{"run": 1, "multipoint": 2, "scan4d": 1},
+        **{"snapshot": 2, "raster": 1, "other": 1},
+    }
+
+
 def test_crystals_are_told_apart_by_mount_then_by_sample(hub, session):
     group = hub.records.get("session", session).values["group_id"]
     values = {"group_id": group, "sample_name": "lys", "puck_name": "P1", "puck_pos": "3"}

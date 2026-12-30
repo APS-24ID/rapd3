@@ -6,7 +6,7 @@ the newest few come with their collections, which cost far more to read and to s
 """
 
 import hashlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -35,6 +35,11 @@ PLACED = (
         )
     ),
 )
+
+# The types a page tells apart. An action of the beamline's that says more than whether
+# it is a run or a snapshot, and the type it is
+ACTIONS = {"raster": "raster", "scan4d": "scan4d", "run_multipoint": "multipoint"}
+TYPES = ("run", "multipoint", "scan4d", "snapshot", "raster", "other")
 
 
 @dataclass
@@ -68,6 +73,18 @@ class Item:
     def point(self) -> int | None:
         return self._first("point")
 
+    @property
+    def type(self) -> str:
+        """One of `TYPES`: by the beamline's word if it tells more, else by its kind. A
+        dataset without a picture has no such word, so a 4D scan is then a run."""
+        said = next((ACTIONS[p.action] for p in self.pictures if p.action in ACTIONS), None)
+        if said:
+            return said
+        kind = self.dataset.kind if self.dataset else self._first("kind")
+        if kind == "run" and self.point is not None:
+            return "multipoint"
+        return kind if kind in TYPES else "other"
+
 
 @dataclass
 class Crystal:
@@ -97,6 +114,12 @@ class Crystal:
     @property
     def id(self) -> str:
         return self.items[0].id
+
+    @property
+    def types(self) -> dict[str, int]:
+        """How many of its collections are of each type, those it has."""
+        n = Counter(i.type for i in self.items)
+        return {t: n[t] for t in TYPES if n[t]}
 
 
 def joined(datasets: list[Dataset], pictures: list[Picture]) -> list[Item]:
