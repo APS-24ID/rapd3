@@ -2,7 +2,7 @@
 
 rapd3 is a rebuild of RAPD, the software that processes macromolecular crystallography data automatically as it is collected. It is built as a set of smaller packages that install with `pip`. A computer joins the processing pool with a one-time token and one command, with no cluster manager.
 
-**Status:** in development, and on trial at NE-CAT beside RAPD 2, which stays in production. The hub, workers, website, outlet and command line work, with pipelines for snapshots and reduction (mxi) and for DIMPLE. NE-CAT's sender is running; its connector is written but not yet run against NE-CAT's own records, and its copier is switched off. Signing in is built but not yet on. The package for AI agents is still to come. [Where each milestone stands](docs/research/rapd3-phase1-plan.md#51-where-each-milestone-stands-2026-12-24) has the detail.
+**Status:** in development, and on trial at NE-CAT beside RAPD 2, which stays in production. The hub, workers, website, outlet and command line work, with pipelines for snapshots and reduction (mxi) and for DIMPLE. NE-CAT's sender is running; its connector is written but not yet run against NE-CAT's own records, and its copier is switched off. Signing in is built but not yet on. The package for AI agents is still to come. [Where each milestone stands](docs/research/rapd3-phase1-plan.md#51-where-each-milestone-stands-2026-12-30) has the detail.
 
 ## Phase 1 goals
 
