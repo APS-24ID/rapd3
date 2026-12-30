@@ -484,11 +484,12 @@ rapd3 worker start dimple-box --hub https://HUB:8731 --ca ca.pem --join TOKEN \
   token with `--join` on its own machine and is given its HTTP token and its Redis
   user and password, which it keeps in `~/.config/rapd3/worker-NAME.json` (mode
   600), so later starts need neither `--hub` nor `--ca`, only the name and the
-options that say what it does (`--takes`, `--storage`, `--gpu`, `-j`, `--rank`,
-`--upload`), which are not kept. `rapd3 pool remove-worker
+  options that say what it does (`--takes`, `--storage`, `--gpu`, `-j`, `--rank`,
+  `--upload`), which are not kept. The steps, in order, are in
+  [Adding a worker](../../docs/deploy.md#adding-a-worker). `rapd3 pool remove-worker
   NAME` ends its tokens and prints the commands that delete its Redis user. The
   hub serves such workers on a second address, HTTPS only, with nothing but `/health`, joining
-and the files of the job a worker holds (decision 36): no record, list,
+  and the files of the job a worker holds (decision 36): no record, list,
   result or event is served there, and everything else stays on localhost unless
   sign-in is on (`--listen`, above). If Redis is reached at another address from the workers than from the
   hub, give it with `--redis-for-workers`; `--ca` checks both the hub's and
