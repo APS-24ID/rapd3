@@ -49,5 +49,5 @@ def here(toward: str | None = None) -> dict[str, str | None]:
 
 def first_host(bus) -> str | None:
     """Where a message layer is, to say `toward`; None for a local one."""
-    known = getattr(bus, "address", None)
-    return known.hosts[0][0] if known is not None else None
+    hosts = getattr(getattr(bus, "address", None), "hosts", None)
+    return hosts[0][0] if hosts else None
