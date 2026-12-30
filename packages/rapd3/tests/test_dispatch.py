@@ -11,6 +11,7 @@ from rapd3.hub import FINAL, Hub, JobStateError, NotFound, open_store
 from rapd3.hub.dispatch import Dispatcher
 from rapd3.runner.programs import probe_version
 from rapd3.worker import Worker
+from rapd3.worker.storage import Storage
 
 PERSON = {"kind": "person", "id": "u1"}
 STUB: dict[str, type] = {}  # the stub pipeline, by name, set by `place`
@@ -376,6 +377,60 @@ def test_a_job_goes_to_the_best_ranked_idle_worker_that_qualifies(place, nxmx):
     third = _queue(hub, nxmx)
     dispatcher.tick()
     assert _state(hub, third) == "queued"  # nobody left who qualifies
+
+
+def test_a_worker_takes_images_only_once_it_can_read_them(place, running, nxmx, tmp_path):
+    """As at boot, when it may start before its storage is mounted."""
+    hub, bus, results, dispatcher, _ = place
+    mount = tmp_path / "mount"
+    mount.mkdir()
+    worker = _worker(bus, results, storage={"beam": str(mount)}, storage_s=0.1)
+    running(worker)
+    dataset, _ = hub.add_dataset(storage="beam", key=nxmx.name, first=1, last=5)
+    hub.add_worker("w1")
+    job = hub.queue_job(pipeline="stub-reduce", dataset_id=dataset.id, requester=PERSON)
+    _until(dispatcher, lambda: hub.worker("w1").ready)
+    assert hub.worker("w1").ready["storage"] == {}
+    dispatcher.tick()
+    assert _state(hub, job) == "queued"
+    assert f"cannot read beam now: {mount} is empty" in str(hub.job(job.id).waiting)
+    for file in nxmx.parent.glob("*"):
+        if file.is_file():
+            (mount / file.name).symlink_to(file)
+    _until(dispatcher, lambda: _state(hub, job) in FINAL)
+    assert (_state(hub, job), hub.job(job.id).attempt) == ("succeeded", 1)
+
+
+def test_an_offer_whose_images_have_gone_is_refused(place, tmp_path):
+    _hub, bus, results, _, _ = place
+    worker = _worker(bus, results, storage={"beam": str(tmp_path / "gone")})
+    body = {
+        "job_id": "j",
+        "attempt": 1,
+        "pipeline": "stub-reduce",
+        "inputs": {"dataset": {"storage": "beam", "key": "x.h5"}},
+    }
+    bus.add(worker.jobs, "job.offer", body, sender="hub")
+    [offer] = bus.read("w1", "w1", [worker.jobs], block_s=1)
+    worker.run_offer(offer, threading.Event())
+    [said] = bus.entries("worker-events:w1")
+    assert said.type == "job.refused" and "No such file" in said.body["reason"]
+
+
+def test_a_storage_that_does_not_answer_is_not_waited_for_again(monkeypatch):
+    go, asked = threading.Event(), []
+
+    def hang(mount):
+        asked.append(mount)
+        go.wait(10)
+
+    monkeypatch.setattr("rapd3.worker.storage._look", hang)
+    storage = Storage({"beam": "/beam"}, wait_s=0.05)
+    assert storage.look() and storage.unread == {"beam": "/beam does not answer"}
+    assert not storage.look() and asked == ["/beam"]
+    go.set()
+    storage._looking["beam"].join(5)
+    assert storage.look() and storage.read == {"beam": "/beam"}
 
 
 def test_a_worker_whose_heartbeat_lapses_loses_its_job_to_another(place, nxmx):

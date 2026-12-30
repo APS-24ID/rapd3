@@ -100,8 +100,10 @@ rapd3 service install --now -- rapd3-necat sender follow --site ~/.config/rapd3/
 rapd3 service install --now -- worker start NAME --hub https://HUB:8731 --ca ~/ca.pem ...
 ```
 
-- They are `rapd3-hub`, `rapd3-outlet`, `rapd3-sender` and `rapd3-worker-NAME`;
-  `rapd3 service show -- ...` prints a unit without writing it.
+- They are `hub`, `outlet`, `sender` and `worker-NAME`; `rapd3 service show -- ...` prints
+  one without writing it.
+- Any other program can be one, given by its whole path and a name:
+  `rapd3 service install --now --name gate -- /path/to/gate --option`.
 - A mistyped option is refused at once. So is `--join`, since a token works once: join by
   hand, stop the worker, then install it without `--join`.
 - Each is started again 10 s after it stops, whatever the reason, so they need no order:
@@ -110,16 +112,45 @@ rapd3 service install --now -- worker start NAME --hub https://HUB:8731 --ca ~/c
 - The `PATH` is that of the shell which installed it. For a worker, that shell must find
   `mxi` and `dimple`.
 
+- A worker may start before its images are mounted: it is given no job that needs them
+  until it can read them, and its log says which it cannot read, and why.
+
+These are the same on Linux and macOS, and need no administrator:
+
 ```bash
-systemctl --user status 'rapd3-*'
-journalctl --user -u rapd3-hub -f          # the hub also logs to logs/hub.log in its folder
-systemctl --user restart rapd3-outlet
-rapd3 service uninstall sender --now
+rapd3 service status                       # each service, and whether it runs
+rapd3 service logs hub -f                  # the hub also logs to logs/hub.log in its folder
+rapd3 service restart outlet
 ```
 
-On macOS they are launchd agents, `org.rapd3.NAME`, logging to
-`~/Library/Logs/rapd3/NAME.log`. An agent runs only while its user is logged in, so a
-worker there needs automatic login.
+`rapd3 service uninstall sender --now` stops one and removes it.
+
+On Linux they are systemd user units, `rapd3-NAME.service`.
+
+### On macOS
+
+They are launchd daemons, `org.rapd3.NAME`, which start at boot with nobody logged in and
+log to `~/Library/Logs/rapd3/NAME.log`. Only an administrator can install, change or
+remove one. rapd3 does not use `sudo` itself: `install` and `uninstall` print the commands
+for a person to run, even with `--now`. ([ADR 0026](adr/0026-services-start-at-boot-on-linux-and-macos.md))
+
+- **Images on a network drive.** macOS refuses a daemon these unless its program has Full
+  Disk Access, which is given at the Mac's screen: System Settings, Privacy & Security.
+  `install` prints the path of the Python to allow. This has not been tried yet, so see a
+  worker read its images (its log says if it cannot) before relying on it.
+- **A Python of rapd3's own**, so that the permission covers nothing else and an upgrade
+  does not lose it. Install with an exact version, and give the same one when upgrading:
+
+  ```bash
+  export UV_PYTHON_INSTALL_DIR=~/.local/share/rapd3/python
+  uv tool install --managed-python --python 3.13.18 dist/rapd3-0*.whl --with dist/rapd3_pipelines-*.whl
+  ```
+
+- **After a power cut** a Mac stays off unless told otherwise: `sudo pmset -a autorestart 1`.
+  With FileVault on, nothing starts until the disk is unlocked.
+- **On a person's own Mac**, `rapd3 service install --at-login` makes a launchd agent
+  instead. It needs no administrator, starts when its user logs in, and may be refused the
+  local network.
 
 **Check it once:** restart the machine and see that all come back with nobody logged in.
 
@@ -128,7 +159,7 @@ worker there needs automatic login.
 ```bash
 mongodump --uri '...' --db rapd3 --out ~/backup-$(date +%F)     # first: shapes move forward only
 uv tool install --force --python 3.13 dist/rapd3-0*.whl --with dist/rapd3_pipelines-*.whl
-systemctl --user restart 'rapd3-*'
+rapd3 service restart hub        # then each of the others that `rapd3 service status` lists
 ```
 
 Give the same `--with` packages as before. A restarted hub leaves running jobs with their

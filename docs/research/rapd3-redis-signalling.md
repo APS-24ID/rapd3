@@ -161,7 +161,7 @@ The hub's store stays the record of the job; the offer is a copy. Every report a
 
 The hub assigns jobs; workers do not pull from shared streams.
 
-1. A worker sends `worker.ready` on its `worker-events:<worker>` stream when it starts, after each job and when a probe finds its programs changed. It carries the pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), the storage locations it reads with where it mounts each, its rank and its minimum priority, and its latest benchmark per pipeline with the program versions it was measured with (added 2026-12-05; ADR 0006 as amended).
+1. A worker sends `worker.ready` on its `worker-events:<worker>` stream when it starts, after each job and when a probe finds that its programs, or the storage it can read, changed (storage added 2026-12-29: `storage` names only what it can read just then, and `unread` the rest, with why; ADR 0026). It carries the pipelines it takes, what it has (programs with versions and paths, cores, memory, GPU), the storage locations it reads with where it mounts each, its rank and its minimum priority, and its latest benchmark per pipeline with the program versions it was measured with (added 2026-12-05; ADR 0006 as amended).
 2. Whenever a worker becomes idle, a job is queued or a hold runs out, the hub takes waiting jobs in priority order and offers each to the best qualifying idle worker, adding a `job.offer` to `jobs:<worker>`, which only that worker's Redis user can read. Which workers qualify, the rank order and the hold are in ADR 0006 and the phase 1 plan, section 3.2.
 3. The worker, waiting on its stream with a blocked `XREADGROUP`, receives it at once.
 
