@@ -221,7 +221,7 @@ Each of these is in the requirements for the first release or for cut-over and i
 
 Each milestone ends in something that can be shown. Weeks are person-weeks and are my inference (section 6).
 
-### 5.1 Where each milestone stands, 2026-12-24
+### 5.1 Where each milestone stands, 2026-12-30
 
 | Milestone | State | Done | Not done |
 |---|---|---|---|
@@ -229,7 +229,7 @@ Each milestone ends in something that can be shown. Weeks are person-weeks and a
 | M1 One machine, live | All but the data tests | The contract, runner, `mxi-reduce`, hub, worker, command line, services, `verify`, and the dataset and result pages; the store moved to MongoDB | Tests on real data (runner, manifest, fast set) and the check for site names; native files kept on the results location |
 | M2 People and samples | Partly | Records with their history, pages, project files, sample sheets, the connector, and signing in through OpenID Connect | Access by group for people who sign in; `rapd3 login`; DIMPLE's model from the dataset's own project; the connector and sign-in run against NE-CAT's Authenticator |
 | M3 The chain across two machines | Partly | `dimple-refine` with its rule and page; the Redis back end, Sentinel, TLS and join tokens; two machines at a beamline, mxi in 33 s and DIMPLE in 14 s (2026-12-14); a finish confirmed once through a failover | Preparing inputs on `anticipated`; the 3D viewer; nightly data tests; timing on the chosen machines |
-| M4 The pool and NE-CAT's systems | Partly | Ranks, holds, minimum priority, probes and `job.waiting`; the sender; the outlet; the copier, switched off; the status, jobs and infrastructure pages; Redis failover | `rapd3 pool set`, pause, drain and a site's minimum versions; order by benchmark; a retry on another host first; the pool page; the ledger's head as an event; the package for AI agents; monitoring, and a tested restore |
+| M4 The pool and NE-CAT's systems | Partly | Ranks, holds, minimum priority, probes and `job.waiting`; the sender; the outlet; the copier, switched off; the status, jobs and infrastructure pages; Redis failover; services that start at boot, and the hub, outlet and sender on a Linux server as such (2026-12-30, ADR 0026) | `rapd3 pool set`, pause, drain and a site's minimum versions; order by benchmark; a retry on another host first; the pool page; the ledger's head as an event; the package for AI agents; monitoring, and a tested restore; a worker on macOS as a service, which cannot yet read a network drive |
 | M5 Beside RAPD 2 | Not started as planned | Live collections have been processed on a trial hub since 2026-12-21 | The comparison with RAPD 2 |
 | M6 Broadcast | Some parts ready | The outlet and its JSON Schemas, and the copier | A reference reader and guide, remote's and necat-stats's changes, and switching on |
 | Phase 2, snapshots | Begun early | `mxi-characterise` and `characterise/1` (ADR 0018), with a strategy through DIALS and rapd3-strategy (ADR 0025) | The site's limits, the flux, and a comparison with BEST |

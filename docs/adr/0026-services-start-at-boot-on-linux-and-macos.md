@@ -38,6 +38,8 @@ macOS keeps network drives behind a privacy permission (`SystemPolicyNetworkVolu
 
 The way round it, not yet tried, is to give Full Disk Access to the program that launchd starts, which for rapd3 is its Python. That is done by hand at the Mac's screen, or by a management profile. It is broad: whatever that Python runs as a service can read everything its user can. uv's Python has no developer's signature, so macOS probably knows it only by its exact contents, and a new version would have to be allowed again. So on macOS rapd3 is given a Python of its own, at an exact version, which no other tool shares and no upgrade replaces unasked.
 
+**On Linux**, the hub, outlet, a sender and a site's own program were installed this way on a Rocky Linux 9 server on 2026-12-30. After a restart of the machine all four were running again with nobody logged in, and a worker elsewhere went on without a restart of its own. The same restart moved Redis to another master.
+
 ## Considered Options
 
 - **Agents with automatic login.** Rejected: the screen is left logged in, FileVault must be off, and each program still has to be allowed the local network by hand.

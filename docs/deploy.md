@@ -11,7 +11,7 @@ Host names here are placeholders; a site keeps its own in its private configurat
 | --- | --- | --- |
 | Hub, `rapd3 start --no-worker` | One, always on | MongoDB, Redis, a folder for results and files |
 | Outlet, `rapd3 outlet` | Beside the hub | MongoDB, Redis |
-| A site's sender, such as `rapd3-necat sender follow` | Beside the hub | The beamline's Redis, rapd3's Redis |
+| A site's sender, such as `rapd3-necat sender follow` | Beside the hub | The beamline's Redis, rapd3's Redis, and to read the images if its settings look at files |
 | Worker, `rapd3 worker start NAME` | Each processing machine | The images, mxi, CCP4, Redis, the hub's workers' address |
 
 MongoDB is a replica set, and Redis is one server or a master and replicas behind
@@ -22,14 +22,28 @@ fails, start it on another with the same database and the same data folder (see
 
 ## 1. The account
 
-Run rapd3 as a user of its own, with no rights over the raw data. Its services are that
-user's (systemd user units), so an administrator is needed only for:
+Run rapd3 as a user of its own, with no password, no administrator's rights and no way to
+write the raw data. Its services are that user's (systemd user units), so an administrator
+is needed only for:
 
 ```bash
+sudo useradd --create-home --shell /bin/bash rapd3        # or an account from the site's directory
 sudo loginctl enable-linger rapd3                         # services start at boot, with no login
-sudo firewall-cmd --permanent --add-port=8731/tcp         # the workers' address
-sudo firewall-cmd --reload
+sudo firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=SUBNET port port=8731 protocol=tcp accept'
+sudo firewall-cmd --reload                                # the workers' address, for their network only
 ```
+
+- **Give a local user a number no other account has or will be given**, with `--uid`: shared
+  storage knows people by number, and the site's directory may later hand out the same one.
+- **Keep the logs.** Unless `/var/log/journal` is there, Rocky 9 keeps its journal in memory:
+  logs are lost at a restart, and `rapd3 service logs` finds nothing. Make it once:
+  `sudo mkdir -p /var/log/journal && sudo systemd-tmpfiles --create --prefix /var/log/journal && sudo journalctl --flush`.
+- **Reading the images.** The hub does not need to. A sender that looks at files does, and so
+  does a worker. Put the user in a group that may read them and not write. `usermod -aG` does
+  not add a local user to a directory's group (LDAP): give `/etc/group` a line of the same
+  name and number, `GROUP:x:NUMBER:rapd3`.
+- **After a change of groups**, `sudo systemctl restart user@$(id -u rapd3).service`, which
+  restarts all of its services. Until then they run without the new group.
 
 To work as that user, `sudo machinectl shell rapd3@` (from `systemd-container`) or `ssh`
 gives a session in which `systemctl --user` works; `su` and plain `sudo -u` do not.
@@ -45,11 +59,20 @@ a machine with Node:
 RAPD3_REQUIRE_WEB=1 uv build --all-packages --out-dir dist
 ```
 
-Copy `dist/*.whl` to the server and install them there, with
+The artifact holds only `rapd3`. Build the others from the same commit, with
+`uv build --package rapd3-pipelines --wheel --out-dir dist`, and write down the versions
+that were tested:
+
+```bash
+uv export --all-packages --no-dev --no-emit-workspace --no-hashes -o dist/constraints.txt
+```
+
+Copy `dist/` to the server and install from it there, with
 [uv](https://docs.astral.sh/uv/), as rapd3's user:
 
 ```bash
-uv tool install --python 3.13 dist/rapd3-0*.whl --with dist/rapd3_pipelines-*.whl
+uv tool install --managed-python --python 3.13 --constraints dist/constraints.txt \
+  dist/rapd3-0*.whl --with dist/rapd3_pipelines-*.whl
 ```
 
 - The hub needs `rapd3-pipelines` even with no worker: it checks each job's settings
@@ -111,7 +134,6 @@ rapd3 service install --now -- worker start NAME --hub https://HUB:8731 --ca ~/c
 - Install again after changing an option: the unit is replaced and the service restarted.
 - The `PATH` is that of the shell which installed it. For a worker, that shell must find
   `mxi` and `dimple`.
-
 - A worker may start before its images are mounted: it is given no job that needs them
   until it can read them, and its log says which it cannot read, and why.
 
@@ -152,13 +174,19 @@ for a person to run, even with `--now`. ([ADR 0026](adr/0026-services-start-at-b
   instead. It needs no administrator, starts when its user logs in, and may be refused the
   local network.
 
-**Check it once:** restart the machine and see that all come back with nobody logged in.
+### Check it once
+
+Restart the machine and see that all come back with nobody logged in. On Linux, first see
+that the kernel it will start (`sudo grubby --default-kernel`) has the drivers its storage
+needs: a kernel upgrade usually makes the new one the default, and a parallel file system's
+driver may not be built for it.
 
 ## Upgrading
 
 ```bash
 mongodump --uri '...' --db rapd3 --out ~/backup-$(date +%F)     # first: shapes move forward only
-uv tool install --force --python 3.13 dist/rapd3-0*.whl --with dist/rapd3_pipelines-*.whl
+uv tool install --force --managed-python --python 3.13 --constraints dist/constraints.txt \
+  dist/rapd3-0*.whl --with dist/rapd3_pipelines-*.whl
 rapd3 service restart hub        # then each of the others that `rapd3 service status` lists
 ```
 
@@ -171,13 +199,20 @@ workers can follow later.
 The data folder and the database belong together: `project.id` in the folder names the
 database's owner, and the results' files are in the folder.
 
-1. Copy the data folder to the new machine while the old hub runs, with `rsync -a`.
-2. Stop the sender, the outlet and the hub. Signals wait on the beamline's stream.
-3. `rsync -a` again, for what came since.
-4. Start the hub on the new machine, on the same `--database`, then the outlet and sender.
-5. Point each worker at the new address: a worker started with another `--hub` than it
+1. On the new machine, install rapd3 and copy the password files and `--rule-options`, and
+   make a TLS certificate that names its address, from the authority the workers already trust.
+2. Copy the data folder while the old hub runs, with `rsync -a --exclude hub.json --exclude logs`.
+3. Back up the database, and see that no job is running.
+4. Stop the outlet and the hub. Signals wait in Redis, so a sender elsewhere may go on.
+5. The same `rsync` again, for what came since.
+6. Start the hub on the new machine, on the same `--database`, then the outlet.
+7. Point each worker at the new address: a worker started with another `--hub` than it
    joined must join again with a new token, unless `hub` in its
    `~/.config/rapd3/worker-NAME.json` is changed to match.
+
+**Moving the sender** is apart from this. Copy its site file, its password and its log, stop
+the old one, copy the log again, and start the new one; its `check` should show nothing
+missing or pending. Never run two at once: each would get only some of the entries.
 
 To go back, do the same the other way. Never run both on copies of one folder: the
 database's lock refuses the second, but the results of a hub are only in its own folder.
