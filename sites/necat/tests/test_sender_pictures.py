@@ -45,6 +45,8 @@ class Sender:
     def start(self, target=None, **pictures):
         data = self.site()
         data["pictures"].update(pictures)
+        if data["pictures"]["ready"] is None:  # the site file asks for no pictures
+            del data["pictures"]
         config = parse(data)
         self.f = Follower(self.r, config, EntryLog(config.log_directory), target=target or self.bus)
         self.f.step()
@@ -139,8 +141,12 @@ def test_an_entry_may_leave_out_all_but_the_record_and_the_file(sender):
     assert body["taken_at"].endswith("+00:00")  # when the entry was written
 
 
-def test_a_picture_of_a_later_point_does_not_change_the_point_before_it(sender):
-    """The beamline sends a point's picture before it arms the point."""
+@pytest.mark.parametrize("ready", ["image_ready", None])
+@pytest.mark.parametrize("restarts", [False, True])
+def test_a_picture_of_a_later_point_does_not_change_the_point_before_it(sender, ready, restarts):
+    """The beamline sends a point's picture before it arms the point, whether or not the
+    site file asks for pictures."""
+    sender.restart(ready=ready)
     d = str(sender.data)
     point = lambda status, **x: entry(status, "mp", "multipoint", **x)  # noqa: E731
     shot = lambda n: picture(sender, f"p{n}.jpg", record="mp", action="multipoint", arm_index=n)  # noqa: E731
@@ -150,6 +156,10 @@ def test_a_picture_of_a_later_point_does_not_change_the_point_before_it(sender):
         point("armed", arm_index=0, series_unique_id="S0"),
         point("running", series_unique_id="S0"),
         shot(1),
+    )
+    if restarts:
+        sender.restart(ready=ready)
+    sender.say(
         point("armed", arm_index=1, series_unique_id="S1"),
         point("success", series_unique_id="S1"),
         point("files_ready", series_unique_id="S0", master_file=f"{d}/a.nxs"),
@@ -160,7 +170,7 @@ def test_a_picture_of_a_later_point_does_not_change_the_point_before_it(sender):
         ("S0", 0, 9),
         ("S1", 1, 9),
     ]
-    assert [b["point"] for b in sender.sent()] == [0, 1]
+    assert [b["point"] for b in sender.sent()] == ([0, 1] if ready else [])
 
 
 def test_a_picture_after_its_records_end_leaves_nothing_remembered(sender):
