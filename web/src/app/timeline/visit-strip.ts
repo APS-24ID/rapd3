@@ -10,11 +10,13 @@ import {
 } from '@angular/core';
 
 import type { Crystal } from '../api/client';
-import { visit } from './timeline-data';
+import { sharesOf, visit } from './timeline-data';
 
 /**
- * The whole visit on one line, a bar for each crystal: a click goes to it. By keyboard it
- * is one stop, within which the arrow keys move, so that it is quick to pass.
+ * The whole visit on one line, a bar for each crystal: a click goes to it. A bar is
+ * filled from top to bottom by the types of its collections, each by its share of them:
+ * across, a bar is often too narrow to be divided. By keyboard the strip is one stop,
+ * within which the arrow keys move, so that it is quick to pass.
  */
 @Component({
   selector: 'r-visit-strip',
@@ -25,18 +27,29 @@ import { visit } from './timeline-data';
         <span class="tick" aria-hidden="true" [style.left.%]="t.left"><span>{{ t.text }}</span></span>
       }
       @for (b of line().bars; track b.crystal.id; let i = $index) {
-        <button type="button" [attr.aria-label]="b.label" [title]="b.label" [tabIndex]="i === stop() ? 0 : -1" [style.left.%]="b.left" [style.width.%]="b.width" (focus)="on.set(i)" (click)="chosen.emit(b.crystal)"></button>
+        <button type="button" [attr.aria-label]="b.label" [title]="b.label" [tabIndex]="i === stop() ? 0 : -1" [style.left.%]="b.left" [style.width.%]="b.width" (focus)="on.set(i)" (click)="chosen.emit(b.crystal)">
+          @for (s of b.shares; track s.type) { <span [style.flex-grow]="s.count" [style.background]="s.colour"></span> }
+        </button>
       }
     </div>
+    <ul class="key" aria-label="Types of collection">
+      @for (s of all(); track s.type) {
+        <li><span class="mark" aria-hidden="true" [style.background]="s.colour"></span>{{ s.name }} <span class="sub">{{ s.count }}</span></li>
+      }
+    </ul>
   `,
   styles: `
-    .axis { position: relative; height: 52px; margin: 6px 6px 0 0; }
+    .axis { position: relative; height: 60px; margin: 6px 6px 0 0; }
     .tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); color: var(--mute); font-size: 11px; }
     .tick span { position: absolute; left: 4px; top: 0; white-space: nowrap; }
     .tick:last-of-type span { left: auto; right: 4px; }
-    button { all: unset; position: absolute; box-sizing: border-box; bottom: 4px; height: 26px; min-width: 6px; border-radius: 2px; background: var(--run); border: 1px solid var(--panel); cursor: pointer; }
+    button { all: unset; position: absolute; box-sizing: border-box; bottom: 4px; height: 34px; min-width: 8px; border-radius: 3px; background: var(--panel); border: 1px solid var(--panel); cursor: pointer; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+    button span { flex: 1 1 0; min-height: 5px; }
     button:hover { filter: brightness(1.25); }
     button:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; z-index: 1; }
+    .key { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+    .key li { display: flex; align-items: center; gap: 6px; }
+    .mark { width: 11px; height: 11px; border-radius: 2px; }
   `,
 })
 export class VisitStrip {
@@ -45,6 +58,7 @@ export class VisitStrip {
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly line = computed(() => visit(this.crystals()));
+  protected readonly all = computed(() => sharesOf(this.crystals()));
   protected readonly on = signal<number | null>(null);
   /** The bar the tab key comes to: the one last used, or the newest. */
   protected readonly stop = computed(() => {

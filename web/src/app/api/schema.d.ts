@@ -1910,6 +1910,12 @@ export interface components {
              */
             point: number | null;
             /**
+             * Type
+             * @description what it is, as far as rapd3 tells them apart
+             * @enum {string}
+             */
+            type: "run" | "multipoint" | "scan4d" | "snapshot" | "raster" | "other";
+            /**
              * Action
              * @description what it is in the beamline's word, if told
              */
@@ -2024,6 +2030,13 @@ export interface components {
              * @description how many collections
              */
             count: number;
+            /**
+             * Types
+             * @description how many of each type, those it has
+             */
+            types: {
+                [key: string]: number;
+            };
             /**
              * Collections
              * @description in the order they were made; none for a crystal before those asked for

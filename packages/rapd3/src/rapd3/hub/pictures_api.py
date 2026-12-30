@@ -1,10 +1,12 @@
 """The HTTP interface to pictures of crystals, and to a session's timeline."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from rapd3.hub.models import Picture
-from rapd3.hub.timeline import Item
+from rapd3.hub.timeline import TYPES, Item
 
 CRYSTALS = 15  # shown with their collections unless more are asked for
 
@@ -71,6 +73,7 @@ def add_pictures(api: APIRouter, hub, found) -> None:
         id: str
         at: str
         point: int | None = Field(description="of a multipoint record, from 0")
+        type: Literal[TYPES] = Field(description="what it is, as far as rapd3 tells them apart")
         action: str | None = Field(description="what it is in the beamline's word, if told")
         recorded: bool = Field(
             description="whether rapd3 records its kind; not so of a raster, which has no dataset"
@@ -92,6 +95,7 @@ def add_pictures(api: APIRouter, hub, found) -> None:
         start: str = Field(description="its first collection")
         end: str = Field(description="its last")
         count: int = Field(description="how many collections")
+        types: dict[str, int] = Field(description="how many of each type, those it has")
         collections: list[Collection] | None = Field(
             description="in the order they were made; none for a crystal before those asked for"
         )
@@ -107,6 +111,7 @@ def add_pictures(api: APIRouter, hub, found) -> None:
             "id": item.id,
             "at": item.at,
             "point": item.point,
+            "type": item.type,
             "action": first.action if first else None,
             "recorded": item.dataset is not None or bool(first and first.kind),
             "processing": processing_dict(got) if got else None,
@@ -132,6 +137,7 @@ def add_pictures(api: APIRouter, hub, found) -> None:
                     "start": c["crystal"].items[0].at,
                     "end": max(i.at for i in c["crystal"].items),
                     "count": len(c["crystal"].items),
+                    "types": c["crystal"].types,
                     "collections": None
                     if c["processing"] is None
                     else [collection_dict(i, c["processing"]) for i in c["crystal"].items],

@@ -9,7 +9,7 @@ import { SessionPage } from '../people/session-page';
 import { FakeHub, FakeStreams } from '../../testing/fakes';
 import { group, job, processing, session } from '../../testing/fixtures';
 import { DatasetPictures } from './dataset-pictures';
-import { beamAt, lasting, picturesOf, scaleBar, stoodAt, stops, visit } from './timeline-data';
+import { beamAt, lasting, picturesOf, scaleBar, stoodAt, stops, typeOf, visit } from './timeline-data';
 
 function picture(over: Partial<Picture> = {}): Picture {
   return {
@@ -28,7 +28,7 @@ function picture(over: Partial<Picture> = {}): Picture {
   };
 }
 function collection(id: string, over: Partial<Collection> = {}): Collection {
-  return { id, at: '2026-12-24T10:00:00Z', point: null, action: 'run', recorded: true, processing: null, pictures: [], ...over } as Collection;
+  return { id, at: '2026-12-24T10:00:00Z', point: null, type: 'run', action: 'run', recorded: true, processing: null, pictures: [], ...over } as Collection;
 }
 function crystal(id: string, over: Partial<Crystal> = {}): Crystal {
   return {
@@ -43,6 +43,7 @@ function crystal(id: string, over: Partial<Crystal> = {}): Crystal {
     start: '2026-12-24T10:00:00Z',
     end: '2026-12-24T10:10:00Z',
     count: 1,
+    types: { run: 1 },
     collections: [collection(`${id}-1`)],
     ...over,
   };
@@ -61,10 +62,11 @@ function made(): Timeline {
         start: '2026-12-24T14:00:00Z',
         end: '2026-12-24T14:10:00Z',
         count: 3,
+        types: { run: 1, multipoint: 1, raster: 1 },
         collections: [
           collection('n1', { processing: taken, pictures: [picture()] }),
-          collection('n2', { action: 'raster', recorded: false, pictures: [picture({ picture_id: 'p2', taken_at: '2026-12-24T14:05:00Z' })] }),
-          collection('n3', { action: 'run_multipoint', point: 1 }),
+          collection('n2', { type: 'raster', action: 'raster', recorded: false, pictures: [picture({ picture_id: 'p2', taken_at: '2026-12-24T14:05:00Z' })] }),
+          collection('n3', { type: 'multipoint', action: 'run_multipoint', point: 1 }),
         ],
       }),
       crystal('mid'),
@@ -165,8 +167,30 @@ describe('a session’s timeline', () => {
     expect(run.querySelector('img')?.getAttribute('loading')).toBe('lazy');
     expect(raster.textContent).toContain('rapd3 does not process this kind');
     expect(point.textContent).toContain('no picture');
-    expect(point.textContent).toContain('point 2');
+    expect(point.querySelector('.type')?.textContent).toBe('multipoint · point 2');
     expect(page.querySelector('[aria-current="page"]')?.textContent).toBe('Timeline');
+  });
+
+  it('gives each type its colour, the same in the rows and on the strip, with its name', async () => {
+    const { page } = await open(made());
+    const rows = [...page.querySelectorAll<HTMLElement>('.crystal li')];
+    expect(rows.map((r) => r.style.getPropertyValue('--type'))).toEqual(
+      ['run', 'raster', 'multipoint', 'run'].map((t) => `var(--t-${t})`),
+    );
+    const newest = [...page.querySelectorAll('r-visit-strip button')].at(-1)!;
+    const parts = [...newest.querySelectorAll<HTMLElement>('span')];
+    expect(parts.map((s) => s.style.background)).toEqual(
+      ['run', 'multipoint', 'raster'].map((t) => `var(--t-${t})`),
+    );
+    expect(newest.getAttribute('aria-label')).toContain('3 collections: 1 run, 1 multipoint, 1 raster');
+    // The key counts the whole visit, with the crystal not yet read with its collections
+    const key = [...page.querySelectorAll('r-visit-strip .key li')].map((l) => l.textContent?.trim());
+    expect(key).toEqual(['run 3', 'multipoint 1', 'raster 1']);
+  });
+
+  it('calls a type rapd3 does not know by the beamline’s word for it', () => {
+    expect(typeOf(collection('a', { type: 'other', action: 'grid_dance' }))).toBe('grid dance');
+    expect(typeOf(collection('a', { type: 'other', action: null }))).toBe('type not known');
   });
 
   it('reads again when a picture arrives', async () => {

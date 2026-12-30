@@ -22,6 +22,7 @@ import { CrystalPicture } from './crystal-picture';
 import { PictureDialog } from './picture-dialog';
 import {
   calledOf,
+  colourOf,
   hourMinute,
   noDataOf,
   picturesOf,
@@ -29,6 +30,7 @@ import {
   stoodAt,
   stops,
   titleOf,
+  typeOf,
 } from './timeline-data';
 import { VisitStrip } from './visit-strip';
 
@@ -37,7 +39,7 @@ export const MORE = 15;
 
 /**
  * A session's crystals, newest first, each with what was collected from it in the order
- * it was, and the pictures taken before (web design, 5.3).
+ * it was, a row each across the page, and the pictures taken before (web design, 5.3).
  */
 @Component({
   selector: 'r-timeline',
@@ -63,7 +65,7 @@ export const MORE = 15;
                 </div>
                 <ol>
                   @for (c of s.collections; track c.id) {
-                    <li>
+                    <li [style.--type]="c.colour">
                       @if (c.picture; as p) {
                         <button type="button" class="pic" [attr.aria-label]="c.says" (click)="dialog().open(p.picture_id)">
                           <r-crystal-picture [picture]="p" />
@@ -74,11 +76,14 @@ export const MORE = 15;
                       <div class="what">
                         <div class="nm">
                           @if (c.datasetId) { <a [routerLink]="['/datasets', c.datasetId]">{{ c.called }}</a> } @else { {{ c.called }} }
-                          @if (c.snapshot) { <span class="chip tag">snapshot</span> }
-                          @if (c.point != null) { <span class="chip tag">point {{ c.point + 1 }}</span> }
                         </div>
-                        <div class="sub">{{ c.facts }}</div>
+                        <div class="type"><span class="mark" aria-hidden="true"></span>{{ c.type }}</div>
                         @if (c.state) { <div><r-state [state]="c.state" /></div> }
+                      </div>
+                      <div class="facts sub">
+                        @for (f of c.facts; track $index) { <span>{{ f }}</span> }
+                      </div>
+                      <div class="res">
                         @if (c.chain.length) {
                           <div class="chain">
                             @for (l of c.chain; track l.pipeline) {
@@ -111,6 +116,12 @@ export const MORE = 15;
     }
   `,
   styles: `
+    /* Types of collection, for the strip too. Checked, in light and dark: 3:1 on a card,
+       told apart by the colour-blind, and none near a state's colour. */
+    :host { --t-run: #3c1599; --t-multipoint: #814869; --t-scan4d: #a670f3; --t-snapshot: #318ea2; --t-raster: #b18d2a; }
+    @media (prefers-color-scheme: dark) {
+      :host { --t-run: #6e5bdd; --t-multipoint: #c63170; --t-scan4d: #d9c6fe; --t-snapshot: #39aab6; --t-raster: #f0cf4c; }
+    }
     .hd h2 { margin: 0; }
     .line { display: grid; grid-template-columns: 64px minmax(0, 1fr); margin-top: 6px; }
     .day { grid-column: 1 / -1; position: sticky; top: 0; z-index: 2; background: var(--bg); margin: 0; padding: 12px 0 6px; }
@@ -122,23 +133,35 @@ export const MORE = 15;
     .pause { margin: 0; padding: 8px 14px; color: var(--mute); font-size: 13px; }
     .crystal { margin: 6px 0 6px 14px; scroll-margin-top: 48px; }
     h3 { display: inline; margin: 0; font-size: 15px; color: var(--ink); text-transform: none; letter-spacing: 0; margin-right: 8px; overflow-wrap: anywhere; }
-    ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 14px 18px; }
-    li { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
-    .pic, .none { flex: none; width: 150px; border-radius: 6px; }
-    .pic { all: unset; flex: none; width: 150px; border-radius: 6px; cursor: zoom-in; }
+    ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+    li {
+      display: grid; grid-template: 'pic what facts res' / 150px minmax(0, 5fr) minmax(84px, 2fr) minmax(0, 8fr); gap: 4px 18px; align-items: start;
+      padding: 8px 12px 8px 8px; border-left: 4px solid var(--type); border-radius: 4px 6px 6px 4px; background: color-mix(in srgb, var(--type) 6%, var(--panel)); font-size: 13px;
+    }
+    .pic, .none { grid-area: pic; border-radius: 6px; }
+    .pic { all: unset; grid-area: pic; border-radius: 6px; cursor: zoom-in; }
     .pic:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
     .none { display: grid; place-items: center; min-height: 64px; border: 1px dashed var(--line); color: var(--mute); font-size: 12px; }
-    .what { min-width: 0; font-size: 13px; display: grid; gap: 4px; justify-items: start; }
-    .nm { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; font-weight: 600; overflow-wrap: anywhere; }
-    .nm .tag { margin: 0; }
+    .what, .res { min-width: 0; display: grid; gap: 4px; justify-items: start; }
+    .what { grid-area: what; }
+    .res { grid-area: res; }
+    .facts { grid-area: facts; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+    .nm { font-weight: 600; overflow-wrap: anywhere; }
+    .type { display: flex; align-items: center; gap: 6px; }
+    .mark { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--type); }
     .chain { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; --chip-wrap: normal; }
     .chain a:hover { text-decoration: none; filter: brightness(1.15); }
     .found { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    @media (max-width: 900px) {
+      li { grid-template: 'pic what' 'pic facts' 'pic res' 1fr / 150px minmax(0, 1fr); }
+      .facts { display: block; }
+      .facts span + span::before { content: ' · '; }
+    }
     @media (max-width: 640px) {
       .line { grid-template-columns: 46px minmax(0, 1fr); }
       .at { padding-right: 9px; font-size: 12px; }
       .crystal { margin-left: 10px; }
-      .pic, .none { width: 112px; }
+      li { grid-template: 'pic what' 'pic facts' 1fr 'res res' / 112px minmax(0, 1fr); column-gap: 10px; }
     }
   `,
 })
@@ -205,15 +228,13 @@ export class TimelineView {
       called,
       says: `Enlarge the picture of ${title} before ${called}${stood ? `, at ${stood}` : ''}`,
       datasetId: dataset?.dataset_id ?? null,
-      snapshot: dataset?.kind === 'snapshot',
-      point: c.point,
+      type: typeOf(c),
+      colour: colourOf(c.type),
       facts: [
         hourMinute(c.at),
         picture?.omega != null ? `ω ${Number(picture.omega.toFixed(2))}°` : '',
         images ? `${count(images)} ${images === 1 ? 'image' : 'images'}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · '),
+      ].filter(Boolean),
       state: dataset && dataset.state !== 'complete' ? dataset.state : null,
       chain: chain(jobs).map((l) => l.link),
       findings: findings(jobs),
