@@ -24,7 +24,6 @@ import json
 import logging
 import os
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -35,6 +34,7 @@ from pathlib import Path
 from rapd3.bus import Bus, Message
 from rapd3.hub.client import HubClient
 from rapd3.hub.files import PROJECTS
+from rapd3.machine import first_host, here
 from rapd3.runner.pipeline import find_pipeline, installed
 from rapd3.runner.programs import program_env
 from rapd3.worker.probe import capabilities
@@ -148,7 +148,7 @@ class Worker:
         return {
             "takes": self.pipelines(),
             "cannot": cannot,
-            "host": socket.gethostname().split(".")[0],
+            **here(first_host(self.bus)),
             "has": {"cores": os.cpu_count(), "gpu": self.gpu, "programs": programs},
             "storage": {k: v for k, v in self.storage.items() if k not in self.images.unread},
             "unread": self.images.unread,

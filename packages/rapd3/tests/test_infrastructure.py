@@ -1,6 +1,8 @@
 """What of rapd3 runs where (`GET /api/v1/infrastructure`)."""
 
 import json
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,7 +11,7 @@ from fastapi.testclient import TestClient
 from rapd3.bus import LocalBus
 from rapd3.hub import Hub, open_store
 from rapd3.hub.api import make_app
-from rapd3.hub.infrastructure import SENDER_BEAT, Infrastructure, service, service_beat
+from rapd3.hub.infrastructure import SENDER_BEAT, Asked, Infrastructure, service, service_beat
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
 PERSON = {"kind": "person", "id": "u1"}
@@ -114,3 +116,84 @@ def test_a_redis_address_is_given_without_its_user(hub, redis_server):
     bus = RedisBus(redis_server.url, prefix="rapd3:t:", retry_s=5)
     got = read(hub, bus)["messages"]
     assert got["state"] == "up" and got["version"] and "@" not in got["address"]
+
+
+def test_a_program_says_what_machine_it_is_on():
+    said = service_beat({}, uses=[{"part": "Redis", "hosts": ["127.0.0.1"]}])
+    assert said["host"] and "." not in said["host"]
+    assert said["system"].count(",") == 1
+    assert said["address"] is None or not said["address"].startswith("127.")
+
+
+def _machines(hub, bus, monkeypatch, **known):
+    """The machines, where the name server and Redis know only these."""
+    places = Infrastructure(hub, bus)
+    places.names = Asked(lambda a: known["names"][a])
+    places.addresses = Asked(lambda n: known["addresses"][n])
+    monkeypatch.setattr(places, "_hub", lambda: HUB)
+    monkeypatch.setattr(places, "_database", lambda: {"members": known["members"]})
+    monkeypatch.setattr(places, "_messages", lambda: {"hosts": known["redis"]})
+    return places.read()["machines"]
+
+
+HUB = {"host": "hub-a", "address": "10.0.0.1", "system": "Rocky Linux 9.9, x86_64"}
+
+
+def test_each_machine_is_listed_once_however_it_is_named(hub, monkeypatch):
+    class Bus:
+        address = None
+
+        def systems(self):
+            return {"10.0.0.2": "Linux 5.14.0-1.el9.x86_64 x86_64"}
+
+        def get_key(self, key):
+            return None
+
+    hub.add_worker("w1")
+    ready = {"host": "box", "address": "10.0.0.3", "system": "macOS 27.2, arm64"}
+    hub.set_worker("w1", "idle", ready=ready)
+    hub.add_worker("old")  # from before workers said more than their name
+    hub.set_worker("old", "idle", ready={"host": "past"})
+    got = _machines(
+        hub,
+        Bus(),
+        monkeypatch,
+        names={"10.0.0.2": "db-1"},
+        addresses={"past": "10.0.0.4"},
+        members=[{"address": f"10.0.0.{n}:27017"} for n in (1, 2, 3, 9)],
+        redis=["10.0.0.2", "127.0.0.1", "10.0.0.1"],
+    )
+    assert [(m["name"], m["address"], m["system"]) for m in got] == [
+        ("hub-a", "10.0.0.1", "Rocky Linux 9.9, x86_64"),
+        ("past", "10.0.0.4", None),
+        ("box", "10.0.0.3", "macOS 27.2, arm64"),
+        ("db-1", "10.0.0.2", "Linux 5.14.0-1.el9, x86_64"),
+        (None, "10.0.0.9", None),  # no name server knows it
+    ]
+    assert got[0]["known_as"] == ["hub-a", "10.0.0.1", "127.0.0.1"]
+    assert got[2]["known_as"] == ["box", "10.0.0.3"]
+
+
+def test_a_slow_answer_is_not_waited_for_twice():
+    go, asked = threading.Event(), []
+
+    def ask(key):
+        asked.append(key)
+        go.wait(10)
+        return "a name"
+
+    names = Asked(ask, wait_s=0.05)
+    assert names.get("x") is None and names.get("x") is None and asked == ["x"]
+    go.set()
+    deadline = time.monotonic() + 5
+    while names.get("x") is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert names.get("x") == "a name" and asked == ["x"]
+
+
+def test_redis_says_what_its_servers_run_on(redis_server):
+    from rapd3.bus.redis_bus import RedisBus
+
+    bus = RedisBus(redis_server.url, prefix="rapd3:t:", retry_s=5)
+    (system,) = bus.systems().values()
+    assert " " in system

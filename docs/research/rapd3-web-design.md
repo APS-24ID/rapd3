@@ -79,7 +79,7 @@ flowchart LR
 | Dataset, with its live processing | `/datasets/{id}` | Members, staff | M1 |
 | A dataset's integrations compared | `/datasets/{id}/compare` | Members, staff | Built 2026-12-24 |
 | Result | `/results/{id}` | Members, staff | M1 (`reduce/1`), M3 (`fit-ligand/1`) |
-| Infrastructure | `/infrastructure` | Staff | Built 2026-12-22: what runs where, ahead of the status and pool pages, which will hold the live queue and administration |
+| Infrastructure | `/infrastructure` | Staff | Built 2026-12-22: what runs where, ahead of the status and pool pages, which will hold the live queue and administration. Since 2026-12-30 each machine is there once, with its name, address and operating system |
 | Pool | `/pool` | Staff | M3 (plain), M4 (full) |
 | Jobs | `/jobs` | Staff | Built 2026-12-22, to look at only |
 | Search | `/search` | Members, staff | After M6 (R 5.6) |

@@ -2418,6 +2418,8 @@ export interface components {
         HubPlace: {
             /** Host */
             host: string;
+            /** Address */
+            address: string | null;
             /** Pid */
             pid: number;
             /** Started */
@@ -2461,6 +2463,11 @@ export interface components {
             /** Workers */
             workers: components["schemas"]["WorkerPlace"][];
             queue: components["schemas"]["QueueCounts"];
+            /**
+             * Machines
+             * @description every machine the rest names, the hub's first
+             */
+            machines: components["schemas"]["Machine"][];
         };
         /**
          * Item
@@ -2712,6 +2719,29 @@ export interface components {
             original: boolean;
             /** Added */
             added: string | null;
+        };
+        /** Machine */
+        Machine: {
+            /**
+             * Name
+             * @description its host name; none if only its address is known
+             */
+            name: string | null;
+            /**
+             * Address
+             * @description its address on the network, if known
+             */
+            address: string | null;
+            /**
+             * System
+             * @description its operating system, if known
+             */
+            system: string | null;
+            /**
+             * Known As
+             * @description what the rest of the answer calls it
+             */
+            known_as: string[];
         };
         /** MadeShare */
         MadeShare: {
@@ -4192,6 +4222,13 @@ export interface components {
             message: string | null;
             /** Host */
             host: string | null;
+            /** Address */
+            address: string | null;
+            /**
+             * System
+             * @description its machine's operating system
+             */
+            system: string | null;
             /** Pid */
             pid: number | null;
             /** Started */
@@ -4672,6 +4709,13 @@ export interface components {
             state: string;
             /** Host */
             host: string | null;
+            /** Address */
+            address: string | null;
+            /**
+             * System
+             * @description its machine's operating system
+             */
+            system: string | null;
             /** Ready At */
             ready_at: string | null;
             /** Idle Since */

@@ -420,6 +420,18 @@ class RedisBus:
         """The server's Redis version; Valkey gives the Redis version it matches."""
         return self.redis.info("server")["redis_version"]
 
+    def systems(self) -> dict[str, str]:
+        """The operating system of each server, by its host, as Redis says it. One that
+        cannot be asked is left out."""
+        found = {}
+        for host, port in self.servers():
+            try:
+                with self.server(host, port) as client:
+                    found[host] = client.info("server")["os"]
+            except redis.RedisError:
+                continue
+        return found
+
     def run_id(self) -> str:
         """Redis's own id for this run of the server: it changes when Redis restarts."""
         return self.redis.info("server")["run_id"]

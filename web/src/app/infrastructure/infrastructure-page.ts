@@ -61,6 +61,7 @@ const AGAIN_MS = 10_000;
               <thead>
                 <tr>
                   <th scope="col">Machine</th>
+                  <th scope="col">OS</th>
                   <th scope="col">Part</th>
                   <th scope="col">State</th>
                   <th scope="col">What it does</th>
@@ -71,7 +72,13 @@ const AGAIN_MS = 10_000;
               <tbody>
                 @for (p of parts(); track $index) {
                   <tr>
-                    <td class="mono">@if (p.first) { <b>{{ p.machine }}</b> }</td>
+                    <td>
+                      @if (p.first) {
+                        <b>{{ p.machine }}</b>
+                        @if (p.address) { <div class="mono sub">{{ p.address }}</div> }
+                      }
+                    </td>
+                    <td>@if (p.first) { {{ p.system }} }</td>
                     <td class="part-name"><r-icon [name]="p.icon" />{{ p.part }}</td>
                     <td><r-state [state]="p.state" [label]="p.label" /></td>
                     <td>{{ p.does }}</td>
@@ -129,39 +136,37 @@ const AGAIN_MS = 10_000;
           </div>
         </section>
 
-        <div class="g2">
-          <section class="card" aria-label="Hub">
-            <h2><r-icon name="hub" />Hub</h2>
-            <dl class="kv">
-              <dt>site</dt><dd>{{ i.hub.site }}</dd>
-              <dt>machine</dt><dd>{{ i.hub.host }}, {{ i.hub.system }}, process {{ i.hub.pid }}</dd>
-              @if (i.hub.folder) { <dt>results and logs</dt><dd class="mono">{{ i.hub.folder }}</dd> }
-              @if (i.hub.disk; as d) { <dt>disk</dt><dd>{{ bytes(d.free) }} free of {{ bytes(d.total) }}</dd> }
-              <dt>database</dt><dd>{{ i.database.name }}{{ i.database.set ? ' on ' + i.database.set : '' }}{{ i.database.size != null ? ', ' + bytes(i.database.size) : '' }}</dd>
-              <dt>messages</dt><dd>{{ i.messages.address ? 'Redis: ' + i.messages.address : i.messages.kind }}</dd>
-              <dt>starts by itself</dt><dd>{{ i.hub.rules.join(', ') || 'nothing' }}</dd>
-              <dt>workers elsewhere</dt><dd>{{ i.hub.workers_at ? 'may join at ' + i.hub.workers_at : 'cannot join: it listens on its own machine only' }}</dd>
-            </dl>
+        <section class="card" aria-label="Hub">
+          <h2><r-icon name="hub" />Hub</h2>
+          <dl class="kv">
+            <dt>site</dt><dd>{{ i.hub.site }}</dd>
+            <dt>machine</dt><dd>{{ machine(i.hub) }}, process {{ i.hub.pid }}</dd>
+            @if (i.hub.folder) { <dt>results and logs</dt><dd class="mono">{{ i.hub.folder }}</dd> }
+            @if (i.hub.disk; as d) { <dt>disk</dt><dd>{{ bytes(d.free) }} free of {{ bytes(d.total) }}</dd> }
+            <dt>database</dt><dd>{{ i.database.name }}{{ i.database.set ? ' on ' + i.database.set : '' }}{{ i.database.size != null ? ', ' + bytes(i.database.size) : '' }}</dd>
+            <dt>messages</dt><dd>{{ i.messages.address ? 'Redis: ' + i.messages.address : i.messages.kind }}</dd>
+            <dt>starts by itself</dt><dd>{{ i.hub.rules.join(', ') || 'nothing' }}</dd>
+            <dt>workers elsewhere</dt><dd>{{ i.hub.workers_at ? 'may join at ' + i.hub.workers_at : 'cannot join: it listens on its own machine only' }}</dd>
+          </dl>
+        </section>
+        @for (s of i.services; track s.name) {
+          <section class="card" [attr.aria-label]="s.name">
+            <div class="hd">
+              <h2><r-icon [name]="serviceIcon(s.name)" />{{ s.name === 'sender' ? 'Sender' : s.name === 'outlet' ? 'Outlet' : s.name }}</h2>
+              @if (s.age_s != null) { <span class="sub">last heard from {{ seconds(s.age_s) }} ago</span> }
+            </div>
+            @if (s.host) {
+              <dl class="kv">
+                <dt>machine</dt><dd>{{ machine(s) }}, process {{ s.pid }}</dd>
+                @for (d of pairs(s.details); track d[0]) {
+                  <dt>{{ d[0] }}</dt><dd>{{ isTime(d[1]) ? dateTime(d[1]) : d[1] }}</dd>
+                }
+              </dl>
+            } @else {
+              <p class="sub">It has not told this hub that it is running. It may be off, or an older version that does not say.</p>
+            }
           </section>
-          @for (s of i.services; track s.name) {
-            <section class="card" [attr.aria-label]="s.name">
-              <div class="hd">
-                <h2><r-icon [name]="serviceIcon(s.name)" />{{ s.name === 'sender' ? 'Sender' : s.name === 'outlet' ? 'Outlet' : s.name }}</h2>
-                @if (s.age_s != null) { <span class="sub">last heard from {{ seconds(s.age_s) }} ago</span> }
-              </div>
-              @if (s.host) {
-                <dl class="kv">
-                  <dt>machine</dt><dd>{{ s.host }}, process {{ s.pid }}</dd>
-                  @for (d of pairs(s.details); track d[0]) {
-                    <dt>{{ d[0] }}</dt><dd>{{ isTime(d[1]) ? dateTime(d[1]) : d[1] }}</dd>
-                  }
-                </dl>
-              } @else {
-                <p class="sub">It has not told this hub that it is running. It may be off, or an older version that does not say.</p>
-              }
-            </section>
-          }
-        </div>
+        }
       } @else if (!error()) {
         <p class="sub">Asking the hub…</p>
       }
@@ -201,6 +206,11 @@ export class InfrastructurePage {
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /** A machine in a line: its name, address and system, as far as they are known. */
+  protected machine(at: { host: string | null; address: string | null; system: string | null }): string {
+    return [at.address ? `${at.host} (${at.address})` : at.host, at.system].filter(Boolean).join(', ');
   }
 
   protected pairs(of: Record<string, string | null>): [string, string][] {
