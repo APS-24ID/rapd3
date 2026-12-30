@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from pathlib import Path
 
+from rapd3_necat.connector.scope import Only
 from rapd3_necat.sender.config import ConfigError, _secret
 
 
@@ -34,6 +36,7 @@ class ConnectorConfig:
     database_url_file: Path  # the whole mongodb:// address, as it holds the password
     database: str
     compare_every_h: float = 24.0
+    only: Only = field(default_factory=Only)  # which records are sent; all, if it says nothing
 
     def database_url(self) -> str:
         return _secret(self.database_url_file)
@@ -53,6 +56,23 @@ def _service(table: dict, name: str, secret: str) -> Service:
     )
 
 
+def _only(table: dict) -> Only:
+    if unknown := set(table) - {"beamlines", "since", "people"}:
+        raise ConfigError(f"[only] has unknown keys {sorted(unknown)}")
+    beamlines, since = table.get("beamlines", []), table.get("since")
+    if not isinstance(beamlines, list) or not all(isinstance(b, str) and b for b in beamlines):
+        raise ConfigError('[only] beamlines is not a list of names, such as ["A"]')
+    if since is not None and not isinstance(since, date):  # as a datetime is, too
+        raise ConfigError("[only] since is not a date, such as 2026-11-01, without quotes")
+    if since is not None and not isinstance(since, datetime):
+        since = datetime(since.year, since.month, since.day)
+    if since is not None and since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
+    if not isinstance(table.get("people", True), bool):
+        raise ConfigError("[only] people is not true or false")
+    return Only(tuple(beamlines), since, table.get("people", True))
+
+
 def load(path: Path) -> ConnectorConfig:
     with open(path, "rb") as f:
         site = tomllib.load(f)
@@ -63,7 +83,7 @@ def load(path: Path) -> ConnectorConfig:
 
 
 def parse(site: dict) -> ConnectorConfig:
-    if unknown := set(site) - {"rapd3", "authenticator", "database"}:
+    if unknown := set(site) - {"rapd3", "authenticator", "database", "only"}:
         raise ConfigError(f"unknown sections {sorted(unknown)}")
     database = site["database"]
     if unknown := set(database) - {"url_file", "name", "compare_every_h"}:
@@ -78,4 +98,5 @@ def parse(site: dict) -> ConnectorConfig:
         database_url_file=Path(os.path.expanduser(database["url_file"])),
         database=database["name"],
         compare_every_h=float(database.get("compare_every_h", 24)),
+        only=_only(site.get("only", {})),
     )

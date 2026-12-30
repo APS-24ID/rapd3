@@ -13,6 +13,7 @@ import logging
 from rapd3_necat.connector import records
 from rapd3_necat.connector.authenticator import Authenticator, Refused
 from rapd3_necat.connector.database import Database, oid
+from rapd3_necat.connector.scope import Scope
 
 log = logging.getLogger("rapd3_necat.connector")
 
@@ -21,13 +22,15 @@ SAID = {"project_name": "a project", "sample_name": "a sample", "group_name": "a
 
 
 class Home:
-    def __init__(self, database: Database, authenticator: Authenticator | None):
-        self.db, self.auth = database, authenticator
+    def __init__(
+        self, database: Database, authenticator: Authenticator | None, scope: Scope | None = None
+    ):
+        self.db, self.auth, self.scope = database, authenticator, scope or Scope()
 
     # Reading
 
     def read(self, kind: str, source_id: str) -> dict | None:
-        """One record as rapd3 has it, or None if there is none."""
+        """One record as rapd3 has it, or None if there is none, or it is not one to send."""
 
         def note(text: str) -> None:
             log.info("%s %s: %s", kind, source_id, text)
@@ -35,9 +38,11 @@ class Home:
         if kind == "membership":
             group_id, _, user_id = source_id.partition(":")
             group = self.db.one("groups", group_id)
-            return group and records.membership(group, self.db.one("users", user_id))
+            if group is None or not self.scope.keeps(kind, group):
+                return None
+            return records.membership(group, self.db.one("users", user_id))
         document = self.db.one(records.COLLECTIONS[kind], source_id)
-        if document is None:
+        if document is None or not self.scope.keeps(kind, document):
             return None
         puck = self.db.one("pucks", document.get("puck_id")) if kind == "sample" else None
         return records.record(kind, document, puck_name=(puck or {}).get("puck_name"), note=note)

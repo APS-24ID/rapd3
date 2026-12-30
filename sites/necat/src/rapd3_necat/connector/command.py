@@ -18,6 +18,7 @@ from rapd3_necat.connector.config import ConnectorConfig, load
 from rapd3_necat.connector.database import Database
 from rapd3_necat.connector.follow import Connector, Hub, everything
 from rapd3_necat.connector.home import Home
+from rapd3_necat.connector.scope import Scope
 from rapd3_necat.sender.config import ConfigError
 
 
@@ -47,7 +48,8 @@ def _made(args: argparse.Namespace, *, write: bool) -> tuple[ConnectorConfig, Ho
         config = load(args.config)
         database = Database(config.database_url(), config.database)
         auth = config.authenticator if write else None
-        return config, Home(database, auth and Authenticator(auth.url, auth.secret(), auth.ca))
+        auth = auth and Authenticator(auth.url, auth.secret(), auth.ca)
+        return config, Home(database, auth, Scope(config.only))
     except (ConfigError, OSError, PyMongoError) as e:
         print(f"rapd3-necat: {e}", file=sys.stderr)
         return None
@@ -78,6 +80,7 @@ def run_look(args: argparse.Namespace) -> int:
         return 2
     _, home = made
     try:
+        home.scope.look(home.db)
         for kind in records.KINDS:
             noted: Counter = Counter()
 
