@@ -267,6 +267,13 @@ cell = [57.8, 57.8, 150.0, 90, 90, 90]
 space_group = "P 41 21 2"
 project_id = "7a0000000000000000000001"
 model = "thaumatin.cif"
+
+[[fit-known-target.targets]]
+name = "insulin"
+cell = [78.0, 78.0, 78.0, 90, 90, 90]      # the cubic crystals
+space_group = "I 21 3"                     # data called I 2 3 match too
+project_id = "7a0000000000000000000001"
+model = "insulin.cif"
 ```
 
 Each edge may differ by 2% (`within = 0.02`) and each angle by 2°. A dataset whose

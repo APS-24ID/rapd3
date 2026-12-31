@@ -163,6 +163,15 @@ def test_a_crystal_is_known_by_its_cell_and_symmetry():
     assert known(targets=[THAUMATIN, near])[0].inputs[1]["name"] == "b.cif"
 
 
+def test_cubic_insulin_is_known_beside_thaumatin_though_called_i23():
+    insulin = {"name": "insulin", "cell": [78.0, 78.0, 78.0, 90, 90, 90], "space_group": "I 21 3"}
+    insulin |= {"project_id": SITE, "model": "insulin.cif"}
+    found = known(_reduced("I 2 3", a=77.6, c=77.6), targets=[THAUMATIN, insulin])
+    assert [r.inputs[1]["name"] for r in found] == ["insulin.cif", "insulin.cif"]
+    assert known(targets=[THAUMATIN, insulin])[0].inputs[1]["name"] == "thaumatin.cif"
+    assert not known(_reduced("I 4 3 2", a=78.0, c=78.0), targets=[insulin])
+
+
 def test_no_known_target_is_fitted_where_none_is_wanted():
     assert known(targets=()) == []
     assert known(event={"standard": False}) == []
