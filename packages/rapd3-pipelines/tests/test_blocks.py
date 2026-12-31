@@ -209,6 +209,10 @@ def test_dials_symmetry_and_screw_axes():
         ("2-fold a", 0.86, True),
         ("2-fold a−b", 0.21, False),
     ]
+    # The least cell's axes a+b, b, c: its x is the input's x, and its y is y − x.
+    said = {"cb_op_inp_min": ["a+b,b,c"]}
+    assert dials._to_least(said) == gemmi.Op("x,-x+y,z")
+    assert dials._to_least({"cb_op_inp_min": "x,-x+y,z"}) == gemmi.Op("x,-x+y,z")
     axes = dials.read_screw_axes(_said("dials.merge.log"))
     assert axes[0] == {"axis": "4₁ along c", "present": 5.657, "absent": 0.709, "score": 1.0}
     assert [a["axis"] for a in axes] == ["4₁ along c", "2₁ along a", "4₂ along c"]

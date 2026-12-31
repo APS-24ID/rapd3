@@ -293,9 +293,22 @@ def _axis(op: gemmi.Op, best: gemmi.Op, least: gemmi.Op) -> tuple[int, str]:
     return order, said
 
 
+def _to_least(symmetry_json: dict) -> gemmi.Op:
+    """What takes the input cell's coordinates to the least cell's. DIALS gives it for each
+    dataset, in a list, and as the new axes ("a,b,c"), not as coordinates ("x,y,z")."""
+    given = symmetry_json["cb_op_inp_min"]
+    text = given if isinstance(given, str) else given[0]
+    op = gemmi.Op(text)
+    if "a" not in text:
+        return op
+    op = op.inverse()
+    op.rot = op.transposed_rot()
+    return op
+
+
 def read_elements(symmetry_json: dict) -> list[dict]:
     """How well each symmetry element of the lattice is seen in the data."""
-    least = gemmi.Op(symmetry_json["cb_op_inp_min"])
+    least = _to_least(symmetry_json)
     best = gemmi.Op(symmetry_json["subgroup_scores"][0]["cb_op"])
     out = []
     for score in symmetry_json["sym_op_scores"]:

@@ -1,5 +1,7 @@
 {
- "cb_op_inp_min": "x,y,z",
+ "cb_op_inp_min": [
+  "a,b,c"
+ ],
  "sym_op_scores": [
   {
    "likelihood": 0.856,
