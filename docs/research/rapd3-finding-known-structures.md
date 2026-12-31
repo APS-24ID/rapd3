@@ -5,10 +5,10 @@
 ## 1. Recommendation
 
 1. **Look the cell up in a local table of every PDB cell, then test each candidate on the intensities before any model is placed.** A cell alone is not an identification: with the test `fit-known-target` uses, half of PDB crystals share their cell with an unrelated protein (measured). A correlation of observed with calculated intensities, with no placement, separated true from false matches completely on the two crystals tried, at about 13 ms a model (measured).
-2. **Search at the site, fetch the candidates from the PDB.** The table is built from two public files that are downloaded whole each week (about 21 MB each), so the cell search asks nobody. The candidate entries are then fetched by their codes and kept, so each is fetched once. The maintainer chose this over a mirror kept at the site (2026-12-31, section 9). The codes fetched are the one thing that leaves the site (section 7.4).
+2. **Search at the site, fetch the candidates from the PDB.** The table is built from two public files that are downloaded whole each week (about 21 MB each), so the cell search asks nobody. The PDB's own search service may be asked with the cell (maintainer, 2026-12-31); I propose it only as the fall-back when the table is missing or out of date (section 7.3). The candidate entries are then fetched by their codes and kept, so each is fetched once. The maintainer chose this over a mirror kept at the site (2026-12-31, section 9). The codes fetched leave the site, and with the fall-back the cell does too (section 7.4).
 3. **Five tiers, tried in this order, stopping at the first that gives a model:** a person's model; the site's list; the PDB cell table with the intensity test; a contaminant search by molecular replacement; brute force over a domain library. The first three are cheap and automatic. The contaminant search runs only where something has already gone wrong. Brute force is never automatic.
 4. **The cell lookup is a planner rule and the intensity test is a job.** The rule reads the cell from the `reduce/1` summary, finds candidates in the table (4 ms, measured) and queues one short job with them. That job's result names the model, and a second rule queues `dimple-refine` and `sherd-place` on it, as `fit-known-target` does today.
-5. **Proof is the refinement, not the match.** The intensity test decides only what is worth 30 s of DIMPLE and sherd. The website says "identified" only when the refined model passes the tests in section 5.3, and otherwise shows the fit as not confirmed.
+5. **Proof is the refinement, not the match.** The intensity test decides only what is worth 30 s of DIMPLE and sherd. The website says "already published" only when the refined model passes the tests in section 5.3, and otherwise shows the fit as not confirmed.
 6. **One group's data are never tested against another group's models or results.** A group's own earlier sessions are consulted: their cells, and the models its earlier fits refined (decided 2026-12-31, section 9).
 
 ## 2. Why a cell match is not enough
@@ -40,7 +40,7 @@
 |---|---|---|---|---|
 | **Own table from wwPDB's `crystal.idx`** | Cell, space group and Z of every entry, one file, weekly ([wwPDB](https://www.wwpdb.org/ftp/pdb-ftp-sites)) | 4 ms a lookup (measured) | Nothing | **Use** |
 | SIMBAD's lattice table in CCP4 | Niggli cells, each parameter within 5%, then a penalty (sum of the six differences) under 12 ([Simpkin et al. 2018](https://doi.org/10.1107/S2059798318005752); [source](https://github.com/rigdenlab/SIMBAD/blob/master/simbad/lattice/lattice_search.py)) | Under 10 s (cited) | Nothing | A fallback. The copy in this Mac's CCP4 9 is from April 2025 and lacks about 24,000 entries (measured); it has no space groups |
-| RCSB or PDBe search by cell | Range queries on cell and space group ([RCSB](https://search.rcsb.org/)) | A request | **The user's cell** | Not for users' data |
+| RCSB or PDBe search by cell | Range queries on cell and space group ([RCSB](https://search.rcsb.org/)) | A request; not timed here | **The user's cell** | Allowed by the maintainer (2026-12-31). **Fall-back** to the table (section 7.3) |
 | Nearest-cell | Reduced cell, r.m.s. difference of cell vectors over axis permutations, hits grouped by sequence family ([Ramraj et al. 2012](https://doi.org/10.1107/S0907444912040590)) | | The cell | Its server no longer answers (checked 2026-12-31). The grouping idea is taken up in section 6 |
 | SAUC | NCDist, V7 and now S6 distances on reduced cells ([McGill et al. 2014](https://doi.org/10.1107/S1600576713031014); [server](https://sauc.lbl.gov/); [code](https://github.com/yayahjb/sauc), GPL) | | The cell, unless run locally | A better distance to adopt later (section 5.4) |
 | DIMPLE's list | 387 cells of 64 contaminant proteins, compared within 5% when R-free ends above 0.4 ([source](https://github.com/ccp4/dimple)) | None | Nothing | Already printed in DIMPLE's log. Covered by the table plus a list of contaminant names |
@@ -95,7 +95,7 @@ All on the maintainer's Mac on 2026-12-31, with gemmi 0.7.5. The scripts and out
 
 ### 5.3 Proof
 
-**Inference**, from the thresholds the programs themselves use. A fit is shown as "identified" when all hold:
+**Inference**, from the thresholds the programs themselves use. A fit is shown as "already published" when all hold:
 
 - R-free after refinement is below 0.35, with a stricter limit at high resolution to be set by the test plan. DIMPLE calls R-free above 0.4 doubtful and above 0.5 bad; SIMBAD takes 0.45 as indicating a solution (cited, section 3).
 - sherd does not report that it distrusts the model.
@@ -152,24 +152,37 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
 
 - **The table.** Built by a command on the hub's machine, or on any machine with outside access, from `crystal.idx` and the cluster file: two downloads of about 21 MB a week, the same for every site and telling nobody anything. As six numbers, a symmetry and a group for each of 210,824 crystals it is under 10 MB. Its date goes into every result that used it. SIMBAD warns when its own table is over 90 days old (cited, source); a week is easy.
 - **Models are fetched by code and kept** (decided 2026-12-31, in preference to a mirror). The first time a candidate entry is wanted it is fetched from the PDB and stored at the site; after that the stored copy is used. A mirror of the wwPDB's divided mmCIF tree would be 94.6 GB for about 266,000 entries ([wwPDB](https://www.wwpdb.org/ftp/pdb-ftp-sites); size from a listing on 2026-12-31), nearly all of it never read. A stored entry that the weekly table shows as revised or withdrawn is fetched again or dropped.
-- **Who fetches.** Workers have an outside connection (maintainer, 2026-12-31), so the job can fetch for itself into a store the workers share. Or the hub fetches and gives the worker the files as it gives project files, which keeps the outside requests in one place and lets a worker without a connection run the job. This is inference, and open (section 9).
+- **Table first, the PDB's search as the fall-back** (my recommendation; the maintainer allowed the search on 2026-12-31 and did not require it).
+
+  | | Table at the site | PDB's search service |
+  |---|---|---|
+  | Speed | 4 ms (measured) | One request for each dataset; not timed here |
+  | When the PDB cannot be reached | Works, and stored entries can still be tested | Nothing |
+  | What leaves the site | Nothing | The cell and space group of each dataset |
+  | How it matches | Reduced cells, so other settings of one lattice are found; 5% as decided | Ranges on the deposited a, b, c and angles, so other settings need a query each (inference) |
+  | Grouping by protein | From the cluster file, in the same table | A second request, or the cluster file anyway |
+  | How current | A week old at most | Current |
+  | To keep up | A weekly command | Nothing |
+
+  The search is used only when the table is missing or older than a set age, say two weeks, and the result says which was used. That keeps the weekly build from being a point of failure.
+- **The hub fetches and keeps the entries** (proposed by the session that asked for this note, not decided by the maintainer). Each entry is downloaded once, the outside requests are in one place, and workers need no outside access for this: the hub gives the worker the files as it gives project files. Workers do have an outside connection (maintainer, 2026-12-31), so a job fetching for itself into a shared store is possible too.
 - **If the PDB cannot be reached,** the job tests the candidates already stored and says in its result which it could not get. It does not fail the dataset.
 - **Contaminant models** for tier 4 come with CCP4 (429 model files in this Mac's copy, 114 MB, measured).
 
 ### 7.4 Privacy
 
-- **What leaves the site: the codes of candidate entries, the first time each is wanted.** Not the cell, the space group or the data. The weekly downloads are the same whatever was collected. The maintainer accepted the fetches on 2026-12-31.
+- **What leaves the site: the codes of candidate entries, the first time each is wanted, and, when the fall-back search is used, the dataset's cell and space group.** Never the data. The maintainer decided both on 2026-12-31: the fetches, and that the PDB's search may be asked with a cell. With the table as the first choice a cell leaves only when the table cannot be used.
 - **What the fetches tell.** The PDB sees the site ask for a set of entries that share a cell, so it can infer that a crystal with about that cell was collected there (inference). It is not told which candidate passed, since all are fetched before the test, nor whose crystal it was. As the store fills, common crystals cause no requests at all.
-- **No web services are sent a cell or data:** not RCSB's or PDBe's search, not SAUC's server, not ContaMiner's. The search by cell needs none, since the table at the site answers in 4 ms (measured). Only the fetch of entries goes out. RAPD 2's lookup calls an outside service (`rapd3-rebuild.md`); rapd3's should not.
+- **No other web service is sent a cell, and none is sent data:** not SAUC's server, not ContaMiner's. RAPD 2's lookup calls an outside service for every dataset (`rapd3-rebuild.md`); rapd3 asks the PDB only as the fall-back.
 - **Across groups.** A dataset is tested against public entries, the site's list, and its own group's models. Never against another group's models, results or cells, with or without a match being shown: a match would tell one group what another is working on, and a miss tells it something too.
-- **Telling a group what its crystal is.** For most users the answer is welcome: they are collecting a known protein with a new ligand, and this gives them a map without their uploading anything. The awkward answers are a contaminant and "this is already published". Both should be said plainly and only to that group and to staff: "these data fit PDB entry X (name), R-free …", with the entry's group marked as a common contaminant where it is one. It is the fit that is reported, not a judgement of the project.
+- **Telling a group what its crystal is.** For most users the answer is welcome: they are collecting a known protein with a new ligand, and this gives them a map without their uploading anything. When a crystal matches a PDB entry the result says "already published" (maintainer, 2026-12-31): "already published: these data fit PDB entry X (name), R-free …". The word "contaminant" is not used to users; the maintainer did not choose it. It is the fit that is reported, not a judgement of the project.
 - **The website is open to the beamline network today.** A page that names the protein in a user's crystal says more than the cell it already shows. The maintainer has decided that identifications are shown as other results are (2026-12-31); sign-in will narrow both together.
 
 ### 7.5 What is recorded, and what the website shows
 
 - **In the job's summary:** the table's date; the tolerances; each candidate's entry id, group, cell difference, symmetry and correlation under each indexing; which was chosen and by which rule; what was removed from the model. Provenance then links each fit to this result by its record hash, so "why this model" can always be answered.
 - **In each fit:** the model's source is the entry id and the result it came from, not a project file.
-- **On the website:** one line on the dataset, in one of three states. "Identified: thaumatin (entry X), R-free 0.19" when section 5.3 holds. "Placed, not confirmed" with the figures and sherd's reasons when it does not. Nothing on the dataset's own line when no candidate passed; the candidates and their figures stay in the job's result for staff.
+- **On the website:** one line on the dataset, in one of three states. "Already published: thaumatin (entry X), R-free 0.19" when section 5.3 holds. "Placed, not confirmed" with the figures and sherd's reasons when it does not. Nothing on the dataset's own line when no candidate passed; the candidates and their figures stay in the job's result for staff.
 - **A weak match is never worded as a finding.** It is listed as a candidate that was tried.
 
 ### 7.6 When to give up
@@ -187,7 +200,7 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
 | The lookup's speed | The whole table | Under 50 ms in the rule |
 | Test crystals found | Every dataset the site has of thaumatin, insulin, lysozyme and the like | All found, right protein, right indexing |
 | Recall | 200 deposited datasets with structure factors, spread over lattices and resolutions, each with its own entry left out of the table and another entry of the same crystal form in it | 90% reach "identified" |
-| False identifications | The same 200 with every entry of their own protein left out | None "identified"; under 5% reach a fit at all |
+| False identifications | The same 200 with every entry of their own protein left out | None shown as "already published"; under 5% reach a fit at all |
 | Thresholds | The correlations from the two sets above, true against false | A gap between them, or the range where rigid body is needed first |
 | How the test falls off | Same protein with cells 1 to 5% apart; homologues at 90, 70 and 50% identity; data cut to 2.5, 3 and 3.5 Å | The limits written into the rule |
 | Hard cases | At least two each of: an indexing ambiguity, a wrong enantiomorph, a permuted orthorhombic setting, I2 against C2, a wrong point group, a doubled cell | The first four found; the last two recorded as known misses |
@@ -208,6 +221,9 @@ Answered by the maintainer on 2026-12-31:
 | A PDB mirror of about 95 GB at the site? | Allowed, but not wanted: searching at the site and fetching candidates by code is preferred (sections 7.3, 7.4) |
 | Do workers have an outside connection? | Yes |
 | Which question does the job answer? | `assess` (section 7.2) |
+| May the PDB's search service be asked with a cell? | Yes, it is viable. Not required: proposed as the fall-back to the table (section 7.3) |
+| Where does the intensity test live? | In rapd3, not in sherd |
+| What is a user told on a match? | "Already published", with the entry. "Contaminant" was not chosen and is not said |
 | Should tier 3 also run when a person's model fits badly? | Yes |
 | Waters in the model handed over? | Not known which is better: the job handles both, by a setting, and the test plan compares them |
 | How wide a match? | 5% |
@@ -215,6 +231,6 @@ Answered by the maintainer on 2026-12-31:
 
 Still open:
 
-1. **Where does the intensity test live:** in a rapd3 pipeline, as proposed, or in sherd? To be discussed.
-2. **Is "already published" or "contaminant" to be said,** or only the fit and its entry? To be discussed.
-3. **Who fetches the entries,** the hub or the workers, and where the fetched ones are kept (section 7.3).
+1. **Table first and search as the fall-back** is my recommendation; the maintainer has allowed the search but not said which comes first.
+2. **The hub fetching and keeping the entries** is a proposal, not the maintainer's decision.
+3. **Contaminants.** Tier 4 places a published protein in a cell nobody has deposited, so "already published" is true of the protein and not of the crystal form. What that result says to a user is not decided; it need not be until tier 4 is built.
