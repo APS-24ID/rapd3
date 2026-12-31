@@ -9,7 +9,7 @@
 3. **Five tiers, tried in this order, stopping at the first that gives a model:** a person's model; the site's list; the PDB cell table with the intensity test; a contaminant search by molecular replacement; brute force over a domain library. The first three are cheap and automatic. The contaminant search runs only where something has already gone wrong. Brute force is never automatic.
 4. **The cell lookup is a planner rule and the intensity test is a job.** The rule reads the cell from the `reduce/1` summary, finds candidates in the table (4 ms, measured) and queues one short job with them. That job's result names the model, and a second rule queues `dimple-refine` and `sherd-place` on it, as `fit-known-target` does today.
 5. **Proof is the refinement, not the match.** The intensity test decides only what is worth 30 s of DIMPLE and sherd. The website says "identified" only when the refined model passes the tests in section 5.3, and otherwise shows the fit as not confirmed.
-6. **One group's data are never tested against another group's models or results.** The site's own earlier results are a tier only within the group that owns them.
+6. **One group's data are never tested against another group's models or results.** A group's own earlier sessions are consulted: their cells, and the models its earlier fits refined (decided 2026-12-31, section 9).
 
 ## 2. Why a cell match is not enough
 
@@ -139,7 +139,7 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
 | 5. **Brute force over a domain library** | A fold | A job, on request only | Hundreds of core hours (cited) | Only when a person asks |
 
 - **Tier 4 only on failure,** because a negative costs the full time and most crystals are not contaminants. In ContaMiner's first use, 8 of 83 submitted datasets were, and those were submitted because something was wrong (cited). When a person's model fails, tier 3 should also run, to say what the crystal is instead.
-- **The site's own earlier results** are not a tier of their own. Within one group they are tier 1 by another road: the model a group refined against one dataset becomes its project's model. Across groups they are not used (section 7.4).
+- **A group's own earlier results** are consulted before the site's list (decided 2026-12-31): if an earlier dataset of the same group has this cell and symmetry and a fit that passed the proof, its refined model is tried first, after the intensity test. It is that group's sessions only, not other groups', for now. This needs datasets tied to their groups, which the session records give.
 
 ### 7.2 Rules and jobs
 
@@ -152,7 +152,7 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
 
 - **The table.** Built by a command on the hub's machine, or on any machine with outside access, from `crystal.idx` and the cluster file: two downloads of about 21 MB a week, the same for every site and telling nobody anything. As six numbers, a symmetry and a group for each of 210,824 crystals it is under 10 MB. Its date goes into every result that used it. SIMBAD warns when its own table is over 90 days old (cited, source); a week is easy.
 - **Models.** Fetching an entry by its code tells the PDB, and anyone watching the network, what a user's crystal is. So the models come from a mirror at the site: the wwPDB's divided mmCIF tree is 94.6 GB for about 266,000 entries, kept current by rsync ([wwPDB](https://www.wwpdb.org/ftp/pdb-ftp-sites); size from a listing on 2026-12-31). X-ray entries are about four fifths of the entries.
-- **Workers need no outside connection.** The hub resolves a candidate's entry id from the mirror and gives the worker the file as it gives project files, or the workers read the mirror from shared storage. Which, and whether today's workers reach the outside at all, I do not know (section 9).
+- **Workers have an outside connection (maintainer, 2026-12-31) and should not use it here.** With the mirror they need not: the hub resolves a candidate's entry id from the mirror and gives the worker the file as it gives project files, or the workers read the mirror from shared storage. Fetching by code from a worker would tell the PDB what the crystal matched.
 - **Contaminant models** for tier 4 come with CCP4 (429 model files in this Mac's copy, 114 MB, measured).
 
 ### 7.4 Privacy
@@ -161,7 +161,7 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
 - **No web services** for users' data: not RCSB's or PDBe's search, not SAUC's server, not ContaMiner's. RAPD 2's lookup calls an outside service (`rapd3-rebuild.md`); rapd3's should not.
 - **Across groups.** A dataset is tested against public entries, the site's list, and its own group's models. Never against another group's models, results or cells, with or without a match being shown: a match would tell one group what another is working on, and a miss tells it something too.
 - **Telling a group what its crystal is.** For most users the answer is welcome: they are collecting a known protein with a new ligand, and this gives them a map without their uploading anything. The awkward answers are a contaminant and "this is already published". Both should be said plainly and only to that group and to staff: "these data fit PDB entry X (name), R-free …", with the entry's group marked as a common contaminant where it is one. It is the fit that is reported, not a judgement of the project.
-- **The website is open to the beamline network today.** A page that names the protein in a user's crystal says more than the cell it already shows. Until sign-in decides who sees a session, this should run for staff's own sessions only, or its results should be shown to staff only (section 9).
+- **The website is open to the beamline network today.** A page that names the protein in a user's crystal says more than the cell it already shows. The maintainer has decided that identifications are shown as other results are (2026-12-31); sign-in will narrow both together.
 
 ### 7.5 What is recorded, and what the website shows
 
@@ -196,15 +196,23 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
 
 The deposited data for the second and third rows are about 200 structure-factor files, well under 1 GB, from the PDB.
 
-## 9. Questions for the maintainer
+## 9. Decisions and what is still open
 
-1. **Who sees an identification before sign-in?** Staff's own sessions only, staff-only results, or shown as other results are?
-2. **A local PDB mirror of about 95 GB:** may it be kept at the site, and where? If not, the choices are a smaller mirror of the proteins seen so far, which leaks each first fetch, or no tier 3 for users.
-3. **Do today's workers have an outside connection, and should the design allow them to use it?** I have assumed not.
-4. **Which question does the job answer:** `assess`, or a new one of its own?
-5. **Where does the intensity test live:** in a rapd3 pipeline, as proposed, or in sherd, which rapd3 would then call?
-6. **Should tier 3 also run when a person's model fits badly,** and tell the group what the crystal seems to be instead?
-7. **Is "already published" to be said at all,** or only the fit and its entry, leaving the conclusion to the group?
-8. **Waters:** hand the model over with them or without?
-9. **How wide a match?** 2% as in `fit-known-target`, or 5% as SIMBAD and DIMPLE use? Wider finds shrunk and swollen cells (the 25 K thaumatin was 1.2% off) and costs only more models to test.
-10. **May the past season's cells be run through the lookup** to count what this would find? Nothing leaves the site, but it reads every group's cells.
+Answered by the maintainer on 2026-12-31:
+
+| Question | Answer |
+|---|---|
+| Who sees an identification before sign-in? | Shown as other results are |
+| May a PDB mirror of about 95 GB be kept at the site? | Yes. Where is not settled |
+| Do workers have an outside connection? | Yes. The design does not use it for users' data (section 7.3) |
+| Should tier 3 also run when a person's model fits badly? | Yes |
+| Waters in the model handed over? | Not known which is better: the job handles both, by a setting, and the test plan compares them |
+| How wide a match? | 5% |
+| The site's past cells and results? | Consulted, within the same group only, not across groups for now (section 7.1) |
+
+Still open:
+
+1. **Which question does the job answer?** Every pipeline answers one of rapd3's fixed questions (`GLOSSARY.md`), and results for one question share a summary shape. The choices are `assess`, which `rapd3-rebuild.md` planned for twinning, anomalous signal and cell matches and which has no pipeline yet, or a new question of its own. I recommend a new one: its summary can be shaped by this job alone, and `assess` is not held to it.
+2. **Where does the intensity test live:** in a rapd3 pipeline, as proposed, or in sherd? To be discussed.
+3. **Is "already published" or "contaminant" to be said,** or only the fit and its entry? To be discussed.
+4. **Where the mirror is kept,** and whether workers read it from shared storage or get files from the hub.
