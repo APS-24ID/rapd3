@@ -527,8 +527,16 @@ class DiskSpace(Out):
     total: int = Field(description="bytes")
 
 
+class Machine(Out):
+    name: str | None = Field(description="its host name; none if only its address is known")
+    address: str | None = Field(description="its address on the network, if known")
+    system: str | None = Field(description="its operating system, if known")
+    known_as: list[str] = Field(description="what the rest of the answer calls it")
+
+
 class HubPlace(Out):
     host: str
+    address: str | None
     pid: int
     started: str
     version: str
@@ -574,6 +582,8 @@ class ServicePlace(Out):
     state: str = Field(description="up, warning, silent, or unknown if never heard from")
     message: str | None
     host: str | None
+    address: str | None
+    system: str | None = Field(description="its machine's operating system")
     pid: int | None
     started: str | None
     version: str | None
@@ -594,6 +604,8 @@ class WorkerPlace(Out):
     name: str
     state: str = Field(description="idle, busy or offline")
     host: str | None
+    address: str | None
+    system: str | None = Field(description="its machine's operating system")
     ready_at: str | None
     idle_since: str | None
     job: WorkerJob | None
@@ -626,6 +638,7 @@ class InfrastructureOut(Out):
     services: list[ServicePlace]
     workers: list[WorkerPlace]
     queue: QueueCounts
+    machines: list[Machine] = Field(description="every machine the rest names, the hub's first")
 
 
 class PersonsGroup(Out):

@@ -1,9 +1,13 @@
-import type { Infrastructure } from '../api/client';
+import type { Infrastructure, Machine } from '../api/client';
 import type { IconName } from '../ui/icon';
 
 /** One thing that runs, as a row of "what runs where". */
 export interface Part {
+  /** Its host name, or its address if it has no known name. */
   machine: string;
+  /** Its address, unless that is all it is known by. */
+  address: string;
+  system: string;
   /** Whether the machine is named on this row: only on its first. */
   first: boolean;
   part: string;
@@ -41,9 +45,10 @@ function serverIcon(part: string): IconName {
 /** Everything that runs, by machine: the hub's own first, then the others by name. */
 export function parts(i: Infrastructure): Part[] {
   const rows: Omit<Part, 'first'>[] = [];
+  const known = new Map(i.machines.flatMap((m) => m.known_as.map((ref) => [ref, m])));
   const add = (machine: string | null, icon: IconName, part: string, state: string, does: string, more: Partial<Part> = {}) =>
     rows.push({
-      machine: machine || 'unknown machine',
+      ...place(machine ? known.get(machine) : undefined, machine),
       part,
       icon,
       state,
@@ -64,8 +69,8 @@ export function parts(i: Infrastructure): Part[] {
     add(host, 'workers', `Worker ${w.name}`, w.state, doing, { since: w.ready_at });
   }
   for (const s of i.services) {
-    const known = NAMES[s.name] ?? { part: s.name, does: '' };
-    add(s.host, serviceIcon(s.name), known.part, s.state, s.message ? `${known.does}: ${s.message}` : known.does, {
+    const said = NAMES[s.name] ?? { part: s.name, does: '' };
+    add(s.host, serviceIcon(s.name), said.part, s.state, s.message ? `${said.does}: ${s.message}` : said.does, {
       since: s.state === 'up' || s.state === 'warning' ? s.started : null,
       version: s.version ? `rapd3 ${s.version}` : '',
     });
@@ -73,13 +78,13 @@ export function parts(i: Infrastructure): Part[] {
   const database = i.database.version ? `MongoDB ${i.database.version}` : 'MongoDB';
   for (const m of i.database.members) {
     const does = m.role === 'primary' ? 'holds the records; takes the writes' : 'holds a copy of the records';
-    add(here(machineOf(m.address), i), 'database', 'Database', m.role, m.role === 'not reached' ? 'holds a copy of the records' : does, {
+    add(machineOf(m.address), 'database', 'Database', m.role, m.role === 'not reached' ? 'holds a copy of the records' : does, {
       version: database,
     });
   }
   const messages = i.messages.version ? `Redis ${i.messages.version}` : i.messages.kind;
   for (const host of i.messages.hosts.length ? i.messages.hosts : [i.hub.host]) {
-    add(here(host, i), 'messages', i.messages.hosts.length ? 'Redis' : 'Messages', i.messages.state, 'carries messages between the hub and its workers', {
+    add(host, 'messages', i.messages.hosts.length ? 'Redis' : 'Messages', i.messages.state, 'carries messages between the hub and its workers', {
       version: messages,
     });
   }
@@ -97,17 +102,19 @@ export function parts(i: Infrastructure): Part[] {
     }
   }
   for (const u of users.values()) {
-    add(here(u.host, i), serverIcon(u.part), u.part, u.ok ? 'in use' : 'unknown', `used by the ${u.by.join(' and the ')}`);
+    add(u.host, serverIcon(u.part), u.part, u.ok ? 'in use' : 'unknown', `used by the ${u.by.join(' and the ')}`);
   }
 
-  const order = (m: string) => (m === i.hub.host ? '' : m === 'unknown machine' ? '￿' : m);
+  const first = place(i.machines[0], i.hub.host).machine;
+  const order = (m: string) => (m === first ? '' : m === 'unknown machine' ? '￿' : m);
   rows.sort((a, b) => order(a.machine).localeCompare(order(b.machine), undefined, { numeric: true }));
   return rows.map((r, n) => ({ ...r, first: n === 0 || rows[n - 1].machine !== r.machine }));
 }
 
-/** A machine by name: the hub's own, if the address is only good on it. */
-function here(machine: string, i: Infrastructure): string {
-  return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(machine) ? i.hub.host : machine;
+/** How a machine is shown; `ref` is what the answer calls it, if it is not in the list. */
+function place(m: Machine | undefined, ref: string | null): Pick<Part, 'machine' | 'address' | 'system'> {
+  const machine = m?.name ?? m?.address ?? ref ?? 'unknown machine';
+  return { machine, address: m?.address && m.address !== machine ? m.address : '', system: m?.system ?? '' };
 }
 
 /** An address without its port. */

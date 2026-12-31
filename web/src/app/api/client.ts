@@ -24,6 +24,7 @@ export type ResultDocument = Schemas['ResultDocument'];
 export type ResultContext = Schemas['ResultContext'];
 export type FileRef = Schemas['FileRef'];
 export type Infrastructure = Schemas['InfrastructureOut'];
+export type Machine = Infrastructure['machines'][number];
 export type ProcessingPage = Schemas['ProcessingPage'];
 export type Status = Schemas['StatusOut'];
 export type Beamline = Schemas['BeamlineOut'];
