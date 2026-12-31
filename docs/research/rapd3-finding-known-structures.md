@@ -5,7 +5,7 @@
 ## 1. Recommendation
 
 1. **Look the cell up in a local table of every PDB cell, then test each candidate on the intensities before any model is placed.** A cell alone is not an identification: with the test `fit-known-target` uses, half of PDB crystals share their cell with an unrelated protein (measured). A correlation of observed with calculated intensities, with no placement, separated true from false matches completely on the two crystals tried, at about 13 ms a model (measured).
-2. **Search at the site, fetch the candidates from the PDB.** The table is built from two public files that are downloaded whole each week (about 21 MB each), so the cell search asks nobody. The PDB's own search service may be asked with the cell (maintainer, 2026-12-31); I propose it only as the fall-back when the table is missing or out of date (section 7.3). The candidate entries are then fetched by their codes and kept, so each is fetched once. The maintainer chose this over a mirror kept at the site (2026-12-31, section 9). The codes fetched leave the site, and with the fall-back the cell does too (section 7.4).
+2. **Search at the site, fetch the candidates from the PDB.** The table is built from two public files that are downloaded whole each week (about 21 MB each), so the cell search asks nobody. The PDB's own search service may be asked with the cell (maintainer, 2026-12-31), and is used only as the fall-back when the table is missing or out of date (section 7.3). The candidate entries are then fetched by their codes and kept, so each is fetched once. The maintainer chose this over a mirror kept at the site (2026-12-31, section 9). The codes fetched leave the site, and with the fall-back the cell does too (section 7.4).
 3. **Five tiers, tried in this order, stopping at the first that gives a model:** a person's model; the site's list; the PDB cell table with the intensity test; a contaminant search by molecular replacement; brute force over a domain library. The first three are cheap and automatic. The contaminant search runs only where something has already gone wrong. Brute force is never automatic.
 4. **The cell lookup is a planner rule and the intensity test is a job.** The rule reads the cell from the `reduce/1` summary, finds candidates in the table (4 ms, measured) and queues one short job with them. That job's result names the model, and a second rule queues `dimple-refine` and `sherd-place` on it, as `fit-known-target` does today.
 5. **Proof is the refinement, not the match.** The intensity test decides only what is worth 30 s of DIMPLE and sherd. The website says "already published" only when the refined model passes the tests in section 5.3, and otherwise shows the fit as not confirmed.
@@ -152,7 +152,7 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
 
 - **The table.** Built by a command on the hub's machine, or on any machine with outside access, from `crystal.idx` and the cluster file: two downloads of about 21 MB a week, the same for every site and telling nobody anything. As six numbers, a symmetry and a group for each of 210,824 crystals it is under 10 MB. Its date goes into every result that used it. SIMBAD warns when its own table is over 90 days old (cited, source); a week is easy.
 - **Models are fetched by code and kept** (decided 2026-12-31, in preference to a mirror). The first time a candidate entry is wanted it is fetched from the PDB and stored at the site; after that the stored copy is used. A mirror of the wwPDB's divided mmCIF tree would be 94.6 GB for about 266,000 entries ([wwPDB](https://www.wwpdb.org/ftp/pdb-ftp-sites); size from a listing on 2026-12-31), nearly all of it never read. A stored entry that the weekly table shows as revised or withdrawn is fetched again or dropped.
-- **Table first, the PDB's search as the fall-back** (my recommendation; the maintainer allowed the search on 2026-12-31 and did not require it).
+- **Table first, the PDB's search as the fall-back** (decided by the maintainer, 2026-12-31).
 
   | | Table at the site | PDB's search service |
   |---|---|---|
@@ -165,7 +165,7 @@ Thaumatin has 180 entries within 2% of its cell (measured). One is wanted.
   | To keep up | A weekly command | Nothing |
 
   The search is used only when the table is missing or older than a set age, say two weeks, and the result says which was used. That keeps the weekly build from being a point of failure.
-- **The hub fetches and keeps the entries** (proposed by the session that asked for this note, not decided by the maintainer). Each entry is downloaded once, the outside requests are in one place, and workers need no outside access for this: the hub gives the worker the files as it gives project files. Workers do have an outside connection (maintainer, 2026-12-31), so a job fetching for itself into a shared store is possible too.
+- **The hub fetches and keeps the entries** (decided by the maintainer, 2026-12-31). Each entry is downloaded once, the outside requests are in one place, and workers need no outside access for this: the hub gives the worker the files as it gives project files. Workers do have an outside connection (maintainer, 2026-12-31), so a job fetching for itself into a shared store is possible too.
 - **If the PDB cannot be reached,** the job tests the candidates already stored and says in its result which it could not get. It does not fail the dataset.
 - **Contaminant models** for tier 4 come with CCP4 (429 model files in this Mac's copy, 114 MB, measured).
 
@@ -221,7 +221,8 @@ Answered by the maintainer on 2026-12-31:
 | A PDB mirror of about 95 GB at the site? | Allowed, but not wanted: searching at the site and fetching candidates by code is preferred (sections 7.3, 7.4) |
 | Do workers have an outside connection? | Yes |
 | Which question does the job answer? | `assess` (section 7.2) |
-| May the PDB's search service be asked with a cell? | Yes, it is viable. Not required: proposed as the fall-back to the table (section 7.3) |
+| May the PDB's search service be asked with a cell? | Yes, but only as the fall-back: the table at the site comes first, the search when the table is missing or out of date (section 7.3) |
+| Who fetches and keeps the PDB entries? | The hub (section 7.3) |
 | Where does the intensity test live? | In rapd3, not in sherd |
 | What is a user told on a match? | "Already published", with the entry. "Contaminant" was not chosen and is not said |
 | Should tier 3 also run when a person's model fits badly? | Yes |
@@ -231,6 +232,4 @@ Answered by the maintainer on 2026-12-31:
 
 Still open:
 
-1. **Table first and search as the fall-back** is my recommendation; the maintainer has allowed the search but not said which comes first.
-2. **The hub fetching and keeping the entries** is a proposal, not the maintainer's decision.
-3. **Contaminants.** Tier 4 places a published protein in a cell nobody has deposited, so "already published" is true of the protein and not of the crystal form. What that result says to a user is not decided; it need not be until tier 4 is built.
+1. **Contaminants.** Tier 4 places a published protein in a cell nobody has deposited, so "already published" is true of the protein and not of the crystal form. What that result says to a user is not decided; it need not be until tier 4 is built.
