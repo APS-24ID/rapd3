@@ -53,6 +53,7 @@ from rapd3.hub.pictures_api import add_pictures
 from rapd3.hub.share_api import HEADERS as SHARED_HEADERS
 from rapd3.hub.share_api import LARGEST_OPENING, SHARED_PATHS, add_shares
 from rapd3.hub.sign_in import NotAllowed, ProviderUnreachable, SignIn, SignInRefused
+from rapd3.hub.structures import verdict
 from rapd3.outlet.health import reading as outlet_health
 
 PING_S = 15.0
@@ -236,9 +237,21 @@ class ProcessingJob(JobOut):
     used_by: list[str] = Field(description="the jobs that took this job's result as an input")
 
 
+class KnownStructureOut(Out):
+    """A structure already solved that the crystal seems to be (ADR 0028)."""
+
+    confirmed: bool = Field(description="whether its model, placed and refined, fits the data")
+    source: str = Field(description="pdb: a PDB entry; own: the group's own earlier model")
+    entry: str | None = Field(None, description="the PDB entry, also the one an own model began as")
+    protein: str | None = None
+    r_free: float | None = Field(None, description="the best fit's")
+    result_id: str = Field(description="the result that found it")
+
+
 class Processing(Out):
     dataset: DatasetOut
     jobs: list[ProcessingJob] = Field(description="oldest first")
+    known_structure: KnownStructureOut | None = None
 
 
 class ProcessingPage(Out):
@@ -457,6 +470,7 @@ def processing_dict(got: dict) -> dict:
             }
             for j in got["jobs"]
         ],
+        "known_structure": verdict(got["jobs"], got["results"]),
     }
 
 

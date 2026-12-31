@@ -13,36 +13,42 @@ def newest_model(files: list[dict]) -> tuple[str | None, str | None]:
     return model, free[-1]["name"] if free else None
 
 
+def project_file(project_id: str, name: str) -> dict:
+    return {"kind": "project_file", "project_id": project_id, "name": name}
+
+
 def fits(
     view: View,
     dataset_id: str,
     job_id: str,
     *,
     pipelines: list[str],
-    project_id: str,
-    model: str,
-    free_set: str | None,
+    model: dict,
+    free_set: str | None = None,
     settings: dict[str, dict],
     priority: int,
 ) -> list[JobRequest]:
     """A job for each pipeline on that reduction's merged file, unless it has one already.
 
+    `model` is the input as a job has it: a project's file, or the model of a job's
+    result. For the latter, only a job on that same model is one it has already: another
+    may have been placed first, and not have fitted.
+
     Each after the first is a step below it in priority, so with one free worker the first
     is answered first.
     """
+    mark = model.get("job_id", job_id)
     have = {
         job["pipeline"]
         for job in view.jobs_for(dataset_id)
-        if any(i.get("job_id") == job_id for i in job.get("inputs") or [])
+        if any(i.get("job_id") == mark for i in job.get("inputs") or [])
     }
     inputs = [
         {"as": "merged", "kind": "result", "job_id": job_id, "role": "merged"},
-        {"as": "model", "kind": "project_file", "project_id": project_id, "name": model},
+        {"as": "model", **model},
     ]
     if free_set:
-        inputs.append(
-            {"as": "free_set", "kind": "project_file", "project_id": project_id, "name": free_set}
-        )
+        inputs.append({"as": "free_set", **project_file(model["project_id"], free_set)})
     return [
         JobRequest(
             pipeline=name,

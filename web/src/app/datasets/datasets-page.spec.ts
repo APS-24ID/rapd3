@@ -12,6 +12,7 @@ import { DatasetsPage } from './datasets-page';
 const row = (id: string, over = {}, jobs: ProcessingJob[] = []): Processing => ({
   dataset: dataset({ dataset_id: id, ...over }),
   jobs,
+  known_structure: null,
 });
 
 async function open(hub: FakeHub, inputs: { before?: string; beamline?: string } = {}) {

@@ -26,6 +26,7 @@ import {
   FINAL_STATES,
   apply,
   fromRead,
+  knownText,
   stepsOf,
   related,
   waitsForLabel,
@@ -73,6 +74,12 @@ import { PartialFigures } from './partial-figures';
         </p>
 
         <r-dataset-pictures [datasetId]="s.dataset.dataset_id" [called]="title()" [state]="s.dataset.state" />
+
+        @if (s.known; as k) {
+          <p class="note" role="status">
+            <b>{{ known(k) }}</b> · <a [routerLink]="['/results', k.result_id]">how it was found</a>
+          </p>
+        }
 
         @if (relatives(); as rel) {
           <section class="card" [attr.aria-label]="rel.title">
@@ -263,6 +270,7 @@ export class DatasetPage {
   protected readonly secs = seconds;
   protected readonly num = fixed;
   protected readonly wedges = wedgesText;
+  protected readonly known = knownText;
   protected readonly nameOf = (d: Dataset) => fileName(masterKey(d)) || d.dataset_id;
 
   constructor() {
@@ -358,8 +366,7 @@ export class DatasetPage {
 
   private receive(id: string, event: HubEvent): void {
     this.state.update((s) => (s ? apply(s, event) : s));
-    const resultId = (event as { result_id?: unknown }).result_id;
-    if (event.kind === 'job.finished' && typeof resultId === 'string' && event.job_id) {
+    if (event.kind === 'job.finished' && event.job_id) {
       void this.tasks.run(() => this.figures(id, event.job_id as string)); // once
     }
   }
@@ -368,7 +375,7 @@ export class DatasetPage {
     try {
       const { data } = await this.hub.processing(id);
       const job = data.jobs.find((j) => j.job_id === jobId);
-      if (job) this.state.update((s) => (s ? withFigures(s, jobId, job.result) : s));
+      if (job) this.state.update((s) => (s ? withFigures(s, jobId, job.result, data.known_structure ?? null) : s));
     } catch {
       // the figures stay unshown; the result's link is there
     }

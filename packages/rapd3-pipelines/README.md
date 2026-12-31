@@ -150,7 +150,23 @@ sherd does what DIMPLE does, by its own methods, and runs beside it to be compar
 - sherd exits with 2 when it finished but does not trust the model. That is a result,
   whose first block gives the reasons.
 
-The tests run against a stand-in DIMPLE that writes DIMPLE's log format, a small
+## `find-structure` (pipeline, question `assess`, summary `assess/1`)
+
+Whether a crystal is a structure already solved, asked of its merged intensities (ADR
+0028). The hub gives it the candidates: `rapd3`'s README says where they come from.
+
+- It takes a result's `merged` file and any number of models, as `candidate.1`,
+  `candidate.2` and so on, with what is known of each in the setting `candidates`.
+- Each is laid on the data's lattice in every way that fits, and its intensities where it
+  lies in its own cell are compared with the data's at 10 to 3 Å. The correlation is about
+  zero for another molecule. It uses gemmi alone: no CCP4, no network.
+- The best is chosen from 0.10 (`least`). It is `clear` from 0.30 (`clear`) if it is three
+  times (`clear_by`) the best of any other protein.
+- The `model` it gives is the entry's without small molecules, which `removed` lists.
+  Cofactors, metals, sugars and waters stay; `keep_waters = false` takes the waters out.
+- No match is a negative result, `no_known_structure`.
+
+The tests of `dimple-refine` run against a stand-in DIMPLE that writes DIMPLE's log format, a small
 model and a map with gemmi (`tests/data/fake_dimple.py`), so they need neither CCP4
 nor data.
 

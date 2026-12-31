@@ -137,6 +137,8 @@ ROLES: dict[str, dict[str, Role]] = {
         *_COMMON,
     ),
     "characterise": _roles(*_COMMON),
+    # A known structure's model, ready to be placed; other assessments have none.
+    "assess": _roles(Role("model", NEVER, "mmCIF", check_model), *_COMMON),
 }
 
 

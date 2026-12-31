@@ -51,6 +51,7 @@ from rapd3.hub.files import PROJECTS
 from rapd3.hub.hub import Hub
 from rapd3.hub.infrastructure import Infrastructure
 from rapd3.hub.store import LockLost, StoreError, open_store, remember
+from rapd3.hub.structures import Structures
 from rapd3.ids import new_id
 from rapd3.outlet.outlet import BEAT as OUTLET_BEAT
 from rapd3.planner import RuleOptionsError, read_options, start_planner
@@ -256,6 +257,12 @@ def add_parsers(commands, worker_commands) -> None:
         type=Path,
         metavar="FILE",
         help="the site's options for the planner rules: TOML, a table for each rule by name",
+    )
+    start.add_argument(
+        "--find-structures",
+        action="store_true",
+        help="look for known structures in the PDB: keep a table of its cells, renewed "
+        "weekly, and fetch the entries that match a crystal's (needs the internet)",
     )
     start.add_argument(
         "--hold-priority",
@@ -604,6 +611,8 @@ def main_start(args: argparse.Namespace) -> int:
         print(f"rapd3 start: the database: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
     bus.set_key(LOCK, me, 15)
+    if args.find_structures:
+        hub.structures = Structures(hub, folder=place.data / "pdb", projects=place.projects)
     planner = start_planner(hub, without=args.without_rule, options=rule_options)
     logging.getLogger(__name__).info(
         "planner rules: %s", ", ".join(r.name for r, _ in planner.rules) or "none"
@@ -693,6 +702,8 @@ def main_start(args: argparse.Namespace) -> int:
     place.address.write_text(json.dumps({"url": url, "pid": os.getpid()}) + "\n")
     stop = _stop_on_signals()
     threads = [threading.Thread(target=dispatcher.serve, args=(stop,), daemon=True)]
+    if hub.structures is not None:
+        threads.append(threading.Thread(target=hub.structures.serve, args=(stop,), daemon=True))
     if not args.no_worker:
         hub.add_worker("local")
         # The hub's own worker, in its process, shares the hub's connection and user.

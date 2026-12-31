@@ -51,9 +51,9 @@ describe('beamline status', () => {
           {
             beamline: 'X',
             coming: [{ received: AT, kind: 'run', key: 'g/next_master.h5', images: 1800 }],
-            datasets: [{ dataset: dataset({ beamline: 'X' }), jobs: [job()] }],
+            datasets: [{ dataset: dataset({ beamline: 'X' }), jobs: [job()], known_structure: null }],
           },
-          { beamline: null, coming: [], datasets: [{ dataset: dataset({ dataset_id: 'h' }), jobs: [] }] },
+          { beamline: null, coming: [], datasets: [{ dataset: dataset({ dataset_id: 'h' }), jobs: [], known_structure: null }] },
         ],
       }),
     );

@@ -200,6 +200,21 @@ describe('the dataset page', () => {
     expect(card('Snapshots of this sample').textContent).toContain('No snapshot of this sample before this run.');
   });
 
+  it('says what the crystal seems to be once the last fit has ended', async () => {
+    const hub = new FakeHub();
+    hub.reads = [{ data: processing([job()]), seq: 5 }];
+    const { page, streams, settle } = await open(hub);
+    expect(page.textContent).not.toContain('Already published');
+    const known = { confirmed: true, source: 'pdb', entry: '1LR2', protein: 'Thaumatin I', r_free: 0.193, result_id: 'r7' };
+    hub.reads = [{ data: { ...processing([job()]), known_structure: known }, seq: 6 }];
+    streams.send(eventAt(6, 'job.finished', T(40), { outcome: 'failed' })); // it leaves no result
+    await settle();
+    await settle();
+    expect(page.textContent).toContain('Already published: Thaumatin I (PDB 1LR2)');
+    const link = [...page.querySelectorAll('a')].find((a) => a.textContent === 'how it was found');
+    expect(link?.getAttribute('href')).toBe('/results/r7');
+  });
+
   it('leads to the comparison once more than one integration is there', async () => {
     const hub = new FakeHub();
     hub.reads = [{ data: processing([job()]), seq: 5 }];

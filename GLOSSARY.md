@@ -15,7 +15,7 @@ The code that answers one question by calling wrappers in order and choosing bet
 _Avoid_: Tool, workflow, task, recipe
 
 **Question**:
-One of the fixed things a pipeline can answer, such as `characterise`, `reduce` or `fit-ligand`. Pipelines that answer the same question return results in the same shape.
+One of the fixed things a pipeline can answer, such as `characterise`, `reduce`, `assess` or `fit-ligand`. Pipelines that answer the same question return results in the same shape.
 _Avoid_: Job type, pipeline type, kind
 
 **Planner rule**:
@@ -256,6 +256,10 @@ A file kept with a project, such as a model, a sequence or a reference free set.
 **Known target**:
 A crystal the site itself lists by cell, symmetry and model, such as the thaumatin it tests its beamlines with. Data that match it are fitted with that model unless their project holds its own.
 _Avoid_: Standard, reference crystal, test protein
+
+**Known structure**:
+A structure already solved, in the PDB or by the same group, that is packed as a dataset's crystal is. It is found by its cell and symmetry, chosen by comparing intensities, and confirmed by the R-free of its model refined in the data.
+_Avoid_: Contaminant, hit, identification
 
 **Sample**:
 One holder position of a group's material, such as a loop in a puck, belonging to one project at most.

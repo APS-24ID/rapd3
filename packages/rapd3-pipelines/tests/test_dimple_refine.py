@@ -148,7 +148,7 @@ def test_other_trouble_fails_the_job_with_dimples_reason(tmp_path, fake_dimple, 
 def test_inputs_are_checked_before_anything_runs(tmp_path, fake_dimple):
     done = run_job(DimpleRefine, _job(tmp_path, drop=("model",)), tmp_path / "a")
     assert (done.outcome, done.document["step"]) == ("failed", "inputs")
-    assert done.document["reason"] == "no input 'model' (project_file)"
+    assert done.document["reason"] == "no input 'model': a project file or a result's model"
     done = run_job(DimpleRefine, _job(tmp_path, merged={"sha256": "0" * 64}), tmp_path / "b")
     assert done.document["reason"] == "input 'merged': merged.mtz is not the file its sha256 names"
     done = run_job(DimpleRefine, _job(tmp_path, merged={"role": "unmerged"}), tmp_path / "c")

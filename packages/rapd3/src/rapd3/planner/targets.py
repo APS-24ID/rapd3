@@ -8,6 +8,8 @@ recognised all the same.
 
 It is for crystals nobody has said anything about. Where the dataset's project holds a
 model, someone has said what the crystal is, and `dimple-after-reduce` places theirs.
+Where the group has a model of its own from an earlier dataset of such a crystal,
+`find-known-structure` tries that first, and this rule waits for its answer (ADR 0028).
 """
 
 import math
@@ -17,7 +19,7 @@ import gemmi
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from rapd3.planner import JobRequest, View
-from rapd3.planner.fit import fits, newest_model
+from rapd3.planner.fit import fits, newest_model, project_file
 
 EDGES, ANGLES = ("a", "b", "c"), ("alpha", "beta", "gamma")
 
@@ -98,19 +100,30 @@ def recognise(summary: dict, options: Options) -> Target | None:
 
 class FitKnownTarget:
     name: ClassVar[str] = "fit-known-target"
-    version: ClassVar[str] = "1.0"
+    version: ClassVar[str] = "1.1"
     listens: ClassVar[tuple[str, ...]] = ("job.finished",)
     Options: ClassVar[type[BaseModel]] = Options
 
     def propose(self, event: dict, view: View, options: Options) -> list[JobRequest]:
-        if event.get("question") != "reduce" or not event.get("standard"):
+        dataset_id, job_id = event["dataset_id"], event["job_id"]
+        summary = event.get("summary") or {}
+        own_failed = event.get("question") == "assess" and event.get("outcome") == "negative"
+        if own_failed and (summary.get("known_structure") or {}).get("looked_in") == "own":
+            asked = (view.job(job_id) or {}).get("inputs") or []
+            job_id = next(i["job_id"] for i in asked if i["as"] == "merged")
+            summary = view.summary(job_id)
+        elif not (
+            event.get("question") == "reduce"
+            and event.get("standard")
+            and event.get("outcome") == "succeeded"
+        ):
             return []
-        if event.get("outcome") != "succeeded":
-            return []
-        target = recognise(event.get("summary") or {}, options)
+        target = recognise(summary, options)
         if target is None:
             return []
-        dataset_id, job_id = event["dataset_id"], event["job_id"]
+        near = {"within": options.within, "within_degrees": options.within_degrees}
+        if not own_failed and view.own_models(dataset_id, summary, **near):
+            return []
         project = view.project_of(dataset_id)
         if project is not None and newest_model(view.project_files(project))[0]:
             return []
@@ -121,8 +134,7 @@ class FitKnownTarget:
             dataset_id,
             job_id,
             pipelines=[p for p in options.pipelines if p in taken],
-            project_id=target.project_id,
-            model=target.model,
+            model=project_file(target.project_id, target.model),
             free_set=target.free_set,
             settings=options.settings,
             priority=job.get("priority") or 0,

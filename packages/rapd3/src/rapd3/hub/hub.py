@@ -55,7 +55,7 @@ from rapd3.hub.records import Records
 from rapd3.hub.shares import Shares
 from rapd3.hub.store import Store, Tx
 from rapd3.ids import new_id
-from rapd3.runner.pipeline import find_pipeline, needs, required
+from rapd3.runner.pipeline import find_pipeline, kinds_of, required, wrong_kind
 from rapd3.runner.pipeline import time_limit_s as pipeline_time_limit
 
 log = logging.getLogger(__name__)
@@ -119,6 +119,8 @@ class Hub:
         self.members = Members(self)  # and who is in each group
         self.pictures = Pictures(self)  # of the crystals, from the beamlines
         self.entry = Entry(self)  # many of them together, as from a sample sheet
+        # What looks in the PDB for known structures (`structures.py`), where the site has it
+        self.structures = None
         self.shares = Shares(self)  # links to results, for people with no account
 
     # Transactions and events
@@ -685,21 +687,20 @@ class Hub:
         waits_for: str | None,
         dataset_id: str | None,
     ) -> tuple[str | None, str | None]:
-        wanted = needs(declared)
         names = [i.get("as") for i in inputs]
         for name in names:
-            if name not in wanted:
+            if kinds_of(declared, name or "") is None:
                 raise BadSettings(f"{declared.name} takes no input {name!r}")
         if len(set(names)) != len(names):
             raise BadSettings("an input is given twice")
         if missing := [n for n in required(declared) if n not in names]:
             raise BadSettings(f"{declared.name} needs {', '.join(missing)}")
         for item in inputs:
-            name, kind = item["as"], wanted[item["as"]]
-            if kind.startswith("result:"):
-                role = kind.removeprefix("result:")
-                if item.get("kind") != "result" or item.get("role") != role:
-                    raise BadSettings(f"input {name!r} is a result's {role}")
+            name = item["as"]
+            if problem := wrong_kind(item, kinds_of(declared, name)):
+                raise BadSettings(f"input {name!r} is {problem}")
+            if item["kind"] == "result":
+                role = item["role"]
                 before = tx.get(Job, item.get("job_id") or "")
                 if before is None:
                     raise NotFound(f"no job {item.get('job_id')}")
@@ -715,13 +716,8 @@ class Hub:
                     waits_for = before.id
                 dataset_id = dataset_id or before.dataset_id
                 item.update(kind="result", job_id=before.id, role=role)
-            else:
-                if item.get("kind") != "project_file":
-                    raise BadSettings(f"input {name!r} is a project file")
-                if self._project_file(tx, item.get("project_id"), item.get("name")) is None:
-                    raise NotFound(
-                        f"no file {item.get('name')!r} in project {item.get('project_id')}"
-                    )
+            elif self._project_file(tx, item.get("project_id"), item.get("name")) is None:
+                raise NotFound(f"no file {item.get('name')!r} in project {item.get('project_id')}")
             for key in [k for k in item if k not in _INPUT_KEYS]:
                 item.pop(key)
         return waits_for, dataset_id

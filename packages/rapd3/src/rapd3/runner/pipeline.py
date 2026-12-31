@@ -59,6 +59,16 @@ class InputFile:
     kind: str  # result or project_file
     ref: dict
 
+    @property
+    def name(self) -> str:
+        """What the file is called: provenance names a result's file by its role."""
+        return self.ref.get("name") or self.path.name
+
+    @property
+    def source(self) -> dict:
+        """Whose file it is, as a summary says: a project's, or a job's."""
+        return {k: self.ref[k] for k in ("project_id", "job_id") if k in self.ref}
+
 
 class Negative(Exception):
     """The crystal said no: the job ends `negative` with what it got so far."""
@@ -122,7 +132,8 @@ class Pipeline(Protocol):
     """A pipeline. Two declarations are optional: `reads_images` (default True), and
     `needs`, the files it takes besides images, by name: each `result:<role>` for a
     file of another job's result, or `project_file` for a file of a project; with a
-    trailing `?` (`project_file?`) the file may be left out.
+    trailing `?` (`project_file?`) the file may be left out, and with `*` there may be
+    any number, given as `<name>.1`, `<name>.2` and so on. `a|b` takes either kind.
 
     Two more are for pipelines that hold a machine for long. `time_limit_s` is how long
     a job of it may take when its requester does not say (default: an hour). With
@@ -157,14 +168,37 @@ def named_only(pipeline: type) -> bool:
     return getattr(pipeline, "named_only", False)
 
 
-def needs(pipeline: type) -> dict[str, str]:
-    """The kind of each file the pipeline takes besides images, by name."""
-    return {k: v.removesuffix("?") for k, v in getattr(pipeline, "needs", {}).items()}
+def kinds_of(pipeline: type, name: str) -> list[str] | None:
+    """The kinds an input given as `name` may be, or None if the pipeline takes none
+    by that name: one of a needed name with `*`, such as `candidate.3`, is of its kind."""
+    declared = getattr(pipeline, "needs", {})
+    said = declared.get(name)
+    if said is None or said.endswith("*"):
+        stem, dot, number = name.rpartition(".")
+        said = declared.get(stem) if dot and number.isdecimal() else None
+        if said is None or not said.endswith("*"):
+            return None
+    return said.rstrip("?*").split("|")
+
+
+def wrong_kind(item: dict, kinds: list[str]) -> str | None:
+    """What an input should have been, if it is of none of these kinds."""
+    said = "project_file" if item.get("kind") == "project_file" else None
+    if item.get("kind") == "result":
+        said = f"result:{item.get('role')}"
+    return None if said in kinds else in_words(kinds)
+
+
+def in_words(kinds: list[str]) -> str:
+    return " or ".join(
+        "a project file" if k == "project_file" else f"a result's {k.removeprefix('result:')}"
+        for k in kinds
+    )
 
 
 def required(pipeline: type) -> list[str]:
     """The names of the files it cannot run without."""
-    return [k for k, v in getattr(pipeline, "needs", {}).items() if not v.endswith("?")]
+    return [k for k, v in getattr(pipeline, "needs", {}).items() if not v.endswith(("?", "*"))]
 
 
 def find_pipeline(name: str) -> type:

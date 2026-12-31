@@ -41,7 +41,7 @@ function filled(): FakeHub {
   hub.projectsAre = [project()];
   hub.samplesAre = [sample()];
   hub.rows.set('', {
-    data: { datasets: [{ dataset: dataset({ sample_id: 'x1' }), jobs: [] }], next: 'older' },
+    data: { datasets: [{ dataset: dataset({ sample_id: 'x1' }), jobs: [], known_structure: null }], next: 'older' },
     seq: 9,
   });
   return hub;

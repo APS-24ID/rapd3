@@ -475,6 +475,11 @@ def test_a_ligand_fit_adds_its_r_values_to_the_reduction_it_was_made_from():
     h.fitted(first, 0.24, pipeline="dimple-refine")
     h.fitted(first, 0.19, pipeline="sherd-place")
     assert h.summary()["fit"]["r_free"] == 0.24  # DIMPLE's, though sherd's is newer
+    found = {"requester": {"kind": "rule", "id": "fit-found-structure@1.0"}}
+    h.fitted(first, 0.48, pipeline="sherd-place", **found)
+    assert h.summary()["fit"]["r_free"] == 0.24  # a model rapd3 found stands only if better
+    h.fitted(first, 0.2, pipeline="sherd-place", **found)
+    assert h.summary()["fit"]["r_free"] == 0.2
     second = h.reduced(1.6)
     assert h.summary()["fit"] is None  # not made from the reduction now shown
     h.fitted(second, 0.21)
