@@ -12,6 +12,6 @@ A fit's result page shows its model in its maps, to turn, zoom and recontour, go
 
 ## Considered Options
 
-- **3Dmol.js,** which sherd's report uses. Its contours are thin, and sherd computes its own; that work is sherd's.
+- **3Dmol.js.** A general viewer: reading an MTZ, and moving about as in Coot, would be ours to write.
 - **Mol\*.** Far larger, and made for looking at structures more than at density.
 - **Pictures only** (ADR 0028). They cannot be turned, and a site is judged by turning it.
