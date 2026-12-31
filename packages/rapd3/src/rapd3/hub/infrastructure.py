@@ -23,6 +23,7 @@ from typing import Any
 
 from rapd3 import __version__
 from rapd3.machine import first_host, here
+from rapd3.runner.pipeline import NOT_NAMED
 
 SENDER_BEAT = "sender:hb"
 OUTLET_BEAT = "outlet:hb"
@@ -326,7 +327,9 @@ class Infrastructure:
                     "idle_since": w.idle_since,
                     "job": self._job(w.job_id),
                     "takes": ready.get("takes") or [],
-                    "cannot": ready.get("cannot") or {},
+                    "cannot": {
+                        p: why for p, why in (ready.get("cannot") or {}).items() if why != NOT_NAMED
+                    },
                     "rank": ready.get("rank"),
                     "cores": has.get("cores"),
                     "gpu": bool(has.get("gpu")),

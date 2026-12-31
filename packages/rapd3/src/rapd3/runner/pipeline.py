@@ -149,6 +149,10 @@ def time_limit_s(pipeline: type) -> float:
     return getattr(pipeline, "time_limit_s", DEFAULT_TIME_LIMIT_S)
 
 
+# What a worker says of such a pipeline that it was not told to take: a choice, not a fault.
+NOT_NAMED = "taken only when named with --takes"
+
+
 def named_only(pipeline: type) -> bool:
     return getattr(pipeline, "named_only", False)
 

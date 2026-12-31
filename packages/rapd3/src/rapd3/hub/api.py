@@ -610,7 +610,9 @@ class WorkerPlace(Out):
     idle_since: str | None
     job: WorkerJob | None
     takes: list[str]
-    cannot: dict[str, str] = Field(description="the pipelines it cannot run, and why")
+    cannot: dict[str, str] = Field(
+        description="the pipelines it cannot run, and why; not those it was not told to take"
+    )
     rank: int | None
     cores: int | None
     gpu: bool
