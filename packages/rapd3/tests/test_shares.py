@@ -170,6 +170,7 @@ def test_each_known_summary_is_shared_field_by_field():
         "reduce/1": cd.REDUCE_SUMMARY,
         "fit-ligand/1": cd.FIT_SUMMARY,
         "characterise/1": cd.CHARACTERISE_SUMMARY,
+        "picture-fit/1": {"pictures": [{"label": "secret", "site": 1, "view": 1}]},
     }
     for version, summary in examples.items():
         summary = copy.deepcopy(summary) | {
