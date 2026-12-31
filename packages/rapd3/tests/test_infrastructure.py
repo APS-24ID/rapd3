@@ -12,6 +12,7 @@ from rapd3.bus import LocalBus
 from rapd3.hub import Hub, open_store
 from rapd3.hub.api import make_app
 from rapd3.hub.infrastructure import SENDER_BEAT, Asked, Infrastructure, service, service_beat
+from rapd3.runner.pipeline import NOT_NAMED
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
 PERSON = {"kind": "person", "id": "u1"}
@@ -48,7 +49,7 @@ def test_workers_and_jobs_are_shown(hub, bus):
     ready = {
         "host": "studio",
         "takes": ["stub-reduce"],
-        "cannot": {"other": "no program"},
+        "cannot": {"other": "no program", "long": NOT_NAMED},  # the second by choice
         "has": {"cores": 8, "gpu": True, "programs": {"mxi": {"version": "1.3.6", "path": "/x"}}},
         "storage": {"data": "/data"},
         "rank": 2,

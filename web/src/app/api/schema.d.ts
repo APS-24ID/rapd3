@@ -4725,7 +4725,7 @@ export interface components {
             takes: string[];
             /**
              * Cannot
-             * @description the pipelines it cannot run, and why
+             * @description the pipelines it cannot run, and why; not those it was not told to take
              */
             cannot: {
                 [key: string]: string;

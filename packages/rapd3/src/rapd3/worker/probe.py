@@ -8,7 +8,7 @@ import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from rapd3.runner.pipeline import find_pipeline, named_only
+from rapd3.runner.pipeline import NOT_NAMED, find_pipeline, named_only
 
 
 def version_tuple(version: str | None) -> tuple[int, ...] | None:
@@ -73,7 +73,7 @@ def capabilities(
         try:
             pipeline = find(name)
             if named_only(pipeline) and not named:
-                cannot[name] = "taken only when named with --takes"
+                cannot[name] = NOT_NAMED
                 continue
             pipelines.append(pipeline)
         except Exception as error:  # a broken install says so, and the worker carries on
