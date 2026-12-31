@@ -23,6 +23,7 @@ import gemmi
 
 from rapd3.runner.programs import Runner
 from rapd3_pipelines.nxmx import GeometryError, as_dectris_writes, link_images, read_geometry
+from rapd3_pipelines.wrappers.ccp4 import LIKELY, element_name
 from rapd3_pipelines.wrappers.xds import MOST, PER_JOB, find_plugin
 
 NAME = "rapd"  # what the run is called, and so the folder of its files
@@ -208,6 +209,61 @@ def read_error(text: str) -> str | None:
     said = [x for x in lines if re.search(r"\berror\b|licen[cs]e.*(?:expired|missing)", x, re.I)]
     said = [re.sub(r"^\W*error\W*", "", x, flags=re.I).strip() or x for x in said]
     return said[-1][:500] if said else None
+
+
+# What it prints, and writes in no other file rapd3 knows of
+
+
+def read_spots(text: str) -> dict:
+    """The spots it found, those of them in the ranges where ice diffracts, and the most
+    ice rings it took to be active in any of its treatments of the data."""
+    out: dict[str, int] = {}
+    if found := re.search(r"Number of spots \(total\)\s*:\s*(\d+)", text):
+        out["found"] = int(found.group(1))
+    if found := re.search(r"within ice-ring ranges\s*:\s*(\d+)", text):
+        out["in_ice_ranges"] = int(found.group(1))
+    if rings := re.findall(r"Number of active ice-rings[^=\n]*=\s*(\d+)", text):
+        out["ice_rings"] = max(map(int, rings))
+    return out
+
+
+_ELEMENT = re.compile(
+    r"^\s*\d+\s+([\d.]+)\s+-?[\d.]+\s+(-?[\d.]+)\s+\d+\s+(-?[\d.]+)\s+\**\s*(\d-fold.*)$", re.M
+)
+
+
+def read_elements(text: str) -> list[dict]:
+    """How well each symmetry element of the lattice is seen in the data, from the last
+    table of POINTLESS's that it repeats."""
+    start = text.rfind("Scores for each symmetry element")
+    rows = _ELEMENT.findall(re.split(r"Best Solution", text[start:])[0]) if start >= 0 else []
+    return [
+        {
+            "element": element_name(said),
+            "cc": float(cc),
+            "r_meas": float(r_meas),
+            "present": float(likelihood) > LIKELY,
+        }
+        for likelihood, cc, r_meas, said in rows
+    ]
+
+
+def read_untested(text: str) -> list[tuple[str, str, str | None]]:
+    """The programs it warns are newer than those it was tested with: each one's name, its
+    version here, and the newest tested. XDS's versions are dates."""
+    said = " ".join(text.split())
+    out = []
+    for name, here, rest in re.findall(
+        r"WARNING : (\w+) version (\([^)]*\)|\S+) found\. This (?:is a|seems) newer(.{0,200})", said
+    ):
+        tested = re.search(r"tested(?: with)? \(([^)]*)\)", rest)
+        here, against = (
+            re.sub(r", built on.*", "", v).strip("()") if v else None
+            for v in (here, tested and tested.group(1))
+        )
+        if name not in (n for n, _, _ in out):
+            out.append((name, here, against))
+    return out
 
 
 # Its figures

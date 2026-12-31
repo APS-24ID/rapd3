@@ -18,7 +18,7 @@ from rapd3_pipelines.reduction import clean, no_signal, write_log
 from rapd3_pipelines.wrappers.dials import fraction_indexed
 from rapd3_pipelines.wrappers.xds import find_plugin
 from rapd3_pipelines.wrappers.xia2 import Xia2, Xia2Error, Xia2Run
-from rapd3_pipelines.xia2_reduce.summary import reduce_summary
+from rapd3_pipelines.xia2_reduce.summary import blocks, reduce_summary
 
 # Images that cannot be read are not the crystal's answer.
 UNREADABLE = re.compile(
@@ -47,7 +47,7 @@ class Settings(BaseModel):
 
 class Xia2Reduce:
     name: ClassVar[str] = "xia2"
-    version: ClassVar[str] = "1.0.0"
+    version: ClassVar[str] = "1.1.0"
     question: ClassVar[str] = "reduce"
     summary_version: ClassVar[str] = "reduce/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -113,6 +113,7 @@ class Xia2Reduce:
             raise Negative("no_signal", message, clean(summary), files=[log])
         return Output(
             summary=summary,
+            blocks=blocks(run),
             files=[
                 OutFile("merged", run.merged, "mtz"),
                 OutFile("unmerged", run.unmerged, "mtz"),

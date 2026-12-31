@@ -1,0 +1,46 @@
+<POINTLESS><ElementScores>
+   <Element>
+   <number>  1 </number>
+   <Likelihood>    0.912</Likelihood>
+   <ZCC>   7.87 </ZCC> <CC>   0.79 </CC> <NCC>  437537 </NCC> <R>  0.291 </R>
+<SymmetryElementString>identity</SymmetryElementString>
+   <ElementScoreStars>  </ElementScoreStars>
+   </Element>
+   <Element>
+   <number>  2 </number>
+   <Likelihood>    0.908</Likelihood>
+   <ZCC>   7.93 </ZCC> <CC>   0.79 </CC> <NCC>  318182 </NCC> <R>  0.300 </R>
+<SymmetryElementString>2-fold l ( 0 0 1) {-h,-k,l}</SymmetryElementString>
+   <ElementScoreStars> *** </ElementScoreStars>
+   </Element>
+   <Element>
+   <number>  5 </number>
+   <Likelihood>    0.915</Likelihood>
+   <ZCC>   7.78 </ZCC> <CC>   0.78 </CC> <NCC>  342475 </NCC> <R>  0.303 </R>
+<SymmetryElementString>2-fold   ( 1-1 0) {-k,-h,-l}</SymmetryElementString>
+   <ElementScoreStars> *** </ElementScoreStars>
+   </Element>
+   <Element>
+   <number>  7 </number>
+   <Likelihood>    0.216</Likelihood>
+   <ZCC>   1.75 </ZCC> <CC>   0.18 </CC> <NCC>  678077 </NCC> <R>  0.898 </R>
+<SymmetryElementString>4-fold l ( 0 0 1) {-k,h,l}{k,-h,l}</SymmetryElementString>
+   <ElementScoreStars>  </ElementScoreStars>
+   </Element>
+</ElementScores>
+<ZoneScoreList>
+   <ZoneLaueGroup name="P 4/m m m">
+   <Zone>
+   <Number> 1</Number><ZoneType>screw axis 4(2) [c]    </ZoneType><Nobs>     289</Nobs><PeakHeight>   0.954</PeakHeight><SDPkHt>
+   0.050</SDPkHt><Prob>   0.009</Prob><Condition>00l: l=2n</Condition>
+   </Zone>
+   <Zone>
+   <Number> 1</Number><ZoneType>screw axis 4(1) [c]    </ZoneType><Nobs>     289</Nobs><PeakHeight>   0.909</PeakHeight><SDPkHt>
+   0.050</SDPkHt><Prob>   0.982</Prob><Condition>00l: l=4n</Condition>
+   </Zone>
+   <Zone>
+   <Number> 2</Number><ZoneType>screw axis 2(1) [a]    </ZoneType><Nobs>     0</Nobs><PeakHeight>   0.000</PeakHeight><SDPkHt>
+   0.050</SDPkHt><Prob>   0.000</Prob><Condition>h00: h=2n</Condition>
+   </Zone>
+   </ZoneLaueGroup>
+</ZoneScoreList></POINTLESS>

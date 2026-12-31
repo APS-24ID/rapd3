@@ -12,6 +12,7 @@ from pathlib import Path
 import gemmi
 import numpy as np
 
+from rapd3_pipelines import plots
 from rapd3_pipelines.density import nearest, peak, read_model
 from rapd3_pipelines.wrappers.dimple import DimpleRun
 
@@ -115,12 +116,45 @@ def fit_summary(
     }
 
 
-def blocks(summary: dict) -> list[dict]:
-    """The model in its maps. The figures, the free set and the blobs are the summary's,
-    drawn by the site's view of fit-ligand/1 for any pipeline, so are not repeated here."""
-    if not summary.get("refinement"):
-        return []
-    return [{"type": "viewer3d", "title": "Model and maps"}]
+REFINED = {"jelly": "jelly-body", "restr": "restrained"}
+
+
+def by_cycle(run: DimpleRun) -> dict | None:
+    """R and R-free over the cycles of all the refinements, on one axis. Each starts with
+    the R of the model it was given, which for all but the first is the last one's."""
+    r, r_free, parts = [], [], []
+    for name, body in _refinements(run):
+        cycles = list(
+            zip(body.get("iter_overall_r") or [], body.get("iter_free_r") or [], strict=False)
+        )
+        if len(cycles) < 2:
+            continue
+        cycles = cycles[1:] if r else cycles
+        r += [c[0] for c in cycles]
+        r_free += [c[1] for c in cycles]
+        kind = name.split()[1] if " " in name else name
+        parts.append(f"{len(cycles) - (not parts)} {REFINED.get(kind, kind)}")
+    if not r:
+        return None
+    n = list(range(len(r)))
+    return plots.plot(
+        "R and R-free by cycle",
+        f"Cycle: {', then '.join(parts)}",
+        "R",
+        [
+            {"name": "R", "x": n, "y": r, "mode": "lines+markers"},
+            {"name": "R-free", "x": n, "y": r_free, "mode": "lines+markers"},
+        ],
+    )
+
+
+def blocks(run: DimpleRun) -> list[dict]:
+    """R by cycle, and the model in its maps. The final figures, the free set and the blobs
+    are the summary's, drawn by the site's view of fit-ligand/1 for any pipeline, so are
+    not repeated here."""
+    return plots.gather(
+        lambda: by_cycle(run), lambda: {"type": "viewer3d", "title": "Model and maps"}
+    )
 
 
 def write_log(workdir: Path, folder: Path) -> Path:

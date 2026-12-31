@@ -42,7 +42,7 @@ class Settings(BaseModel):
 
 class SherdPlace:
     name: ClassVar[str] = "sherd-place"
-    version: ClassVar[str] = "1.0.0"
+    version: ClassVar[str] = "1.1.0"
     question: ClassVar[str] = "fit-ligand"
     summary_version: ClassVar[str] = "fit-ligand/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -100,4 +100,4 @@ class SherdPlace:
         # The page is an extra: a result is not lost for want of it.
         if run.page.exists() and check_report(run.page) is None:
             files.append(OutFile("report", run.page, "html"))
-        return Output(summary=result, blocks=s.blocks(run, result), files=files)
+        return Output(summary=result, blocks=s.blocks(run), files=files)

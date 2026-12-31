@@ -1,12 +1,15 @@
 """What `rapd-integrate` has found so far, as `reduce/1` (rapd3-result-summary.md 3)."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from rapd3.runner.pipeline import Context
+from rapd3_pipelines import plots
 from rapd3_pipelines import reduction as r
 from rapd3_pipelines.nxmx import Geometry
 from rapd3_pipelines.reduction import space_group
+from rapd3_pipelines.wrappers import ccp4
 from rapd3_pipelines.wrappers import xds as x
 
 __all__ = ["Found", "space_group"]
@@ -165,3 +168,69 @@ def _falls_to(shells: list[dict], key: str, limit: float) -> float | None:
             break
         last = v["d_res_high"]
     return last
+
+
+def blocks(xds: Path, workdir: Path, *, was_cut: bool) -> list[dict]:
+    """What the summary does not hold: XDS's figures image by image, from its last
+    integration, AIMLESS's R by batch, the L-test, and how the symmetry was chosen."""
+
+    def images(title: str, ytitle: str, column: str, digits: int = 3):
+        found = x.by_image((xds / "INTEGRATE.LP").read_text(errors="replace"))
+        return plots.image_series(title, ytitle, found.get(column, {}), digits=digits)
+
+    def rmerge():
+        rows = ccp4.read_batches(workdir / ("aimless_cut.xml" if was_cut else "aimless.xml"))
+        if not rows:
+            return None
+        # AIMLESS thins a long run itself, so a batch stands for those after it
+        every = -(-len(rows) // plots.POINTS)
+        parts = [rows[i : i + every] for i in range(0, len(rows), every)]
+        trace = {
+            "x": [round(sum(b for b, _ in p) / len(p), 1) for p in parts],
+            "y": [round(sum(v for _, v in p) / len(p), 3) for p in parts],
+        }
+        return plots.by_image("Rmerge by batch", "Rmerge (AIMLESS)", [trace], xtitle="Batch")
+
+    def l_test():
+        return ccp4.read_l_test((workdir / "ctruncate.log").read_text(errors="replace"))
+
+    def twinning():
+        test = l_test()
+        if "observed" not in test:
+            return None
+        names = {"observed": "Observed", "untwinned": "Untwinned", "twin": "Perfect twin"}
+        return plots.plot(
+            "Twinning: the L-test",
+            {"title": {"text": "|L|"}, "range": [0, 1]},
+            {"title": {"text": "Share of reflections"}, "range": [0, 1]},
+            [
+                {"name": name, "x": test["l"], "y": test[key]}
+                | ({} if key == "observed" else {"line": {"dash": "dash"}})
+                for key, name in names.items()
+            ],
+        )
+
+    def remark():
+        mean = l_test().get("mean")
+        if mean is None:
+            return None
+        said = "Perhaps twinned" if mean < ccp4.TWINNED else "Not twinned"
+        return plots.noticing(
+            [f"{said}, by the L-test: ⟨|L|⟩ is {mean:.3f} (0.5 untwinned, 0.375 a perfect twin)."]
+        )
+
+    xml = workdir / "pointless.xml"
+    return plots.gather(
+        remark,
+        lambda: images("Scale by image", "XDS scale", "SCALE"),
+        lambda: images("Strong spots by image", "Strong spots", "NSTRONG", 1),
+        lambda: images("Mosaicity by image", "Mosaicity (°, SIGMAR)", "SIGMAR", 4),
+        rmerge,
+        twinning,
+        lambda: r.symmetry_table(ccp4.read_elements(xml), "r_meas", "Rmeas"),
+        lambda: plots.table(
+            "Screw axes",
+            ["Axis", "Reflections", "Probability"],
+            [[a["axis"], a["reflections"], a["probability"]] for a in ccp4.read_screw_axes(xml)],
+        ),
+    )

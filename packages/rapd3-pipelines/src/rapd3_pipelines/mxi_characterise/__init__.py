@@ -114,7 +114,7 @@ class Settings(BaseModel):
 
 class MxiCharacterise:
     name: ClassVar[str] = "mxi-characterise"
-    version: ClassVar[str] = "1.2.0"
+    version: ClassVar[str] = "1.3.0"
     question: ClassVar[str] = "characterise"
     summary_version: ClassVar[str] = "characterise/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -181,10 +181,11 @@ class MxiCharacterise:
 
         tried: list[tuple[int, dict, dict[int, int]]] = []  # wedge, index summary, by image
         reasons = []
+        longer: dict[int, tuple[float, float, float]] = {}  # a wedge that needed longer cells
         for k, path in enumerate(strong):
             if sum(spots.get(n, 0) for n in numbers[k]) < st.min_spots:
                 continue
-            best = None
+            best, needed, fractions = None, None, {}
             for max_cell in (None, *st.max_cells):
                 name = f"indexed{k}.rflx" if max_cell is None else f"indexed{k}-{max_cell:g}.rflx"
                 try:
@@ -203,12 +204,16 @@ class MxiCharacterise:
                     (x for x in reversed(read_summary(indexed)) if x.get("program") == "mxi_index"),
                     {},
                 )
+                fractions[max_cell] = step.get("indexed_fraction") or 0
                 if best is None or (step.get("indexed") or 0) > (best[1].get("indexed") or 0):
-                    best = (k, step, s.by_image(indexed)[1])
+                    best, needed = (k, step, s.by_image(indexed)[1]), max_cell
                 if (step.get("indexed_fraction") or 0) >= st.good_fraction or st.cell:
                     break
             if best is not None:
                 tried.append(best)
+                before = fractions.get(None, 0)
+                if needed is not None and before < st.min_fraction <= fractions[needed]:
+                    longer[k] = (needed, before, fractions[needed])
         reasons = reasons if not tried else []
         good = [t for t in tried if (t[1].get("indexed_fraction") or 0) >= st.min_fraction]
         if tried and not good:
@@ -237,14 +242,16 @@ class MxiCharacterise:
             raise Negative(
                 "could_not_index", "mxi index gave no cell.", summary(indexed), files=log()
             )
+        blocks = s.blocks(strong, wedges, numbers, longer)
         found = {"lattice": lattice, "resolution_estimate": s.resolution_estimate(step)}
         if not st.strategy:
-            return Output(summary=summary(indexed, **found), files=log())
+            return Output(summary=summary(indexed, **found), blocks=blocks, files=log())
         ctx.progress("index", summary(indexed, **found))  # shown while the plan is made
         planned = planning.plan(ctx, st, wedges, spots, step["cell"])
         found |= {"strategy": planned.strategy, "strategy_missing": planned.missing}
         return Output(
             summary=summary(indexed, **found),
+            blocks=blocks,
             files=[OutFile("log", write_log(ctx, planned.logs), "text")],
         )
 

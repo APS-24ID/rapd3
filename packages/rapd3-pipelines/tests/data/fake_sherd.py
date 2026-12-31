@@ -32,6 +32,9 @@ def site(n: int, label: str, place: tuple, electrons: float) -> dict:
         "peak": list(place),
         "site_volume": 37.7,
         "site_electrons": electrons,
+        "anomalous": 1.3,
+        "near": "A 36(SER)",
+        "distance": 2.75,
     }
 
 
@@ -42,7 +45,7 @@ def main(argv: list[str]) -> int:
         "status": "failed",
         "warnings": [],
         "notes": [],
-        "data": {"resolution": 1.5},
+        "data": {"resolution": 1.5, "quality": {"l_test": 0.514}},
         "model": {"removed": ["A 301 TLA"]},
         "mr": {},
         "refinement": {},
@@ -72,8 +75,16 @@ def main(argv: list[str]) -> int:
             "r_f": 0.2,
             "rfree_f": 0.55 if status == "bad_rfree" else 0.23,
             "cycles": 10,
-            "geometry": {"bonds": {"rmsd": 0.012}, "angles": {"rmsd": float("nan")}},
-        }
+            "r_work": [0.25, 0.2, 0.18],
+            "geometry": {
+                "bonds": {"rmsd": 0.012},
+                "angles": {"rmsd": float("nan")},
+                "outliers": {"bonds": 0, "angles": 9, "torsions": 1},
+                "worst": [{"kind": "angles", "z": 10.1, "atoms": ["A/LYS 163/N"]}],
+            },
+        },
+        "twin": False,
+        "chains": {"A": {"cc": 0.98, "b": 17.6, "residues": 207}},
     }
     if os.environ.get("FAKE_SHERD_MR"):
         report["mr"] = {"program": "phaser", "tfz": 20.0}

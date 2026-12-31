@@ -5,6 +5,7 @@ from typing import Any
 
 import gemmi
 
+from rapd3_pipelines import plots
 from rapd3_pipelines import reduction as r
 from rapd3_pipelines.mxi_reduce import pixel_size_mm
 from rapd3_pipelines.wrappers import autoproc as a
@@ -121,3 +122,41 @@ def _staraniso(run: AutoprocRun) -> dict | None:
             "anisotropic": xml.get("anisotropic"),
         },
     }
+
+
+def blocks(printed: Path) -> list[dict]:
+    """What the summary does not hold, from what autoPROC printed: how the symmetry was
+    chosen, its spots, and its own warnings. The two treatments are the summary's."""
+
+    def said() -> str:
+        return printed.read_text(errors="replace")
+
+    def spots():
+        found = a.read_spots(said())
+        items = [
+            {"label": label, "value": found[key], "unit": None}
+            for key, label in (
+                ("found", "Found"),
+                ("in_ice_ranges", "In ice-ring ranges"),
+                ("ice_rings", "Active ice rings"),
+            )
+            if key in found
+        ]
+        if found.get("found") and "in_ice_ranges" in found:
+            share = round(100 * found["in_ice_ranges"] / found["found"], 1)
+            items.insert(2, {"label": "Share in ice-ring ranges", "value": share, "unit": "%"})
+        return {"type": "keyvalue", "title": "Spots", "items": items} if items else None
+
+    def remarks():
+        lines = [
+            f"This {name} ({here}) is newer than any this autoPROC was tested with"
+            + (f" ({tested})." if tested else ".")
+            for name, here, tested in a.read_untested(said())
+        ]
+        if n := a.read_spots(said()).get("ice_rings"):
+            lines.append(f"autoPROC found {n} active ice ring{'' if n == 1 else 's'}.")
+        return plots.noticing(lines)
+
+    return plots.gather(
+        remarks, lambda: r.symmetry_table(a.read_elements(said()), "r_meas", "Rmeas"), spots
+    )

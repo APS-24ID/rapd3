@@ -17,6 +17,7 @@ from rapd3.runner.job import run_job
 from rapd3.runner.pipeline import describe, find_pipeline
 from rapd3_pipelines.mxi_characterise import MxiCharacterise
 from rapd3_pipelines.mxi_characterise.lattice import lattices
+from rapd3_pipelines.mxi_characterise.summary import blocks
 from rapd3_pipelines.mxi_characterise.wedges import NoAngles, Wedge, experiment_list, from_master
 
 DATA = Path(__file__).with_name("data")
@@ -36,7 +37,14 @@ def fake(tmp_path, monkeypatch):
     )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    for name in ("FAKE_SPOTS", "FAKE_INDEXED", "FAKE_CELL", "FAKE_INDEX_FAIL", "FAKE_MXI_CRASH"):
+    for name in (
+        "FAKE_SPOTS",
+        "FAKE_INDEXED",
+        "FAKE_CELL",
+        "FAKE_INDEX_FAIL",
+        "FAKE_ICE",
+        "FAKE_MXI_CRASH",
+    ):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -169,6 +177,7 @@ def test_pipeline_is_installed_and_described():
 def test_a_pair_is_indexed_wedge_by_wedge_at_the_collection_s_angles(fake, tmp_path):
     fake.setenv("FAKE_SPOTS", "300,200")
     fake.setenv("FAKE_INDEXED", json.dumps({"indexed1.rflx": 0.4, "indexed1-150.rflx": 0.95}))
+    fake.setenv("FAKE_ICE", json.dumps({"strong0.rflx": [3.669, 3.441]}))
     master, work = snapshot_master(tmp_path / "data"), tmp_path / "work"
     done = run_job(MxiCharacterise, _job(master, wedges=PAIR, exposure=0.05), work, gpu=True)
     assert done.outcome == "succeeded", done.problems
@@ -194,6 +203,22 @@ def test_a_pair_is_indexed_wedge_by_wedge_at_the_collection_s_angles(fake, tmp_p
     assert [f["role"] for f in done.document["files"]] == ["log"]
     progress = [json.loads(x) for x in (work / "progress.jsonl").read_text().splitlines()]
     assert [p["after"] for p in progress] == ["find", "index"]
+    noticed, plot = done.document["blocks"]
+    assert noticed["title"] == "Worth noticing"
+    assert noticed["text"].splitlines() == [
+        "Image 1 has spots crowding 3.67, 3.44 Å, where ice diffracts.",
+        "Image 2 indexed only once cell edges up to 150 Å were allowed: 95% of the spots, "
+        "and 40% before.",
+    ]
+    assert plot["title"] == "Spots by resolution"
+    first, second = plot["figure"]["data"]
+    assert (first["name"], second["name"]) == ("Image 1, 290°", "Image 2, 20°")
+    assert first["y"] == [30] * 10 and first["x"][0] == pytest.approx(0.025)  # shells joined
+    axis = plot["figure"]["layout"]["xaxis"]
+    assert axis["range"] == [0, pytest.approx(0.5)]
+    assert [float(d) for d in axis["ticktext"]] == pytest.approx(
+        [x**-0.5 for x in axis["tickvals"]], abs=0.06
+    )
     assert "strong1.log" in (work / "mxi.log").read_text()
     assert verify(done.document, storages={"work": work}).failed is False
 
@@ -267,3 +292,11 @@ def test_a_known_cell_is_indexed_once_per_wedge(fake, tmp_path):
     assert done.outcome == "succeeded", done.problems
     index = [c for c in _calls(tmp_path / "w") if c.startswith("index")]
     assert len(index) == 2 and all("--unit-cell 57.8,57.8,150.1,90,90,90" in c for c in index)
+
+
+def test_a_find_that_recorded_no_table_gives_no_blocks(tmp_path):
+    with h5py.File(tmp_path / "strong0.rflx", "w") as f:
+        f.create_group("reflections")
+    wedge = Wedge(start=0, width=1, images=1)
+    assert blocks([tmp_path / "strong0.rflx"], [wedge], [[1]], {}) == []
+    assert blocks([tmp_path / "not-there.rflx"], [wedge], [[1]], {}) == []

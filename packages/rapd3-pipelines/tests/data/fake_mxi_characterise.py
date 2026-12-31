@@ -2,9 +2,10 @@
 
 import writes the experiment list as JSON, its angles from the master's omega;
 find writes FAKE_SPOTS spots on each image of the wedge it is given (a number, or
-one per image, comma separated, counted from image 1); index writes them back with
-a fraction flagged indexed (FAKE_INDEXED, JSON: output file name to fraction, 0.99
-for any other) and mxi's summary with the cell FAKE_CELL. FAKE_INDEX_FAIL names
+one per image, comma separated, counted from image 1), with mxi's table of them by
+resolution and the ice rings FAKE_ICE (JSON: output file name to a list, Å); index
+writes them back with a fraction flagged indexed (FAKE_INDEXED, JSON: output file name
+to fraction, 0.99 for any other) and mxi's summary with the cell FAKE_CELL. FAKE_INDEX_FAIL names
 outputs whose index stops with mxi's own message; FAKE_MXI_CRASH=<step> kills one.
 """
 
@@ -41,7 +42,8 @@ def _write_summary(group: h5py.Group, value) -> None:
         ):
             _write_summary(group.create_group(key), item)
         elif isinstance(item, list):
-            group[key] = np.array(item)
+            words = item and isinstance(item[0], str)
+            group[key] = np.array(item, dtype=h5py.string_dtype() if words else None)
         else:
             group.attrs[key] = item
 
@@ -99,7 +101,20 @@ def do_find(args: list[str]) -> None:
         spots = counts[n - 1] if len(counts) > 1 else counts[0]
         z += [n - 0.5] * spots
     z = np.array(z, dtype=float)
-    _write_rflx(Path(_option(args, "-o", "strong.rflx")), z, np.zeros(len(z), dtype=np.int64), [])
+    out = _option(args, "-o", "strong.rflx")
+    edges = (0.025 * np.arange(1, 21)) ** -0.5  # Å, of 20 shells of equal steps in 1/d²
+    step = {
+        "program": "mxi_find",
+        "spots": len(z),
+        "spots_by_resolution": {
+            "columns": ["d_max", "d_min", "spots"],
+            "d_max": [0.0, *edges[:-1]],  # as mxi writes that the first has none
+            "d_min": list(edges),
+            "spots": [len(z) // 20] * 20,
+        },
+        "ice_rings": json.loads(os.environ.get("FAKE_ICE", "{}")).get(out, []),
+    }
+    _write_rflx(Path(out), z, np.zeros(len(z), dtype=np.int64), [step])
 
 
 def do_index(args: list[str]) -> int:
