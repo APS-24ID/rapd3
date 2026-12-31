@@ -48,8 +48,15 @@ def _write_summary(group: h5py.Group, value) -> None:
             group.attrs[key] = item
 
 
-def _write_rflx(path: Path, z: np.ndarray, flags: np.ndarray, steps: list[dict]) -> None:
+def _write_rflx(path: Path, z: np.ndarray, flags: np.ndarray, steps: list[dict], beam=10) -> None:
+    """Every spot at pixel 10, 10, on a detector of 10 mm pixels 100 mm away that the beam
+    meets at pixel `beam`, 10."""
     with h5py.File(path, "w") as f:
+        source = f.create_group("experiments/beam/0").attrs
+        source["wavelength"], source["direction"] = 1.0, [0.0, 0.0, 1.0]
+        panel = f.create_group("experiments/detector/0/panels/0").attrs
+        panel["fast_axis"], panel["slow_axis"] = [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]
+        panel["origin"], panel["pixel_size"] = [-10.0 * beam, 100.0, -100.0], [10.0, 10.0]
         f["reflections/0/xyzobs.px.value"] = np.column_stack([z * 0 + 10, z * 0 + 10, z])
         f["reflections/0/flags"] = flags
         _write_summary(f.create_group("summary"), {"steps": steps})
@@ -136,7 +143,7 @@ def do_index(args: list[str]) -> int:
         "reflections": int(len(z)),
         "d_min": 2.01,
     }
-    _write_rflx(Path(out), z, flags, [step])
+    _write_rflx(Path(out), z, flags, [step], beam=11)  # as if refined
     return 0
 
 

@@ -1,6 +1,7 @@
 """The `characterise/1` summary, from mxi's files for each wedge."""
 
 import math
+from collections.abc import Sequence
 from pathlib import Path
 
 import h5py
@@ -120,10 +121,12 @@ def blocks(
     wedges: list[Wedge],
     numbers: list[list[int]],
     longer: dict[int, tuple[float, float, float]],
+    pictures: Sequence[dict] = (),
 ) -> list[dict]:
-    """What the summary does not hold: the spots by resolution, a line for each wedge, and
-    what mxi found that a person should see. `longer`: by wedge, the longest cell edge that
-    had to be allowed to index it, and the fraction indexed before and with it."""
+    """What the summary does not hold: what mxi found that a person should see, the images
+    (`pictures`, made already), and the spots by resolution, a line for each wedge.
+    `longer`: by wedge, the longest cell edge that had to be allowed to index it, and the
+    fraction indexed before and with it."""
 
     def step(k: int) -> dict:
         steps = [x for x in read_summary(strong[k]) if x.get("program") == "mxi_find"]
@@ -170,4 +173,4 @@ def blocks(
             )
         return plots.noticing(said)
 
-    return plots.gather(remarks, by_resolution)
+    return plots.gather(remarks, *(lambda p=p: p for p in pictures), by_resolution)

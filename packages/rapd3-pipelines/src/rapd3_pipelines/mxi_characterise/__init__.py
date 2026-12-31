@@ -12,6 +12,9 @@ With a lattice, DIALS integrates the images and rapd3-strategy plans a collectio
 them (ADR 0025), where both are installed. `strategy_missing` says why there is no plan;
 the lattice stands without one.
 
+Each wedge's first image is shown as a picture, its spots and resolution rings marked
+(`pictures`), also when the answer is negative: that is when seeing the image matters most.
+
 The crystal saying no (no spots, too few, no lattice) ends the job `negative` with
 the images' spots kept; mxi crashing or the images unreadable ends it `failed`.
 """
@@ -25,6 +28,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.runner.pipeline import Context, Failed, Negative, OutFile, Output
 from rapd3.runner.programs import ProgramError
+from rapd3_pipelines import plots
+from rapd3_pipelines.mxi_characterise import pictures
 from rapd3_pipelines.mxi_characterise import strategy as planning
 from rapd3_pipelines.mxi_characterise import summary as s
 from rapd3_pipelines.mxi_characterise.wedges import (
@@ -100,6 +105,7 @@ class Settings(BaseModel):
         0.5, gt=0, le=1, description="the least fraction of its wedge's spots a lattice indexes"
     )
     strategy: bool = Field(True, description="plan a collection, where DIALS can integrate")
+    pictures: bool = Field(True, description="show each wedge's first image, its spots marked")
     beam_centre: tuple[float, float] | None = Field(
         None,
         description="where the beam meets the detector for the strategy, mm along its fast and "
@@ -114,7 +120,7 @@ class Settings(BaseModel):
 
 class MxiCharacterise:
     name: ClassVar[str] = "mxi-characterise"
-    version: ClassVar[str] = "1.3.0"
+    version: ClassVar[str] = "1.4.0"
     question: ClassVar[str] = "characterise"
     summary_version: ClassVar[str] = "characterise/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -173,11 +179,28 @@ class MxiCharacterise:
             out = {"images": s.images(wedges, d.first, spots, indexed), "angles_from": angles_from}
             return out | {k: v for k, v in parts.items() if v is not None}
 
+        settled: dict[int, Path] = {}  # by wedge, the indexing whose spots are counted
+
+        def shown(refined: set[int]) -> tuple[list[OutFile], list[dict]]:
+            if not st.pictures:
+                return [], []
+            return pictures.draw(
+                d.master, ctx.workdir, wedges, numbers, strong, settled, refined, st.beam_centre
+            )
+
+        def negative(reason: str, message: str, indexed=None) -> Negative:
+            files, blocks = shown(set())
+            return Negative(
+                reason,
+                message,
+                summary(indexed),
+                files=[*log(), *files],
+                blocks=plots.gather(*(lambda b=b: b for b in blocks)),
+            )
+
         ctx.progress("find", summary())
         if sum(spots.values()) == 0:
-            raise Negative(
-                "no_diffraction", "mxi find found no spots on any image.", summary(), files=log()
-            )
+            raise negative("no_diffraction", "mxi find found no spots on any image.")
 
         tried: list[tuple[int, dict, dict[int, int]]] = []  # wedge, index summary, by image
         reasons = []
@@ -207,6 +230,7 @@ class MxiCharacterise:
                 fractions[max_cell] = step.get("indexed_fraction") or 0
                 if best is None or (step.get("indexed") or 0) > (best[1].get("indexed") or 0):
                     best, needed = (k, step, s.by_image(indexed)[1]), max_cell
+                    settled[k] = indexed
                 if (step.get("indexed_fraction") or 0) >= st.good_fraction or st.cell:
                     break
             if best is not None:
@@ -227,32 +251,29 @@ class MxiCharacterise:
 
         if not tried:
             if not reasons:
-                raise Negative(
-                    "too_few_spots",
-                    f"No wedge has the {st.min_spots} spots indexing needs.",
-                    summary(),
-                    files=log(),
+                raise negative(
+                    "too_few_spots", f"No wedge has the {st.min_spots} spots indexing needs."
                 )
-            raise Negative("could_not_index", "; ".join(reasons), summary(counted), files=log())
+            raise negative("could_not_index", "; ".join(reasons), counted)
 
         indexed = counted
         k, step, _ = max(tried, key=lambda t: (t[1].get("indexed") or 0, -t[0]))
         lattice = s.lattice(step, numbers[k])
         if lattice is None:
-            raise Negative(
-                "could_not_index", "mxi index gave no cell.", summary(indexed), files=log()
-            )
-        blocks = s.blocks(strong, wedges, numbers, longer)
+            raise negative("could_not_index", "mxi index gave no cell.", indexed)
         found = {"lattice": lattice, "resolution_estimate": s.resolution_estimate(step)}
+        if st.strategy:
+            ctx.progress("index", summary(indexed, **found))  # shown while the rest is made
+        files, images = shown({t[0] for t in tried})
+        blocks = s.blocks(strong, wedges, numbers, longer, images)
         if not st.strategy:
-            return Output(summary=summary(indexed, **found), blocks=blocks, files=log())
-        ctx.progress("index", summary(indexed, **found))  # shown while the plan is made
+            return Output(summary=summary(indexed, **found), blocks=blocks, files=[*log(), *files])
         planned = planning.plan(ctx, st, wedges, spots, step["cell"])
         found |= {"strategy": planned.strategy, "strategy_missing": planned.missing}
         return Output(
             summary=summary(indexed, **found),
             blocks=blocks,
-            files=[OutFile("log", write_log(ctx, planned.logs), "text")],
+            files=[OutFile("log", write_log(ctx, planned.logs), "text"), *files],
         )
 
     def _import_one_image(self, ctx: Context, st: Settings, error: MxiError) -> Path:

@@ -15,7 +15,8 @@ from rapd3.contract.summaries import validate_summary
 from rapd3.contract.verify import verify
 from rapd3.runner.job import run_job
 from rapd3.runner.pipeline import describe, find_pipeline
-from rapd3_pipelines.mxi_characterise import MxiCharacterise
+from rapd3_pipelines import diffraction
+from rapd3_pipelines.mxi_characterise import MxiCharacterise, pictures
 from rapd3_pipelines.mxi_characterise.lattice import lattices
 from rapd3_pipelines.mxi_characterise.summary import blocks
 from rapd3_pipelines.mxi_characterise.wedges import NoAngles, Wedge, experiment_list, from_master
@@ -54,11 +55,11 @@ def snapshot_master(folder: Path, omega=(90.0, 91.0), dtype=np.uint32) -> Path:
     folder.mkdir()
     n = len(omega)
     with h5py.File(folder / "x_sn1_000001.h5", "w") as f:
-        f["data"] = np.zeros((n, 4, 4), dtype=dtype)
+        f["data"] = np.zeros((n, 20, 20), dtype=dtype)
     path = folder / "x_sn1.nxs"
     with h5py.File(path, "w") as f:
-        layout = h5py.VirtualLayout(shape=(n, 4, 4), dtype=dtype)
-        layout[:] = h5py.VirtualSource("x_sn1_000001.h5", "data", shape=(n, 4, 4))
+        layout = h5py.VirtualLayout(shape=(n, 20, 20), dtype=dtype)
+        layout[:] = h5py.VirtualSource("x_sn1_000001.h5", "data", shape=(n, 20, 20))
         f.create_group("entry/data").create_virtual_dataset("data", layout)
         f["entry/sample/transformations/omega"] = np.array(omega)
     return path
@@ -75,6 +76,13 @@ def _job(master, **settings):
 
 def _calls(work: Path) -> list[str]:
     return (work / "calls.txt").read_text().splitlines()
+
+
+PICTURES = [("other", "png", "Image 1"), ("other", "png", "Image 2")]
+
+
+def _images(done) -> list[dict]:
+    return [b for b in done.document["blocks"] if b["type"] == "image"]
 
 
 # Wedges
@@ -200,10 +208,19 @@ def test_a_pair_is_indexed_wedge_by_wedge_at_the_collection_s_angles(fake, tmp_p
     assert lattice["lattice"]["lattice"] == "tP" and lattice["from_images"] == [1]
     assert lattice["indexed_fraction"] == 0.99
     assert summary["resolution_estimate"] == {"d": 2.01, "method": "spot extent (mxi index)"}
-    assert [f["role"] for f in done.document["files"]] == ["log"]
+    files = [(f["role"], f["format"], f.get("label")) for f in done.document["files"]]
+    assert files == [("log", "text", None), *PICTURES]
     progress = [json.loads(x) for x in (work / "progress.jsonl").read_text().splitlines()]
     assert [p["after"] for p in progress] == ["find", "index"]
-    noticed, plot = done.document["blocks"]
+    noticed, one, two, plot = done.document["blocks"]
+    assert (one["title"], two["title"]) == ("Image 1, 290°", "Image 2, 20°")
+    # Of the second wedge, the indexing that did better, not the first one tried
+    assert [(m["label"], len(m["points"])) for b in (one, two) for m in b["marks"]] == [
+        *(("Indexed", 297), ("Not indexed", 3)),
+        *(("Indexed", 190), ("Not indexed", 10)),
+    ]
+    assert one["marks"][0]["points"][0] == [0.5, 0.5]
+    assert one["rings"][0]["centre"] == [0.55, 0.5]  # the beam as indexing refined it
     assert noticed["title"] == "Worth noticing"
     assert noticed["text"].splitlines() == [
         "Image 1 has spots crowding 3.67, 3.44 Å, where ice diffracts.",
@@ -246,9 +263,17 @@ def test_no_spots_is_no_diffraction_and_few_are_too_few(fake, tmp_path):
     assert done.outcome == "negative"
     summary = done.document["summary"]
     assert summary["negative"]["reason"] == "no_diffraction" and len(summary["images"]) == 2
+    assert [b["label"] for b in _images(done)] == ["Image 1", "Image 2"]
+    assert all("marks" not in b and b["rings"] for b in _images(done))
+    assert len(done.document["files"]) == 3
     fake.setenv("FAKE_SPOTS", "5,12")
     done = run_job(MxiCharacterise, _job(master, wedges=PAIR), tmp_path / "w2")
     assert done.document["summary"]["negative"]["reason"] == "too_few_spots"
+    marks = [b["marks"] for b in _images(done)]
+    assert [(m["label"], len(m["points"])) for g in marks for m in g] == [
+        ("Spots", 5),
+        ("Spots", 12),
+    ]
     assert "index" not in (tmp_path / "w2" / "calls.txt").read_text()
 
 
@@ -266,6 +291,9 @@ def test_a_lattice_that_indexes_too_few_of_its_spots_is_no_lattice(fake, tmp_pat
     assert summary["negative"]["reason"] == "could_not_index"
     assert "indexed 30%" in summary["negative"]["message"]
     assert [i["indexed"] for i in summary["images"]] == [30, 30]
+    first = _images(done)[0]
+    assert [len(m["points"]) for m in first["marks"]] == [30, 70]  # as the summary counts them
+    assert first["rings"][0]["centre"] == [0.5, 0.5]  # not from a lattice that was refused
     assert len([c for c in _calls(tmp_path / "w") if c.startswith("index")]) == 8
 
 
@@ -280,6 +308,39 @@ def test_mxi_finding_no_lattice_is_negative_and_a_crash_a_failure(fake, tmp_path
     fake.setenv("FAKE_MXI_CRASH", "index")
     done = run_job(MxiCharacterise, _job(master, wedges=PAIR), tmp_path / "w2")
     assert done.outcome == "failed"
+
+
+def test_pictures_can_be_left_out_and_their_failure_changes_nothing(fake, tmp_path, monkeypatch):
+    master = snapshot_master(tmp_path / "data")
+    done = run_job(MxiCharacterise, _job(master, wedges=PAIR, pictures=False), tmp_path / "w1")
+    assert done.outcome == "succeeded" and _images(done) == []
+    assert [f["role"] for f in done.document["files"]] == ["log"]
+
+    def broken(*_):
+        raise OSError("no such frame")
+
+    monkeypatch.setattr(diffraction, "read_frame", broken)
+    again = run_job(MxiCharacterise, _job(master, wedges=PAIR), tmp_path / "w2")
+    assert again.outcome == "succeeded" and _images(again) == []
+    assert again.document["summary"] == done.document["summary"]
+
+
+def test_a_picture_of_very_many_spots_marks_the_strongest_and_says_so(fake, tmp_path):
+    fake.setenv("FAKE_SPOTS", "6000,100")
+    master = snapshot_master(tmp_path / "data")
+    done = run_job(MxiCharacterise, _job(master, wedges=PAIR), tmp_path / "w")
+    first, second = _images(done)
+    assert sum(len(m["points"]) for m in first["marks"]) == 4000
+    assert first["caption"] == "The 4000 strongest of its 6000 spots are marked."
+    assert "caption" not in second
+
+
+def test_no_picture_is_begun_once_the_others_took_too_long(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(pictures, "BUDGET_S", -1)
+    done = run_job(
+        MxiCharacterise, _job(snapshot_master(tmp_path / "data"), wedges=PAIR), tmp_path / "w"
+    )
+    assert done.outcome == "succeeded" and _images(done) == []
 
 
 def test_a_known_cell_is_indexed_once_per_wedge(fake, tmp_path):

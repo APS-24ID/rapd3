@@ -172,6 +172,34 @@ def test_bad_blocks_are_refused(block, message):
         validate_blocks([block])
 
 
+def test_an_image_may_hold_marks_and_rings_and_stays_version_1():
+    plain = {"type": "image", "title": "i", "role": "other", "label": "a"}
+    (old,) = validate_blocks([plain])
+    assert (old.version, old.marks, old.rings) == (1, [], [])
+    ring = {"label": "3 Å", "centre": [1.2, -0.1], "radius": 0.4}  # the centre may be outside
+    marks = {"label": "Spots", "points": [[0, 1], [0.5, 0.25]]}
+    (new,) = validate_blocks([plain | {"marks": [marks], "rings": [ring]}])
+    assert new.version == 1 and new.marks[0].points[1] == (0.5, 0.25)
+    assert new.rings[0].centre == (1.2, -0.1)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"marks": [{"label": "s", "points": [[0.5, 1.01]]}]},
+        {"marks": [{"label": "s", "points": [[0.5]]}]},
+        {"marks": [{"label": "s", "points": [[float("nan"), 0.5]]}]},
+        {"marks": [{"label": "", "points": []}]},
+        {"marks": [{"label": k, "points": [[0, 0]] * 2501} for k in "ab"]},  # over 5000 in all
+        {"rings": [{"label": "r", "centre": [0.5, 0.5], "radius": 0}]},
+        {"rings": [{"label": "r", "centre": [float("inf"), 0.5], "radius": 1}]},
+    ],
+)
+def test_bad_marks_and_rings_are_refused(extra):
+    with pytest.raises(ValidationError):
+        validate_blocks([{"type": "image", "title": "i", "role": "merged"} | extra])
+
+
 def test_blocks_over_the_limit_are_refused():
     with pytest.raises(ValueError, match="over the limit of 100"):
         validate_blocks([{"type": "text", "title": "t", "text": "x" * 200}], limit=100)

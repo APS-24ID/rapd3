@@ -93,7 +93,12 @@ Run on each snapshot a sender signals as complete, by the planner rule
   but not yet confirmed is named in `hardware.guessed`: the plan keeps to it, and
   `assumed_limits` still names it.
 - A snapshot of one image, which mxi cannot import, is imported by DIALS.
-- Negative answers: `no_diffraction`, `too_few_spots` and `could_not_index`. The only file
+- Each wedge's first image (of at most four) is sent as a PNG, role `other`, shrunk to about
+  1,000 pixels wide by the largest count of each block of pixels. Its image block carries the
+  spots found (`marks`: indexed or not) and the resolution rings (`rings`), which the page
+  draws over it. Pictures are sent with a negative answer too; one that cannot be made is
+  left out. `pictures` set to false leaves them all out.
+- Negative answers: `no_diffraction`, `too_few_spots` and `could_not_index`. The other file
   is `log`.
 
 ## `dimple` (wrapper)
