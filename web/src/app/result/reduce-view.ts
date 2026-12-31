@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 
 import { count, fixed, images, seconds, withSu } from '../format';
 import { type Figure, Plot } from './plot';
-import { NEGATIVE_REASONS, type Reduce1, type Resolution, type Shell } from './reduce1';
+import { percent, spaceGroup } from './words';
+import { NEGATIVE_REASONS, type Reduce1, type Resolution, type Shell, type Statistics } from './reduce1';
 
 /**
  * The `reduce/1` view (web design, 5.6): the only code on the result page that
@@ -12,7 +13,8 @@ import { NEGATIVE_REASONS, type Reduce1, type Resolution, type Shell } from './r
 
 /** The page's heading for a reduction: what a user came for. */
 export function reduceTitle(summary: Reduce1): string {
-  const sg = summary.cell_symmetry?.space_group.symbol;
+  const symbol = summary.cell_symmetry?.space_group.symbol;
+  const sg = symbol ? spaceGroup(symbol) : null;
   const d = summary.resolution?.d_high;
   const parts = [sg, d != null ? `${fixed(d, 2)} Å` : null].filter(Boolean);
   if (parts.length) return parts.join(' · ');
@@ -141,68 +143,151 @@ export function middle(s: Shell): number {
   return (1 / s.d_res_low ** 2 + 1 / s.d_res_high ** 2) / 2;
 }
 
-function trace(name: string, shells: Shell[], of: (s: Shell) => number | null | undefined): Record<string, unknown> {
-  return { type: 'scatter', mode: 'lines+markers', name, x: shells.map(middle), y: shells.map((s) => of(s) ?? null) };
+type Of = (s: Shell) => number | null | undefined;
+
+/** A figure of each shell as a trace: a line, with marks where some shells have none. */
+function trace(name: string, shells: Shell[], of: Of): Record<string, unknown> {
+  const y = shells.map((s) => of(s) ?? null);
+  return {
+    type: 'scatter',
+    mode: y.includes(null) ? 'lines+markers' : 'lines',
+    name,
+    x: shells.map(middle),
+    y,
+    customdata: shells.map(shellRange),
+  };
 }
 
-function threshold(y: number, label: string): Record<string, unknown> {
-  return { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: y, y1: y, line: { dash: 'dash' }, label: { text: label } };
+function shellRange(s: Shell): string {
+  return `${fixed(s.d_res_low, 2)}–${fixed(s.d_res_high, 2)} Å`;
 }
 
-/** The figures of the shells against resolution, drawn the way a `plot` block is. */
-export function shellFigures(summary: Reduce1): { title: string; figure: Figure }[] {
+function line(y: number, label: string): Record<string, unknown> {
+  return { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: y, y1: y, line: { dash: 'dot' }, label: { text: label } };
+}
+
+export interface Titled {
+  title: string;
+  figure: Figure;
+}
+
+/** The two plots every reduction leads with: how good the data are, and how strong. */
+export function shellFigures(summary: Reduce1): Titled[] {
   const shells = summary.statistics?.shells ?? [];
   if (shells.length < 2) return [];
   const x = resolutionAxis(shells, summary.resolution?.d_high);
+  const has = (of: Of) => shells.some((s) => of(s) != null);
   const rule = summary.resolution?.rule;
-  const limit = (kind: string) =>
-    rule?.kind === kind && rule.threshold != null ? [threshold(rule.threshold, `${rule.threshold}: the limit’s rule`)] : [];
-  const out: { title: string; figure: Figure }[] = [];
-  const has = (of: (s: Shell) => number | null | undefined) => shells.some((s) => of(s) != null);
+  /** The usual mark, or the threshold that set the limit. */
+  const mark = (kind: string, usual: number) =>
+    rule?.kind === kind && rule.threshold != null ? line(rule.threshold, `${rule.threshold}: the limit’s rule`) : line(usual, String(usual));
+  const out: Titled[] = [];
 
-  if (has((s) => s.cc_half)) {
-    const data = [trace('CC½', shells, (s) => s.cc_half)];
-    const anom = anomalous(shells) && has((s) => s.cc_anom);
-    if (anom) data.push(trace('CCanom', shells, (s) => s.cc_anom));
-    const values = shells.flatMap((s) => [s.cc_half ?? 0, anom ? (s.cc_anom ?? 0) : 0]);
-    const low = Math.min(0, Math.floor(Math.min(...values) * 10) / 10);
+  const cc = has((s) => s.cc_half);
+  const complete = has((s) => s.percent_possible);
+  if (cc || complete) {
+    const low = Math.min(0, Math.floor(Math.min(...shells.map((s) => s.cc_half ?? 0)) * 10) / 10);
     out.push({
-      title: 'CC½ by resolution',
-      figure: { data, layout: { xaxis: x, yaxis: { title: { text: 'CC' }, range: [low, 1] }, shapes: limit('cc_half') } },
-    });
-  }
-  if (has((s) => s.mean_i_over_sigma)) {
-    out.push({
-      title: 'I/σ(I) by resolution',
+      title: cc && complete ? 'CC½ and completeness by resolution' : cc ? 'CC½ by resolution' : 'Completeness by resolution',
       figure: {
-        data: [trace('I/σ(I)', shells, (s) => s.mean_i_over_sigma)],
-        layout: { xaxis: x, yaxis: { title: { text: 'I/σ(I)' }, type: 'log' }, shapes: limit('i_over_sigma') },
+        data: [
+          ...(cc ? [trace('CC½', shells, (s) => s.cc_half)] : []),
+          ...(complete ? [trace('Completeness', shells, (s) => (s.percent_possible != null ? s.percent_possible / 100 : null))] : []),
+        ],
+        layout: { xaxis: x, yaxis: { title: { text: 'Fraction' }, range: [low, 1] }, shapes: cc ? [mark('cc_half', 0.3)] : [] },
       },
     });
   }
-  if (has((s) => s.percent_possible)) {
-    const data = [trace('Completeness', shells, (s) => s.percent_possible)];
-    if (anomalous(shells)) data.push(trace('Anomalous', shells, (s) => s.anom_percent_possible));
+  if (has((s) => s.mean_i_over_sigma)) {
+    const other = summary.anisotropic;
+    const theirs = other?.statistics.shells ?? [];
+    const both = theirs.length > 1;
+    const of: Of = (s) => s.mean_i_over_sigma;
+    const all = both ? [...shells, ...theirs] : shells;
+    const top = Math.max(...all.map((s) => of(s) ?? 0));
+    const ends = {
+      d_res_low: Math.max(...all.map((s) => s.d_res_low)),
+      d_res_high: Math.min(...all.map((s) => s.d_res_high)),
+    };
+    const marked = mark('i_over_sigma', 2);
     out.push({
-      title: 'Completeness by resolution',
-      figure: { data, layout: { xaxis: x, yaxis: { title: { text: 'Completeness (%)' }, range: [0, 100] } } },
-    });
-  }
-  const rs = [
-    ['Rmerge', (s: Shell) => s.r_merge],
-    ['Rmeas', (s: Shell) => s.r_meas],
-    ['Rpim', (s: Shell) => s.r_pim],
-  ] as const;
-  const rData = rs.filter(([, of]) => has(of)).map(([name, of]) => trace(name, shells, of));
-  if (rData.length) {
-    const top = Math.max(...shells.flatMap((s) => [s.r_merge, s.r_meas, s.r_pim]).filter((v): v is number => v != null));
-    out.push({
-      title: 'R values by resolution',
-      figure: { data: rData, layout: { xaxis: x, yaxis: { title: { text: 'R' }, range: [0, top * 1.05] } } },
+      title: both ? `I/σ(I): the ordinary cut and ${other!.program}’s` : 'I/σ(I) by resolution',
+      figure: {
+        data: both ? [trace('Ordinary cut', shells, of), trace(other!.program, theirs, of)] : [trace('I/σ(I)', shells, of)],
+        layout: {
+          xaxis: both ? resolutionAxis([ends], summary.resolution?.d_high) : x,
+          yaxis: { title: { text: 'Mean I/σ(I)' }, range: [0, (top || 1) * 1.06] },
+          shapes: top > Number(marked['y0']) ? [marked] : [],
+        },
+      },
     });
   }
   return out;
 }
+
+/** The rest, for those who ask: the R values, and the anomalous signal when reported. */
+export function moreFigures(summary: Reduce1): Titled[] {
+  const shells = summary.statistics?.shells ?? [];
+  if (shells.length < 2) return [];
+  const xaxis = resolutionAxis(shells, summary.resolution?.d_high);
+  const drawn = (title: string, y: string, kinds: [string, Of][], range: (values: number[]) => [number, number]): Titled[] => {
+    const have = kinds.filter(([, of]) => shells.some((s) => of(s) != null));
+    if (!have.length) return [];
+    const values = shells.flatMap((s) => have.map(([, of]) => of(s))).filter((v): v is number => v != null);
+    const data = have.map(([name, of]) => trace(name, shells, of));
+    return [{ title, figure: { data, layout: { xaxis, yaxis: { title: { text: y }, range: range(values) } } } }];
+  };
+  return [
+    ...drawn(
+      'R values by resolution',
+      'R',
+      [['Rmerge', (s) => s.r_merge], ['Rmeas', (s) => s.r_meas], ['Rpim', (s) => s.r_pim]],
+      (v) => [0, Math.max(...v) * 1.05],
+    ),
+    ...drawn('Anomalous correlation by resolution', 'CCanom', [['CCanom', (s) => s.cc_anom]], (v) => [
+      Math.min(0, Math.floor(Math.min(...v) * 10) / 10),
+      1,
+    ]),
+    ...drawn('Anomalous completeness by resolution', 'Completeness (%)', [['Anomalous', (s) => s.anom_percent_possible]], () => [0, 100]),
+  ];
+}
+
+/** CC½ by resolution, small, for a card. `to` is where the axis ends (Å), so that cards beside each other compare. */
+export function smallCurve(shells: Shell[], to: number | null): Figure | null {
+  const known = shells.filter((s) => s.cc_half != null);
+  if (known.length < 2) return null;
+  const end = 1 / Math.min(to ?? Infinity, ...known.map((s) => s.d_res_high)) ** 2;
+  const ticks = D_TICKS.filter((d) => d <= 4 && 1 / d ** 2 <= end);
+  return {
+    data: [
+      {
+        ...trace('CC½', known, (s) => s.cc_half),
+        hovertext: known.map((s) =>
+          [
+            s.mean_i_over_sigma != null ? `I/σ(I) ${fixed(s.mean_i_over_sigma, 1)}` : '',
+            s.percent_possible != null ? `${fixed(s.percent_possible, 0)}% complete` : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        ),
+      },
+    ],
+    layout: {
+      xaxis: { title: { text: 'Resolution (Å)' }, range: [0, end], tickvals: ticks.map((d) => 1 / d ** 2), ticktext: ticks.map(String) },
+      yaxis: { range: [Math.min(0, ...known.map((s) => s.cc_half!)), 1], tickvals: [0, 0.5, 1] },
+    },
+  };
+}
+
+/** Rows that set the ordinary cut beside an anisotropic one. */
+const TREATMENT_ROWS: [string, (t: { statistics?: Statistics | null; resolution?: Resolution | null }) => string][] = [
+  ['High resolution (Å)', (t) => fixed(t.resolution?.d_high, 2)],
+  ['I/σ(I)', (t) => fixed(t.statistics?.overall.mean_i_over_sigma, 1)],
+  ['CC½, outer shell', (t) => fixed(t.statistics?.outer.cc_half, 2)],
+  ['Completeness (%)', (t) => fixed(t.statistics?.overall.percent_possible, 1)],
+  ['within the anisotropic cut (%)', (t) => fixed(t.statistics?.overall.percent_possible_ellipsoidal, 1)],
+  ['Unique reflections', (t) => count(t.statistics?.overall.number_unique)],
+];
 
 @Component({
   selector: 'r-reduce-view',
@@ -225,6 +310,19 @@ export function shellFigures(summary: Reduce1): { title: string; figure: Figure 
       <div class="kf" style="margin-top: 12px">
         @for (f of headline(); track f.label) {
           <div><b>{{ f.value }}</b><span>{{ f.label }}</span></div>
+        }
+      </div>
+    }
+
+    <ng-content />
+
+    @if (figures().length) {
+      <div class="g2">
+        @for (f of figures(); track f.title) {
+          <section class="card" [attr.aria-label]="f.title">
+            <h2>{{ f.title }}</h2>
+            <r-plot [figure]="f.figure" [label]="f.title" />
+          </section>
         }
       </div>
     }
@@ -258,6 +356,21 @@ export function shellFigures(summary: Reduce1): { title: string; figure: Figure 
         </section>
       }
       <div>
+        @if (s.anisotropic; as a) {
+          <section class="card" aria-label="The two treatments">
+            <h2>The two treatments</h2>
+            <div class="tb">
+              <table class="t">
+                <thead><tr><th scope="col"></th><th scope="col" class="n">Ordinary</th><th scope="col" class="n">{{ a.program }}</th></tr></thead>
+                <tbody>
+                  @for (row of treatments(); track row[0]) {
+                    <tr><th scope="row">{{ row[0] }}</th><td class="n">{{ row[1] }}</td><td class="n">{{ row[2] }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
         @if (s.cell_symmetry; as cs) {
           <section class="card" aria-label="Symmetry">
             <h2>Symmetry</h2>
@@ -381,23 +494,26 @@ export function shellFigures(summary: Reduce1): { title: string; figure: Figure 
       </section>
     }
 
-    @if (figures().length) {
-      <section class="card" aria-label="By resolution">
-        <h2>By resolution</h2>
-        <div class="plots">
-          @for (f of figures(); track f.title) {
-            <figure>
-              <figcaption>{{ f.title }}</figcaption>
-              <r-plot [figure]="f.figure" />
-            </figure>
-          }
-        </div>
+    @if (more().length) {
+      <section class="card" aria-label="More by resolution">
+        <details>
+          <summary>R values{{ more().length > 1 ? ' and anomalous signal' : '' }} by resolution</summary>
+          <div class="plots">
+            @for (f of more(); track f.title) {
+              <figure>
+                <figcaption>{{ f.title }}</figcaption>
+                <r-plot [figure]="f.figure" [label]="f.title" />
+              </figure>
+            }
+          </div>
+        </details>
       </section>
     }
 
     @if (s.statistics?.shells?.length) {
-      <section class="card" aria-label="Statistics by resolution">
-        <h2>Statistics by resolution</h2>
+      <section class="card" aria-label="All shells">
+        <details>
+        <summary>All {{ s.statistics!.shells!.length }} shells, with every figure</summary>
         <div class="tb">
           <table class="t">
             <thead>
@@ -418,12 +534,14 @@ export function shellFigures(summary: Reduce1): { title: string; figure: Figure 
             </tbody>
           </table>
         </div>
+        </details>
       </section>
     }
   `,
   styles: `
     .cell { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
     .unit { font-weight: 400; }
+    summary { cursor: pointer; color: var(--link); } summary + * { margin-top: 10px; }
     .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 10px 20px; }
     figure { margin: 0; min-width: 0; }
     figcaption { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
@@ -446,22 +564,28 @@ export class ReduceView {
   protected readonly headline = computed(() => {
     const s = this.summary();
     const out: { value: string; label: string }[] = [];
-    const r = s.resolution;
     const st = s.statistics;
-    if (r) out.push({ value: `${fixed(r.d_high, 2)} Å`, label: `limit: ${ruleText(r)}` });
-    if (st) {
-      if (st.overall.percent_possible != null) out.push({ value: `${fixed(st.overall.percent_possible, 1)}%`, label: 'completeness' });
-      if (st.overall.multiplicity != null) out.push({ value: fixed(st.overall.multiplicity, 1), label: 'multiplicity' });
-      if (st.overall.mean_i_over_sigma != null) out.push({ value: fixed(st.overall.mean_i_over_sigma, 1), label: 'I/σ(I), overall' });
-      if (st.outer.cc_half != null) out.push({ value: fixed(st.outer.cc_half, 2), label: 'CC½, outer shell' });
-      if (st.isa != null) out.push({ value: fixed(st.isa, 1), label: 'ISa' });
+    if (!st) return s.resolution ? [{ value: `${fixed(s.resolution.d_high, 2)} Å`, label: `limit: ${ruleText(s.resolution)}` }] : out;
+    const { overall: o, outer: u } = st;
+    const outer = (v: number | null | undefined, text: string) => (v != null ? `, outer ${text}` : '');
+    if (o.mean_i_over_sigma != null) {
+      out.push({ value: fixed(o.mean_i_over_sigma, 1), label: `I/σ(I)${outer(u.mean_i_over_sigma, fixed(u.mean_i_over_sigma, 1))}` });
     }
+    if (u.cc_half != null) out.push({ value: fixed(u.cc_half, 2), label: 'CC½, outer shell' });
+    if (o.percent_possible != null) {
+      out.push({ value: percent(o.percent_possible), label: `complete${outer(u.percent_possible, percent(u.percent_possible))}` });
+    }
+    if (o.multiplicity != null) out.push({ value: fixed(o.multiplicity, 1), label: 'multiplicity' });
+    if (o.r_pim != null) out.push({ value: fixed(o.r_pim, 3), label: 'Rpim' });
+    if (st.isa != null) out.push({ value: fixed(st.isa, 1), label: 'ISa' });
     return out;
   });
 
   protected readonly shellRows = computed(() => {
     const st = this.summary().statistics;
-    return st && anomalous([st.overall, st.inner, st.outer]) ? [...ROWS, ...ANOMALOUS_ROWS] : ROWS;
+    if (!st) return ROWS;
+    const three = [st.overall, st.inner, st.outer];
+    return anomalous(three) ? [...ROWS, ...ANOMALOUS_ROWS.filter((r) => three.some((s) => r.of(s)))] : ROWS;
   });
 
   protected readonly shellCols = computed(() =>
@@ -469,6 +593,13 @@ export class ReduceView {
   );
 
   protected readonly figures = computed(() => shellFigures(this.summary()));
+  protected readonly more = computed(() => moreFigures(this.summary()));
+  protected readonly treatments = computed(() => {
+    const s = this.summary();
+    const other = s.anisotropic;
+    if (!other) return [];
+    return TREATMENT_ROWS.map(([label, of]) => [label, of(s), of(other)]).filter((r) => r[1] || r[2]);
+  });
 
   /** Steps in the order a reduction runs them; one this page does not know goes last. */
   protected readonly timing = computed(() =>

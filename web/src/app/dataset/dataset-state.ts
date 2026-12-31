@@ -75,10 +75,16 @@ export function apply(state: DatasetState, event: HubEvent): DatasetState {
 }
 
 /** A finished job's result figures, fetched once when `job.finished` names its result. */
-export function withFigures(state: DatasetState, jobId: string, result: ResultFigures | null): DatasetState {
+export function withFigures(
+  state: DatasetState,
+  jobId: string,
+  result: ResultFigures | null,
+  /** what the job took, which its events do not say */
+  inputs?: ProcessingJob['inputs'],
+): DatasetState {
   return {
     ...state,
-    jobs: state.jobs.map((j) => (j.job_id === jobId ? { ...j, result } : j)),
+    jobs: state.jobs.map((j) => (j.job_id === jobId ? { ...j, result, inputs: inputs ?? j.inputs } : j)),
   };
 }
 

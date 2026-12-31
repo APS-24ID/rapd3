@@ -38,10 +38,29 @@ hub's code for the description. CI fails if `schema.d.ts` differs from what
 | `src/app/jobs/` | What runs, what waits and why, and the last day's jobs without a result |
 | `src/app/people/` | Sessions and projects: their lists, and a page for each with its datasets and samples |
 | `src/app/samples/` | A group's pucks, the grid that fills one, a project's form, and uploading a sample sheet: all change one draft (`draft.ts`), which the hub checks and saves (`editor.ts`) |
+| `src/app/ui/programs.ts` | The programs' names as people know them, by pipeline: the one place that has them |
 | `src/app/ui/rows.ts` | Datasets as rows, each with its pipelines' latest jobs and what they found |
-| `src/app/dataset/` | A dataset with its processing, live: its state is a pure function of the read and the events after it (`dataset-state.ts`) |
-| `src/app/result/` | A result: a view for each question (`reduce`, `fit-ligand`, `characterise`), and a pipeline's display blocks |
+| `src/app/dataset/` | A dataset with its processing, live: its state is a pure function of the read and the events after it (`dataset-state.ts`). A finished job is a card (`result-card.ts`), made from its result's summary (`card.ts`) |
+| `src/app/result/` | A result: a view for each question (`reduce`, `fit-ligand`, `characterise`), what is worth noticing in it (`remarks.ts`), and a pipeline's display blocks |
 | `src/app/groups/` | Groups and their members, users, and changes waiting for another system |
 | `src/app/infrastructure/` | What of rapd3 runs where, for staff |
 | `src/app/hub.ts` | The hub's client, who is signed in, and the live mark, shared by every page |
 | `src/testing/` | Made-up records in the hub's shapes, and a fake hub and streams |
+
+## A result's page
+
+What a pipeline can do for its results' pages, without a change here:
+
+- **Worth noticing.** Fixed rules remark on the summary (`remarks.ts`). A `text` block
+  titled exactly "Worth noticing" adds its lines to them, one remark a line.
+- **Plots.** A `plot` block is drawn by `plot.ts`: `scatter` traces, linear and log axes,
+  `line` shapes. An axis in 1/d² with its `ticktext` in Å is read out in Å. A trace's
+  `customdata` (a string a point) says what a point is of.
+- **Pictures.** An `image` block shows the result's file with its role, or the `other`
+  file with its label. Those that follow one another share a card.
+- **A report.** A file with the role `report` is shown whole, scripts and all, in a frame
+  whose sandbox has no `allow-same-origin`. It can therefore not read the hub as the
+  person who is signed in, nor use cookies or storage, open windows or download files.
+  Do not loosen this.
+- **Pictures of a fit** come from a job of their own that answers `picture-fit` and takes
+  the fit's result as an input. The fit's page finds it among the dataset's jobs.

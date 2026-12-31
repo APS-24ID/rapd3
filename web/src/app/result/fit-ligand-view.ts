@@ -50,19 +50,16 @@ export function freeSetText(f: FreeSet): string {
         <div><b>{{ num(r.r_free.after, 3) }}</b><span>R-free{{ was(r.r_free) }}</span></div>
         <div><b>{{ num(r.r_work.after, 3) }}</b><span>R{{ was(r.r_work) }}</span></div>
         @if (r.d_high != null) { <div><b>{{ num(r.d_high, 2) }} Å</b><span>resolution</span></div> }
-        <div><b>{{ blobs().length }}</b><span>unmodelled blobs</span></div>
+        <div><b>{{ blobs().length }}</b><span>unmodelled sites</span></div>
+        @if (r.rmsd_bonds != null) { <div><b>{{ num(r.rmsd_bonds, 3) }} Å</b><span>RMSD bonds</span></div> }
+        @if (r.rmsd_angles != null) { <div><b>{{ num(r.rmsd_angles, 2) }}°</b><span>RMSD angles</span></div> }
       </div>
     }
-    @if (s.free_set?.kind === 'fresh') {
-      <p class="note" role="status">
-        <b>Free set not matched to the model.</b> R-free may read too low: the model may have been refined
-        against reflections that are now in the free set.
-      </p>
-    }
+    <ng-content />
     <div class="g2">
       @if (s.refinement) {
-        <section class="card" aria-label="Unmodelled blobs">
-          <h2>Unmodelled blobs</h2>
+        <section class="card" aria-label="Unmodelled density">
+          <h2>Unmodelled density</h2>
           @if (blobs().length) {
             <div class="tb">
               <table class="t">
@@ -107,8 +104,6 @@ export function freeSetText(f: FreeSet): string {
           @if (s.free_set; as f) { <dt>Free set</dt><dd>{{ freeSet(f) }}</dd> }
           @if (s.refinement; as r) {
             <dt>Refined with</dt><dd>{{ r.program }} {{ r.version }}{{ r.cycles != null ? ', ' + r.cycles + ' cycles' : '' }}</dd>
-            @if (r.rmsd_bonds != null) { <dt>RMSD bonds</dt><dd>{{ num(r.rmsd_bonds, 3) }} Å</dd> }
-            @if (r.rmsd_angles != null) { <dt>RMSD angles</dt><dd>{{ num(r.rmsd_angles, 2) }}°</dd> }
           }
         </dl>
       </section>

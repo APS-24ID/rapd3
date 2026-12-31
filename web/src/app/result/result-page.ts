@@ -16,8 +16,10 @@ import { type FileRef, type ResultContext, type ResultDocument, resultFile } fro
 import { masterKey } from '../datasets/datasets-state';
 import { bytes, clock, dateTime, fileName, images, seconds, shortHash } from '../format';
 import { HUB, LiveMark, Session } from '../hub';
+import { besideName, programName } from '../ui/programs';
 import { StateChip } from '../ui/state-chip';
 import type { Block } from './blocks';
+import { FitPictures, filesOf } from './fit-pictures';
 import { ResultBody, resultTitle } from './result-body';
 import { ShareDialog } from './share-dialog';
 
@@ -63,7 +65,7 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
 @Component({
   selector: 'r-result-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StateChip, ResultBody, ShareDialog],
+  imports: [RouterLink, StateChip, ResultBody, FitPictures, ShareDialog],
   template: `
     <main>
       <p class="crumb">
@@ -71,7 +73,7 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
         @if (context()?.dataset; as d) {
           › <a [routerLink]="['/datasets', d.dataset_id]">{{ datasetName() }}</a>
         }
-        › {{ pipeline() || 'result' }} result
+        › {{ program(pipeline()) || 'result' }} result
       </p>
       @if (error(); as e) {
         <p class="note problem" role="alert">{{ e }}</p>
@@ -96,7 +98,7 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
           </span>
         </div>
         <p class="sub" style="margin: 2px 0 0">
-          {{ pipeline() }}{{ context()?.job?.standard ? ', standard' : '' }}
+          {{ program(pipeline()) }}{{ beside(pipeline()) && ' · ' + beside(pipeline()) }}{{ context()?.job?.standard ? ', standard' : '' }}
           @if (ended()) {
             · finished {{ when(ended()) }}
           }
@@ -106,7 +108,12 @@ const ROLE_ORDER = ['merged', 'unmerged', 'model', 'map_coefficients', 'integrat
           · <span class="mono">{{ r.result_id }}</span>
         </p>
 
-        <r-result-body [version]="r.summary_version" [summary]="r.summary" [blocks]="blocks()" />
+        <r-result-body
+          [question]="r.question" [version]="r.summary_version" [summary]="r.summary" [blocks]="blocks()" [files]="source()">
+          @if (fitOf(); as d) {
+            <r-fit-pictures id="pictures" [dataset]="d" [job]="r.job_id" [pipeline]="pipeline()" />
+          }
+        </r-result-body>
 
         <section class="card" aria-label="Files">
           <h2>Files</h2>
@@ -267,9 +274,19 @@ export class ResultPage {
   protected readonly secs = seconds;
   protected readonly size = bytes;
   protected readonly short = shortHash;
+  protected readonly program = programName;
+  protected readonly beside = besideName;
 
   protected readonly prov = computed(() => (this.doc()?.provenance ?? {}) as Provenance);
   protected readonly blocks = computed(() => (this.doc()?.blocks ?? []) as unknown as Block[]);
+  protected readonly source = computed(() => {
+    const d = this.doc();
+    return d ? filesOf(d, (name) => this.hub.resultText(d.result_id, name)) : null;
+  });
+  /** The dataset of a model fitted, where a job that draws its pictures would be. */
+  protected readonly fitOf = computed(() =>
+    this.doc()?.question === 'fit-ligand' ? (this.context()?.dataset?.dataset_id ?? null) : null,
+  );
   protected readonly outcome = computed(
     () => this.context()?.result.outcome ?? (this.doc()?.summary['negative'] ? 'negative' : 'succeeded'),
   );
