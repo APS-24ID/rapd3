@@ -9,6 +9,7 @@ from rapd3.hub import store as store_module
 from rapd3.hub.models import Job
 from rapd3.hub.store import LockLost, StoreError
 from rapd3.ids import is_id, new_id
+from rapd3.planner import View, start_planner
 from rapd3.runner.job import run_job
 
 PERSON = {"kind": "person", "id": "u1"}
@@ -464,3 +465,31 @@ def test_an_address_is_written_down_without_its_password():
 def test_a_path_is_refused_as_the_store(tmp_path):
     with pytest.raises(ValueError, match="not a MongoDB address"):
         open_store(tmp_path / "store.db")
+
+
+def test_a_crystal_the_site_knows_is_fitted_with_the_site_s_model(
+    tmp_path, stubs, nxmx, monkeypatch
+):
+    hub = Hub(open_store(), pipelines=lambda name: stubs[name], project_id=new_id())
+    site = new_id()
+    hub.add_project_file(site, "known.cif", kind="model", sha256="ab" * 32, size=1)
+    target = {
+        "name": "known",
+        "cell": [40, 50, 60, 90, 90, 90],
+        "space_group": "P 21 21 21",
+        "project_id": site,
+        "model": "known.cif",
+    }
+    monkeypatch.setattr(View, "taken", lambda self: {"stub-reduce", "stub-fit"})
+    options = {"fit-known-target": {"targets": [target], "pipelines": ["stub-fit"]}}
+    start_planner(hub, options=options)
+    dataset, _ = hub.add_dataset(storage="local", key=str(nxmx), first=1, last=5)
+    job = hub.queue_job(
+        pipeline="stub-reduce", dataset_id=dataset.id, requester=PERSON, standard=True
+    )
+    assert _run(hub, job, nxmx, tmp_path / "w").state == "succeeded"
+    (fit,) = [j for j in hub.jobs(dataset_id=dataset.id) if j.pipeline == "stub-fit"]
+    assert fit.requester == {"kind": "rule", "id": "fit-known-target@1.0"}
+    assert (fit.state, fit.standard, fit.waits_for) == ("queued", False, None)
+    assert [i["as"] for i in fit.inputs] == ["merged", "model"]
+    assert "rule.failed" not in _kinds(hub)

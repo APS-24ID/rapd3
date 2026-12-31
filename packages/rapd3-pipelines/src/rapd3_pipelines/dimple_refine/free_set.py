@@ -20,6 +20,7 @@ reference is reindexed when another setting fits clearly better. Without them
 the check cannot be made, and the result says so.
 """
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -214,3 +215,54 @@ def prepare(source: Path, merged: Path, out: Path, name: str | None = None) -> R
         correlations=correlations,
         reindexed=_hkl_text(op) if op is not None else None,
     )
+
+
+def flagged(ready: Reference, merged: Path, out: Path) -> Path:
+    """The merged data with the reference's flags in place of its own, for a program that
+    takes its free set from the data.
+
+    A reflection the reference lacks is put in the test set or not by its index, in the
+    reference's fraction, so it is the same in every dataset of the crystal form.
+    """
+    data = gemmi.read_mtz_file(str(merged))
+    reference = gemmi.read_mtz_file(str(ready.path))
+    column = next(c for c in data.columns if c.label == "FreeR_flag")
+    flags = np.array(reference.column_with_label("FreeR_flag"), dtype=int)
+    hkl = _hkl(reference, data.spacegroup)
+    known = {tuple(h): int(f) for h, f in zip(hkl.tolist(), flags, strict=True)}
+    sets = int(flags.max()) + 1
+
+    def flag(h: tuple) -> int:
+        if h in known:
+            return known[h]
+        digest = hashlib.blake2b(repr(h).encode(), digest_size=8).digest()
+        return int.from_bytes(digest, "big") % sets
+
+    rows = np.array(data.array, copy=True)
+    rows[:, column.idx] = [flag(tuple(h)) for h in _hkl(data, data.spacegroup).tolist()]
+    data.set_data(rows)
+    data.history = [*_done(reference), *data.history]
+    data.write_to_file(str(out))
+    return out
+
+
+def _done(reference: gemmi.Mtz) -> list[str]:
+    """What `prepare` did, as it wrote it in the file."""
+    return [line for line in reference.history if line.startswith("rapd3:")]
+
+
+def used(ready: Reference, ref: dict) -> dict:
+    """The summary's free set for a reference made ready: which file, and what was done."""
+    done = {
+        "kind": "reference",
+        "sha256": ref["sha256"],
+        "project_id": ref["project_id"],
+        "file_name": ref["name"],
+        "copied": ready.copied,
+        "extended": ready.extended,
+        "indexing": "reindexed"
+        if ready.reindexed
+        else ("unchecked" if ready.unchecked else "checked" if ready.settings else None),
+        "reindexed": ready.reindexed,
+    }
+    return {k: v for k, v in done.items() if v is not None}

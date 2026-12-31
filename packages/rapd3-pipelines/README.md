@@ -130,6 +130,26 @@ rapd3 describe dimple-refine
 - Files: `model` (`final.mmcif`), `map_coefficients` (`final.mtz`, with FWT/PHWT and
   DELFWT/PHDELWT) and `log` (DIMPLE's output and every program's log in one file).
 
+## `sherd-place` (pipeline, question `fit-ligand`, summary `fit-ligand/1`)
+
+sherd does what DIMPLE does, by its own methods, and runs beside it to be compared
+(ADR 0027). It is NE-CAT's, and not public yet: without it this pipeline is not offered.
+
+- The inputs, summary and files are `dimple-refine`'s, with sherd's own page as the
+  `report`. Settings: `mr_when_r`, `blob_z`, `minutes`.
+- **Install it in an environment of its own,** from git, so that results name its commit:
+  `uv tool install git+ssh://…`. It needs CCP4, which is found as DIMPLE's is.
+- **R and R-free** are on all reflections, as REFMAC's are. There is none from before
+  refinement: sherd has it only at low resolution.
+- **sherd takes ligands out of the model,** and DIMPLE keeps them. To compare the two,
+  give a model without any.
+- **The free set.** A reference's flags are written into the data (`free_set.flagged`):
+  sherd's `--free-mtz` wants a file with amplitudes, and is left out after molecular
+  replacement. The reflections the reference lacks get theirs by their index, so the
+  few beyond its resolution differ from DIMPLE's.
+- sherd exits with 2 when it finished but does not trust the model. That is a result,
+  whose first block gives the reasons.
+
 The tests run against a stand-in DIMPLE that writes DIMPLE's log format, a small
 model and a map with gemmi (`tests/data/fake_dimple.py`), so they need neither CCP4
 nor data.

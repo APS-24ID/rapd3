@@ -253,6 +253,10 @@ _Avoid_: Experiment, study
 **Project file**:
 A file kept with a project, such as a model, a sequence or a reference free set. It is never changed under its name.
 
+**Known target**:
+A crystal the site itself lists by cell, symmetry and model, such as the thaumatin it tests its beamlines with. Data that match it are fitted with that model unless their project holds its own.
+_Avoid_: Standard, reference crystal, test protein
+
 **Sample**:
 One holder position of a group's material, such as a loop in a puck, belonging to one project at most.
 _Avoid_: Specimen

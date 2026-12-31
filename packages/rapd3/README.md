@@ -187,7 +187,7 @@ as soon as it succeeds:
 ```
 9ins.cif: kept in project 6b1f79d6cf6e9dbcba911706
 job 6b1f79d65d2ca3a965ae8168 queued: mxi-reduce on ins10_1_master.h5 (dataset 6b1f79d65d2ca3a965ae8167)
-job 6b1f79d65d2ca3a965ae8169 queued by dimple-after-reduce@1.0: dimple-refine with 9ins.cif, once it succeeds
+job 6b1f79d65d2ca3a965ae8169 queued by dimple-after-reduce@1.1: dimple-refine with 9ins.cif, once it succeeds
 -- job 6b1f79d65d2ca3a965ae8168
 23:08:38  queued
 23:08:38  started on local (attempt 1)
@@ -207,7 +207,8 @@ job 6b1f79d65d2ca3a965ae8169 queued by dimple-after-reduce@1.0: dimple-refine wi
 every standard reduction (each `rapd3 process`) is followed by `dimple-refine`
 on its merged file, proposed by the planner rule `dimple-after-reduce` and
 waiting for the reduction: the newest model, with the newest free set kept for
-it. `rapd3 start --without-rule dimple-after-reduce` turns it off.
+it. `rapd3 start --without-rule dimple-after-reduce` turns it off. Where a worker takes
+`sherd-place`, that is queued beside it, one step lower in priority (ADR 0027).
 
 ```bash
 rapd3 project add apo.cif                                  # a model
@@ -222,8 +223,9 @@ The planner (`rapd3.planner`, ADR 0004) tells each rule found by the
 `rapd3.rules` entry point of the hub events it listens for, and queues the jobs
 it proposes as the rule's, `{"kind": "rule", "id": "<name>@<version>"}`, which the
 result's provenance keeps. A rule reads the records through a read-only view
-and keeps no state; one that raises is recorded as a `rule.failed` event. Three come with
-rapd3: `reduce-when-complete`, `characterise-when-complete`, `dimple-after-reduce` and
+and keeps no state; one that raises is recorded as a `rule.failed` event. Five come with
+rapd3: `reduce-when-complete`, `characterise-when-complete`, `dimple-after-reduce`,
+`fit-known-target` (below) and
 `compare-integrations`, which queues the other integrations of a run at priority −10 when
 its standard one ends (ADR 0024), for pipelines some worker takes by name in `--takes`;
 `--min-priority 0` keeps a worker from them;
@@ -247,6 +249,35 @@ guessed = ["max_speed", "max_time"]   # given above, but not confirmed
 
 The plans use the limits named in `guessed`, and the website still warns that they are
 guesses. Take each out once it is confirmed.
+
+**Crystals the site knows.** `fit-known-target` places a site's own model in data whose
+cell and symmetry are those of a target it lists, such as the thaumatin a beamline is
+tested with: DIMPLE and sherd, whatever the file is called. It lists none until told to.
+Keep each model in a project of its own, by any new id of 24 hexadecimal digits, not in
+the hub's: every dataset would be given that one.
+
+```bash
+rapd3 project add thaumatin.cif --project 7a0000000000000000000001
+```
+
+```toml
+[[fit-known-target.targets]]
+name = "thaumatin"
+cell = [57.8, 57.8, 150.0, 90, 90, 90]
+space_group = "P 41 21 2"
+project_id = "7a0000000000000000000001"
+model = "thaumatin.cif"
+
+[[fit-known-target.targets]]
+name = "insulin"
+cell = [78.0, 78.0, 78.0, 90, 90, 90]      # the cubic crystals
+space_group = "I 21 3"                     # data called I 2 3 match too
+project_id = "7a0000000000000000000001"
+model = "insulin.cif"
+```
+
+Each edge may differ by 2% (`within = 0.02`) and each angle by 2°. A dataset whose
+project holds a model is left to `dimple-after-reduce`.
 
 **Signals from a beamline.** A site's sender adds a `signal.dataset` to the
 `signals` stream for each change in a collection (signalling note, section 3),

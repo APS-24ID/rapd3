@@ -302,8 +302,13 @@ def _show_result(result: dict) -> dict:
     return {"summary": name} | SHOWN.get(name, lambda _f: {})(figures)
 
 
+# Whose R and R-free the line shows where several programs fitted the model (ADR 0027).
+FIT_SHOWN = "dimple-refine"
+
+
 def _fit(shown: dict, jobs: dict, results: list[dict]) -> dict | None:
-    """The newest ligand fit whose job took its reflections from the shown result's."""
+    """The newest ligand fit whose job took its reflections from the shown result's:
+    DIMPLE's where it gave one, so the figures do not change program as others finish."""
 
     def from_shown(result: dict) -> bool:
         inputs = (jobs.get(result["job_id"]) or {}).get("inputs") or []
@@ -316,6 +321,7 @@ def _fit(shown: dict, jobs: dict, results: list[dict]) -> dict | None:
     ]
     if not fits:
         return None
+    fits = [r for r in fits if (jobs.get(r["job_id"]) or {}).get("pipeline") == FIT_SHOWN] or fits
     newest = max(fits, key=lambda r: (r["created"], r["_id"]))
     figures = fit_ligand_1((newest.get("document") or {}).get("summary") or {})
     return {name: _round(_get(figures, name, "after"), 3) for name in ("r_work", "r_free")}
