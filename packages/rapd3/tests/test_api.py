@@ -505,7 +505,7 @@ def test_a_standard_reduction_in_a_project_with_a_model_is_followed_by_dimple(
     assert len(after) == 1
     fit = after[0]
     assert fit["pipeline"] == "stub-fit" and fit["dataset_id"] == reduce["dataset_id"]
-    assert fit["requester"] == {"kind": "rule", "id": "dimple-after-reduce@1.0"}
+    assert fit["requester"] == {"kind": "rule", "id": "dimple-after-reduce@1.1"}
     assert [(i["as"], i.get("name")) for i in fit["inputs"]] == [
         ("merged", None),
         ("model", "apo.cif"),  # the newest model, with the free set kept for it
@@ -515,7 +515,7 @@ def test_a_standard_reduction_in_a_project_with_a_model_is_followed_by_dimple(
     done = place.wait(fit["job_id"])
     assert done["state"] == "succeeded", done
     request = place.client.result(done["result_id"])["provenance"]["request"]
-    assert request["requester"] == {"kind": "rule", "id": "dimple-after-reduce@1.0"}
+    assert request["requester"] == {"kind": "rule", "id": "dimple-after-reduce@1.1"}
     # The dataset's processing, in one read: the reduction, marked as the one DIMPLE used
     seen = place.client.dataset_processing(reduce["dataset_id"])
     assert seen["dataset"]["dataset_id"] == reduce["dataset_id"]
@@ -618,7 +618,7 @@ def test_process_with_a_model_keeps_it_and_shows_the_job_the_rule_adds(
     assert out[0] == f"apo.cif with the free set of apo-refined.mtz: kept in project {PROJECT}"
     assert "queued: stub-reduce on x_master.h5" in out[1]
     assert out[2].endswith(
-        "queued by dimple-after-reduce@1.0: stub-fit with apo.cif and apo-refined.mtz, "
+        "queued by dimple-after-reduce@1.1: stub-fit with apo.cif and apo-refined.mtz, "
         "once it succeeds"
     )
     assert main(["project", "files", *common]) == 0

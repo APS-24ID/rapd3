@@ -8,6 +8,8 @@ from rapd3.planner.characterise import Options as CharacteriseOptions
 from rapd3.planner.compare import CompareIntegrations
 from rapd3.planner.compare import Options as CompareOptions
 from rapd3.planner.dimple import DimpleAfterReduce, Options
+from rapd3.planner.targets import FitKnownTarget
+from rapd3.planner.targets import Options as TargetOptions
 
 PROJECT = "6b1f80000000000000000aaa"
 REDUCE = {
@@ -34,6 +36,12 @@ class Records:
 
     def jobs_for(self, dataset_id):
         return self.jobs
+
+    def job(self, job_id):
+        return next((j for j in self.jobs if j.get("job_id") == job_id), None)
+
+    def taken(self):
+        return getattr(self, "takes", set())
 
     def dataset(self, dataset_id):
         return {"dataset_id": dataset_id, "meta": getattr(self, "meta", {})}
@@ -79,6 +87,101 @@ def test_nothing_is_proposed_unless_a_standard_reduction_meets_a_model():
     assert propose(records=Records([_file("a.cif", "model")], jobs=[asked])) == []
     elsewhere = {"pipeline": "dimple-refine", "inputs": [{"as": "merged", "job_id": "j0"}]}
     assert len(propose(records=Records([_file("a.cif", "model")], jobs=[elsewhere]))) == 1
+
+
+def test_sherd_goes_beside_dimple_where_a_worker_takes_it():
+    records = Records([_file("a.cif", "model"), _file("a.mtz", "free_set", "a.cif")])
+    records.takes = {"dimple-refine", "sherd-place"}
+    dimple, sherd = propose(records=records, beside_settings={"sherd-place": {"blob_z": 4}})
+    assert (dimple.pipeline, dimple.priority) == ("dimple-refine", 3)
+    assert (sherd.pipeline, sherd.priority) == ("sherd-place", 2)  # after DIMPLE
+    assert sherd.inputs == dimple.inputs and len(sherd.inputs) == 3
+    assert (dimple.settings, sherd.settings) == ({}, {"blob_z": 4})
+    assert [r.pipeline for r in propose(records=records, beside=[])] == ["dimple-refine"]
+    records.jobs = [{"pipeline": "dimple-refine", "inputs": [{"as": "merged", "job_id": "j1"}]}]
+    assert [r.pipeline for r in propose(records=records)] == ["sherd-place"]
+
+
+# Crystals the site knows
+
+SITE = "6b1f80000000000000000bbb"
+THAUMATIN = {
+    "name": "thaumatin",
+    "cell": [57.8, 57.8, 150.0, 90, 90, 90],
+    "space_group": "P 41 21 2",
+    "project_id": SITE,
+    "model": "thaumatin.cif",
+}
+
+
+def _reduced(symbol="P 41 21 2", a=57.7, c=149.7, gamma=90.0):
+    cell = {"a": a, "b": a, "c": c, "alpha": 90.0, "beta": 90.0, "gamma": gamma}
+    return {
+        "cell_symmetry": {
+            "space_group": {"number": 92, "symbol": symbol},
+            "cell": {k: {"value": v} for k, v in cell.items()},
+        }
+    }
+
+
+def known(summary=None, records=None, targets=(THAUMATIN,), event=None, **options):
+    records = records or Records(project=None)
+    if not hasattr(records, "takes"):
+        records.takes = {"mxi-reduce", "dimple-refine", "sherd-place"}
+    said = {"kind": "job.finished", "outcome": "succeeded", "summary": summary or _reduced()}
+    return FitKnownTarget().propose(
+        REDUCE | said | (event or {}), records, TargetOptions(targets=list(targets), **options)
+    )
+
+
+def test_a_known_crystal_gets_dimple_and_sherd_with_the_site_s_model():
+    inputs = [
+        {"as": "merged", "kind": "result", "job_id": "j1", "role": "merged"},
+        {"as": "model", "kind": "project_file", "project_id": SITE, "name": "thaumatin.cif"},
+    ]
+    assert known() == [
+        JobRequest(pipeline="dimple-refine", priority=0, inputs=inputs),
+        JobRequest(pipeline="sherd-place", priority=-1, inputs=inputs),
+    ]
+    free = known(targets=[THAUMATIN | {"free_set": "thaumatin.mtz"}])
+    assert free[0].inputs[2]["name"] == free[1].inputs[2]["name"] == "thaumatin.mtz"
+    asked = Records(jobs=[{"job_id": "j1", "pipeline": "mxi-reduce", "priority": 5}], project=None)
+    assert [r.priority for r in known(records=asked)] == [5, 4]
+
+
+def test_a_crystal_is_known_by_its_cell_and_symmetry():
+    assert known(_reduced("P 43 21 2"))  # the other enantiomorph: the data cannot tell
+    assert known(_reduced("P 4 21 2"))
+    assert known(_reduced(a=58.6, c=152.0))
+    assert not known(_reduced(a=59.2))
+    assert not known(_reduced(c=155.0))
+    assert not known(_reduced(gamma=93.0))
+    assert not known(_reduced("P 41"))
+    assert not known(_reduced("I 41 2 2"))
+    assert not known({"statistics": {}})
+    near = THAUMATIN | {"name": "nearer", "cell": [57.7, 57.7, 149.7, 90, 90, 90], "model": "b.cif"}
+    assert known(targets=[THAUMATIN, near])[0].inputs[1]["name"] == "b.cif"
+
+
+def test_no_known_target_is_fitted_where_none_is_wanted():
+    assert known(targets=()) == []
+    assert known(event={"standard": False}) == []
+    assert known(event={"outcome": "failed"}) == []
+    assert known(event={"question": "fit-ligand"}) == []
+    # Someone has given the project its own model: that is what the crystal is.
+    assert known(records=Records([_file("mine.cif", "model")])) == []
+    assert known(records=Records([_file("seq.fasta", "sequence")]))
+    nobody = Records(project=None)
+    nobody.takes = {"mxi-reduce", "dimple-refine"}
+    assert [r.pipeline for r in known(records=nobody)] == ["dimple-refine"]
+    done = [{"pipeline": "dimple-refine", "inputs": [{"job_id": "j1"}]}]
+    assert [r.pipeline for r in known(records=Records(jobs=done, project=None))] == ["sherd-place"]
+
+
+def test_a_known_target_s_options_are_checked():
+    for wrong in ({"space_group": "P 99"}, {"cell": [1, 2, 3]}, {"project_id": "site"}):
+        with pytest.raises(ValueError):
+            TargetOptions(targets=[THAUMATIN | wrong])
 
 
 SNAPSHOT = {

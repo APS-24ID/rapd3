@@ -370,11 +370,11 @@ class History:
     def reduced(self, d_high: float) -> dict:
         return self.result(self.job("running"), {"resolution": {"d_high": d_high}})
 
-    def fitted(self, reduction: dict, r_free: float) -> dict:
+    def fitted(self, reduction: dict, r_free: float, **job) -> dict:
         inputs = [{"as": "mtz", "kind": "result", "job_id": str(reduction["job_id"])}]
         r = {"before": 0.5, "after": r_free}
         return self.result(
-            self.job("running", "fit-ligand", inputs=inputs),
+            self.job("running", "fit-ligand", inputs=inputs, **job),
             {"refinement": {"r_work": r, "r_free": r}},
         )
 
@@ -472,6 +472,9 @@ def test_a_ligand_fit_adds_its_r_values_to_the_reduction_it_was_made_from():
     assert line["result_id"] == first["_id"] and line["pipeline"] == "p-reduce"
     assert line["fit"] == {"r_work": 0.22, "r_free": 0.22}
     assert line["results"] == 1  # the fit is on the summary, not one more result
+    h.fitted(first, 0.24, pipeline="dimple-refine")
+    h.fitted(first, 0.19, pipeline="sherd-place")
+    assert h.summary()["fit"]["r_free"] == 0.24  # DIMPLE's, though sherd's is newer
     second = h.reduced(1.6)
     assert h.summary()["fit"] is None  # not made from the reduction now shown
     h.fitted(second, 0.21)

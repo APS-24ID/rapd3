@@ -12,11 +12,10 @@ from pathlib import Path
 import gemmi
 import numpy as np
 
+from rapd3_pipelines.density import nearest, peak, read_model
 from rapd3_pipelines.wrappers.dimple import DimpleRun
 
 MAX_BLOBS = 10
-PEAK_RADIUS = 2.0  # Å around a blob's centre in which its peak is looked for
-NEAR_RADIUS = 6.0  # Å within which residues are named, nearest three
 _CLUSTER = re.compile(r"^#(\d+)\s+(\d+) grid points, score\s+([\d.]+)", re.MULTILINE)
 _GRID = re.compile(r"Nuvw = \(\s*(\d+),\s*(\d+),\s*(\d+)\)")
 _REFMAC_VERSION = re.compile(r"Refmac version:\s*(\S+)")
@@ -81,69 +80,21 @@ def blobs(run: DimpleRun) -> list[dict]:
     grid = mtz.transform_f_phi_to_map("DELFWT", "PHDELWT", sample_rate=3)
     rms = float(np.std(np.array(grid, copy=False)))
     voxel = mtz.cell.volume / grid_points if grid_points else None
-    model = _model(run)
+    model = read_model(run.model)
     out = []
     for i, (xyz, score) in enumerate(zip(centres, scores, strict=False)):
         pos = gemmi.Position(*xyz)
         out.append(
             {
                 "position": [round(float(v), 3) for v in xyz],
-                "peak_sigma": round(_peak(grid, pos) / rms, 2) if rms else 0.0,
+                "peak_sigma": round(peak(grid, pos) / rms, 2) if rms else 0.0,
                 "volume": round(points[i] * voxel, 1) if voxel and i in points else 0.0,
                 "score": float(score),
-                "nearest": _nearest(model, pos) if model else [],
+                "nearest": nearest(model, pos) if model else [],
             }
         )
     out.sort(key=lambda b: b["score"], reverse=True)
     return out[:MAX_BLOBS]
-
-
-def _peak(grid: gemmi.FloatGrid, centre: gemmi.Position) -> float:
-    """The highest value of the map within PEAK_RADIUS of a point."""
-    step = 0.3
-    n = int(PEAK_RADIUS / step)
-    best = grid.interpolate_value(centre)
-    for i in range(-n, n + 1):
-        for j in range(-n, n + 1):
-            for k in range(-n, n + 1):
-                d = (i * i + j * j + k * k) * step * step
-                if d <= PEAK_RADIUS * PEAK_RADIUS:
-                    p = gemmi.Position(
-                        centre.x + i * step, centre.y + j * step, centre.z + k * step
-                    )
-                    best = max(best, grid.interpolate_value(p))
-    return float(best)
-
-
-def _model(run: DimpleRun) -> gemmi.Structure | None:
-    try:
-        st = gemmi.read_structure(str(run.model))
-    except (RuntimeError, ValueError, OSError):
-        return None
-    st.setup_entities()
-    return st
-
-
-def _nearest(st: gemmi.Structure, pos: gemmi.Position) -> list[dict]:
-    """The three residues nearest a point, symmetry mates included, waters left out."""
-    model = st[0]
-    ns = gemmi.NeighborSearch(model, st.cell, NEAR_RADIUS).populate()
-    best: dict[tuple[str, str, str], float] = {}
-    for mark in ns.find_atoms(pos, "\0", radius=NEAR_RADIUS):
-        cra = mark.to_cra(model)
-        if cra.residue.is_water():
-            continue
-        image = st.cell.find_nearest_pbc_image(pos, cra.atom.pos, mark.image_idx)
-        distance = image.dist()
-        seq = cra.residue.seqid
-        key = (cra.chain.name, f"{seq.num}{seq.icode.strip()}", cra.residue.name)
-        if distance < best.get(key, float("inf")):
-            best[key] = distance
-    ranked = sorted(best.items(), key=lambda kv: kv[1])[:3]
-    return [
-        {"chain": c, "number": n, "name": name, "distance": round(d, 2)}
-        for (c, n, name), d in ranked
-    ]
 
 
 def fit_summary(

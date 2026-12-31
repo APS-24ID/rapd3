@@ -42,6 +42,7 @@ rapd3 = "rapd3.cli:main"
 characterise-when-complete = "rapd3.planner.characterise:CharacteriseWhenComplete"
 compare-integrations = "rapd3.planner.compare:CompareIntegrations"
 dimple-after-reduce = "rapd3.planner.dimple:DimpleAfterReduce"
+fit-known-target = "rapd3.planner.targets:FitKnownTarget"
 reduce-when-complete = "rapd3.planner.reduce:ReduceWhenComplete"
 
 # The website, built from web/ (web design, section 9). It is not in git, so it is

@@ -134,7 +134,7 @@ rapd3 service install --now -- worker start NAME --hub https://HUB:8731 --ca ~/c
   one started before MongoDB or Redis is up tries until it is.
 - Install again after changing an option: the unit is replaced and the service restarted.
 - The `PATH` is that of the shell which installed it. For a worker, that shell must find
-  `mxi` and `dimple`.
+  `mxi` and `dimple`, and `sherd` if it is to run it.
 - A worker may start before its images are mounted: it is given no job that needs them
   until it can read them, and its log says which it cannot read, and why.
 

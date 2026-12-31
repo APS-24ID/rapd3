@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.runner.pipeline import Context, Failed, Negative, OutFile, Output
 from rapd3_pipelines.dimple_refine import summary as s
-from rapd3_pipelines.dimple_refine.free_set import FreeSetError, prepare
+from rapd3_pipelines.dimple_refine.free_set import FreeSetError, prepare, used
 from rapd3_pipelines.wrappers.dimple import Dimple, DimpleError
 
 
@@ -74,19 +74,7 @@ class DimpleRefine:
             except FreeSetError as error:
                 raise Failed("free set", str(error)) from None
             free_flags = str(ready.path)
-            free_set = {
-                "kind": "reference",
-                "sha256": reference.ref["sha256"],
-                "project_id": reference.ref["project_id"],
-                "file_name": reference.ref["name"],
-                "copied": ready.copied,
-                "extended": ready.extended,
-                "indexing": "reindexed"
-                if ready.reindexed
-                else ("unchecked" if ready.unchecked else "checked" if ready.settings else None),
-                "reindexed": ready.reindexed,
-            }
-            free_set = {k: v for k, v in free_set.items() if v is not None}
+            free_set = used(ready, reference.ref)
             ctx.progress("free set", {"free_set": free_set})
         try:
             run = dimple.run(
