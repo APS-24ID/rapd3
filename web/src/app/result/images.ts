@@ -38,7 +38,7 @@ export function imageFile(block: ImageBlock, files: ResultFiles | null): string 
     </section>
   `,
   styles: `
-    .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+    .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 260px), (100% - 24px) / 3), 1fr)); gap: 12px; }
     figure { margin: 0; min-width: 0; }
     img { display: block; width: 100%; max-height: 80vh; object-fit: contain; border-radius: 6px; }
     figcaption { margin-top: 4px; }

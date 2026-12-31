@@ -39,9 +39,22 @@ export function cell(value: Scalar | undefined): string {
     if (Number.isInteger(value)) return value.toLocaleString();
     const a = Math.abs(value);
     const places = a >= 100 ? 1 : a >= 10 ? 2 : 3;
-    return value.toFixed(places);
+    return value.toFixed(Math.min(places, decimals(value)));
   }
   return String(value);
+}
+
+/** How many decimals a number was given with. */
+const decimals = (v: number) => /\.(\d+)$/.exec(String(v))?.[1].length ?? 0;
+
+/** A column of figures, all with the decimals the finest of them was given, three at most. */
+export function column(values: (Scalar | undefined)[]): string[] {
+  const places = Math.min(3, Math.max(0, ...values.map((v) => (typeof v === 'number' ? decimals(v) : 0))));
+  return values.map((v) =>
+    typeof v === 'number' && Number.isFinite(v) && places
+      ? v.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places })
+      : cell(v),
+  );
 }
 
 @Component({
@@ -82,10 +95,10 @@ export function cell(value: Scalar | undefined): string {
                 </tr>
               </thead>
               <tbody>
-                @for (row of table().rows; track $index) {
+                @for (row of rows(); track $index) {
                   <tr>
                     @for (v of row; track $index) {
-                      <td [class.n]="numeric()[$index]">{{ cell(v) }}</td>
+                      <td [class.n]="numeric()[$index]">{{ v }}</td>
                     }
                   </tr>
                 }
@@ -121,6 +134,11 @@ export class BlockView {
   protected readonly table = computed(() => this.block() as Extract<Block, { type: 'table' }>);
   protected readonly plot = computed(() => this.block() as Extract<Block, { type: 'plot' }>);
   protected readonly textBlock = computed(() => this.block() as Extract<Block, { type: 'text' }>);
+  protected readonly rows = computed(() => {
+    const t = this.table();
+    const columns = t.columns.map((_, i) => column(t.rows.map((r) => r[i])));
+    return t.rows.map((_, n) => columns.map((c) => c[n]));
+  });
   /** Columns whose every cell is a number or empty: right-aligned. */
   protected readonly numeric = computed(() => {
     const b = this.block();

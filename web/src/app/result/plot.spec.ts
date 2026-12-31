@@ -102,4 +102,11 @@ describe('figures as the result page writes them', () => {
     expect(bytes(500)).toBe('500 B');
     expect(shortHash('3cccbc5177c866e7de5283ebced600fd3d20852f450c898a85f9d7a72ce169b8')).toBe('3cccbc…69b8');
   });
+
+  it('puts no mark between two whole numbers, such as cycles', () => {
+    const cycles = Array.from({ length: 13 }, (_, n) => n);
+    const marks = (x: number[]) => draw({ data: [{ type: 'scatter', x, y: x.map(() => 1) }] }).x.ticks.map((t) => t.label);
+    expect(marks(cycles).every((t) => Number.isInteger(Number(t)))).toBe(true);
+    expect(marks([0, 1, 2])).toEqual(['0', '1', '2']);
+  });
 });

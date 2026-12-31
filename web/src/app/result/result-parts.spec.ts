@@ -20,6 +20,7 @@ import {
   resultDocument,
 } from '../../testing/fixtures';
 import { HUB, OPEN_STREAM } from '../hub';
+import { column } from './blocks';
 import { pictureJobOf } from './fit-pictures';
 import type { Reduce1 } from './reduce1';
 import { shellFigures } from './reduce-view';
@@ -188,5 +189,14 @@ describe('a reduction’s plots by resolution', () => {
 
   it('are not drawn without shells', () => {
     expect(shellFigures({ statistics: null })).toEqual([]);
+  });
+});
+
+describe('a table’s figures', () => {
+  it('have the same decimals down a column, as many as the finest was given', () => {
+    expect(column([15.4, 23, 1.3, null])).toEqual(['15.4', '23.0', '1.3', '']);
+    expect(column([289, 1200])).toEqual(['289', '1,200']);
+    expect(column([0.98212345, 0.5])).toEqual(['0.982', '0.500']);
+    expect(column(['4-fold c', null])).toEqual(['4-fold c', '']);
   });
 });

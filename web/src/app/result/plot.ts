@@ -298,12 +298,14 @@ function apart(ticks: Tick[]): Tick[] {
   return kept;
 }
 
-function linearTicks(lo: number, hi: number, wanted = 5): number[] {
+/** `whole`: the values are counts, such as cycles, so no tick falls between two of them. */
+function linearTicks(lo: number, hi: number, whole = false, wanted = 5): number[] {
   const span = hi - lo;
   if (!(span > 0)) return [lo];
   const raw = span / wanted;
   const p = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => span / s <= wanted + 1) ?? 10 * p;
+  const fits = [1, 2, 2.5, 5, 10].map((m) => m * p).filter((s) => !whole || Number.isInteger(s));
+  const step = fits.find((s) => span / s <= wanted + 1) ?? Math.max(10 * p, whole ? 1 : 0);
   const out: number[] = [];
   for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) {
     out.push(Number(v.toPrecision(12)));
@@ -361,7 +363,7 @@ function axis(spec: Tree, values: number[], pixels: number, flip: boolean): Omit
   };
   const tickvals = numbers(spec['tickvals']).filter((v): v is number => v !== null);
   const ticktext = Array.isArray(spec['ticktext']) ? spec['ticktext'].map(String) : null;
-  const tickValues = tickvals.length ? tickvals : log ? logTicks(lo, hi) : linearTicks(lo, hi);
+  const tickValues = tickvals.length ? tickvals : log ? logTicks(lo, hi) : linearTicks(lo, hi, usable.every(Number.isInteger));
   return { log, lo, hi, reversed, title: text(spec['title']), at, tickValues, tickText: tickvals.length ? ticktext : null };
 }
 
