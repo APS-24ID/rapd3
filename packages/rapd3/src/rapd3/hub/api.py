@@ -318,6 +318,22 @@ class LedgerPlace(Out):
     time: str
 
 
+class ProgramUsed(Out):
+    name: str
+    version: str | None
+
+
+class ResultSummary(Out):
+    """A result without its display blocks, files and provenance."""
+
+    result_id: str
+    question: str
+    outcome: str
+    summary_version: str
+    summary: dict[str, Any]
+    programs: list[ProgramUsed]
+
+
 class ResultContext(Out):
     """What a result's page shows beside the document (web design, 5.5): the result's
     key figures, the job that made it, its dataset, and its place in the ledger."""
@@ -1061,6 +1077,24 @@ def make_app(
                 if entry
                 else None
             ),
+        }
+
+    @api.get("/results/{result_id}/summary", response_model=ResultSummary)
+    def result_summary(result_id: str) -> dict:
+        """What a card shows of a result: its summary and programs, without the display
+        blocks, which can be many times larger."""
+        document = found(hub.result, result_id)
+        execution = (document.get("provenance") or {}).get("execution") or {}
+        programs = {
+            (p.get("name"), p.get("version")): None for p in execution.get("programs") or []
+        }
+        return {
+            "result_id": result_id,
+            "question": document["question"],
+            "outcome": "negative" if document["summary"].get("negative") else "succeeded",
+            "summary_version": document["summary_version"],
+            "summary": document["summary"],
+            "programs": [{"name": n, "version": v} for n, v in programs],
         }
 
     @api.get("/results/{result_id}/files/{name}")

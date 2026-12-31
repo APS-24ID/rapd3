@@ -147,6 +147,7 @@ RULES: list[tuple[str, str, Callable]] = [
     ("GET", "/jobs/{made_id}", _made(Job, "job")),
     ("GET", "/results/{made_id}", _made(Result, "result")),
     ("GET", "/results/{made_id}/context", _made(Result, "result")),
+    ("GET", "/results/{made_id}/summary", _made(Result, "result")),
     ("GET", "/results/{made_id}/files/{name}", _made(Result, "result")),
     ("GET POST", "/results/{made_id}/shares", _made(Result, "result")),
     ("POST", "/results/{made_id}/shares/{share_id}/end", _made(Result, "result")),
