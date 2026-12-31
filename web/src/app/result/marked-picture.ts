@@ -28,7 +28,7 @@ const CLOSER = 3;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div #box class="box" [class.closer]="closer()">
-      <div class="in" [style.width]="closer() ? 100 * times + '%' : '100%'">
+      <div class="sheet" [style.width]="closer() ? 100 * times + '%' : '100%'">
         <img #img [src]="src()" [alt]="alt()" loading="lazy" (load)="loaded(img)" (error)="gone.emit()" />
         @if (size(); as z) {
           <svg [attr.viewBox]="'0 0 ' + z.w + ' ' + z.h" aria-hidden="true">
@@ -62,7 +62,7 @@ const CLOSER = 3;
     :host { display: block; min-width: 0; }
     .box { overflow: hidden; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
     .box.closer { overflow: auto; }
-    .in { position: relative; }
+    .sheet { position: relative; }
     img { display: block; width: 100%; height: auto; }
     svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     path, circle.ring { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }

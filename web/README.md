@@ -42,6 +42,7 @@ hub's code for the description. CI fails if `schema.d.ts` differs from what
 | `src/app/ui/rows.ts` | Datasets as rows, each with its pipelines' latest jobs and what they found |
 | `src/app/dataset/` | A dataset with its processing, live: its state is a pure function of the read and the events after it (`dataset-state.ts`). A finished job is a card (`result-card.ts`), made from its result's summary (`card.ts`) |
 | `src/app/result/` | A result: a view for each question (`reduce`, `fit-ligand`, `characterise`), what is worth noticing in it (`remarks.ts`), and a pipeline's display blocks |
+| `public/viewer/` | The viewer of a model in its maps: GemmiMol in a page of its own, shown in a frame. Its content policy keeps it from asking others about a ligand (ADR 0029); keep that when updating GemmiMol |
 | `src/app/groups/` | Groups and their members, users, and changes waiting for another system |
 | `src/app/infrastructure/` | What of rapd3 runs where, for staff |
 | `src/app/hub.ts` | The hub's client, who is signed in, and the live mark, shared by every page |

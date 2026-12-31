@@ -13,4 +13,4 @@ DIMPLE can draw its two largest sites with Coot and Raster3D. Its result page sh
 ## Considered Options
 
 - **`dimple -f png` in `dimple-refine`.** Rejected for the reasons above.
-- **The website draws the model and maps itself.** Still wanted, for any fit, and larger. It would make this job unnecessary.
+- **The website draws the model and maps itself.** Added the same day (ADR 0029), for any fit without a report of its own. The pictures stay: they are there at a glance, on a phone and where a browser cannot draw in 3D.
