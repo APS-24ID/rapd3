@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
+import type { Marks, Ring } from './marked-picture';
 import { type Figure, Plot } from './plot';
 
 /**
@@ -28,7 +29,15 @@ export type Block =
   | { type: 'table'; title: string; columns: Column[]; rows: Scalar[][] }
   | { type: 'plot'; title: string; figure: Figure }
   | { type: 'text'; title: string; text: string }
-  | { type: 'image'; title: string; role: string; label?: string | null; caption?: string | null }
+  | {
+      type: 'image';
+      title: string;
+      role: string;
+      label?: string | null;
+      caption?: string | null;
+      marks?: Marks[];
+      rings?: Ring[];
+    }
   | { type: string; title: string };
 
 /** A cell as a figure: numbers to the digits they need, right-aligned by the table. */

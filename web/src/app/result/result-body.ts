@@ -9,6 +9,7 @@ import { FitLigandView, fitTitle } from './fit-ligand-view';
 import type { FitLigand1 } from './fit-ligand1';
 import { PICTURES, notDrawn } from './fit-pictures';
 import { type ImageBlock, Images } from './images';
+import { Maps, mapFiles } from './maps';
 import { ReduceView, reduceTitle } from './reduce-view';
 import type { Reduce1 } from './reduce1';
 import { noticing, withoutRemarks } from './remarks';
@@ -36,7 +37,7 @@ export function resultTitle(question: string, version: string, summary: Record<s
 @Component({
   selector: 'r-result-body',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, ReduceView, CharacteriseView, FitLigandView, BlockView, Images, Report],
+  imports: [NgTemplateOutlet, ReduceView, CharacteriseView, FitLigandView, BlockView, Images, Maps, Report],
   template: `
     @switch (version()) {
       @case ('reduce/1') {
@@ -69,6 +70,8 @@ export function resultTitle(question: string, version: string, summary: Record<s
       }
       @if (report(); as r) {
         <r-report [heading]="r.heading" [read]="r.read" />
+      } @else if (drawable()) {
+        <r-maps [files]="files()!" [summary]="fit()" />
       }
       <ng-content />
       @for (row of rows(); track $index) {
@@ -113,10 +116,14 @@ export class ResultBody {
       read: () => files.text(file.name),
     };
   });
+  /** A fit with no report of its own, whose model and maps this page draws. */
+  protected readonly drawable = computed(
+    () => this.version() === 'fit-ligand/1' && !this.report() && mapFiles(this.files()) !== null,
+  );
   protected readonly rows = computed(() => {
     const left = withoutRemarks(this.blocks());
-    // a report shows the model in its maps itself
-    return blockRows(this.report() ? left.filter((b) => b.type !== 'viewer3d') : left);
+    // shown above, by the report or by this page
+    return blockRows(this.report() || this.drawable() ? left.filter((b) => b.type !== 'viewer3d') : left);
   });
 }
 

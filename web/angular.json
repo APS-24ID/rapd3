@@ -21,7 +21,11 @@
             },
             "index": "src/index.html",
             "styles": ["src/styles.css"],
-            "assets": [{ "glob": "**/*", "input": "public" }]
+            "assets": [
+              { "glob": "**/*", "input": "public" },
+              { "glob": "{gemmimol.min.js,LICENSE}", "input": "node_modules/gemmimol", "output": "viewer" },
+              { "glob": "gemmi.{js,wasm}", "input": "node_modules/gemmimol/vendor/wasm", "output": "viewer" }
+            ]
           },
           "configurations": {
             "production": {

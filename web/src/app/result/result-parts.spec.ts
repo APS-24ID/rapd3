@@ -22,6 +22,7 @@ import {
 import { HUB, OPEN_STREAM } from '../hub';
 import { column } from './blocks';
 import { pictureJobOf } from './fit-pictures';
+import { labelAt } from './marked-picture';
 import type { Reduce1 } from './reduce1';
 import { shellFigures } from './reduce-view';
 import { ResultPage } from './result-page';
@@ -65,6 +66,46 @@ async function open(document: ResultDocument, jobs: ProcessingJob[] = [], ready?
   const part = (name: string) => page.querySelector(`section[aria-label="${name}"]`) as HTMLElement;
   return { hub, streams, page, part, settle: () => fixture.whenStable() };
 }
+
+describe('a fit’s model in its maps', () => {
+  const both = [file('model', 'final.mmcif'), file('map_coefficients', 'final.mtz')] as ResultDocument['files'];
+  const say = (frame: HTMLIFrameElement, data: unknown, source: unknown = frame.contentWindow) =>
+    window.dispatchEvent(new MessageEvent('message', { data, origin: location.origin, source: source as Window }));
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives the viewer both files and the sites, once it is ready', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => (asked.push(url), new Response(url)));
+    const { part, settle } = await open(fit({ files: both }));
+    const frame = part('The model in its maps').querySelector('iframe')!;
+    expect(frame.getAttribute('src')).toBe('viewer/index.html');
+    const given = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
+    say(frame, { ready: true }, window); // not from the viewer
+    await settle();
+    expect(given).not.toHaveBeenCalled();
+    say(frame, { ready: true });
+    await settle();
+    expect(asked.map((u) => u.split('/').at(-1))).toEqual(['final.mmcif', 'final.mtz']);
+    const [shown] = given.mock.calls[0] as unknown as [{ name: string; sites: { label: string; at: number[] }[] }];
+    expect(shown.name).toBe('final.mmcif');
+    expect(shown.sites[0]).toEqual({ label: 'Site 1', at: (fitSummary()['blobs'] as { position: number[] }[])[0].position });
+  });
+
+  it('says so when it cannot be drawn', async () => {
+    const { part, settle } = await open(fit({ files: both }));
+    say(part('The model in its maps').querySelector('iframe')!, { problem: 'no WebGL' });
+    await settle();
+    expect(part('The model in its maps').querySelector('[role="alert"]')?.textContent).toContain('no WebGL');
+  });
+
+  it('is left to the program’s own report where there is one', async () => {
+    const files = [...both, file('report', 'report.html')] as ResultDocument['files'];
+    const { page } = await open(fit({ files }), [], (h) => h.texts.set('report.html', REPORT));
+    expect(page.querySelectorAll('section[aria-label="The model in its maps"]').length).toBe(1);
+    expect(page.querySelector('r-maps')).toBeNull();
+  });
+});
 
 describe('a program’s own report in the page', () => {
   const withReport = () => fit({ files: [file('model', 'final.mmcif'), file('report', 'report.html')] as ResultDocument['files'] });
@@ -198,5 +239,40 @@ describe('a table’s figures', () => {
     expect(column([289, 1200])).toEqual(['289', '1,200']);
     expect(column([0.98212345, 0.5])).toEqual(['0.982', '0.500']);
     expect(column(['4-fold c', null])).toEqual(['4-fold c', '']);
+  });
+});
+
+describe('a diffraction image', () => {
+  const picture = {
+    type: 'image', title: 'Image 1, 290°', version: 1, role: 'other', label: 'Image 1',
+    marks: [{ label: 'Indexed', points: [[0.5, 0.25], [0.1, 0.9]] }, { label: 'Not indexed', points: [[0.2, 0.2]] }],
+    rings: [{ label: '4 Å', centre: [0.5, 0.5], radius: 0.25 }],
+  };
+
+  it('has its spots and rings drawn over it, each to be switched off', async () => {
+    const files = [file('other', 'image-1.png', 'Image 1')] as ResultDocument['files'];
+    const { page, settle } = await open(fit({ blocks: [picture], files }));
+    const card = page.querySelector('section[aria-label="Diffraction images"]')!;
+    const img = card.querySelector('img')!;
+    expect(img.getAttribute('src')).toContain('image-1.png');
+    Object.defineProperties(img, { naturalWidth: { value: 1000 }, naturalHeight: { value: 800 } });
+    img.dispatchEvent(new Event('load'));
+    await settle();
+    expect(card.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 1000 800');
+    expect(card.querySelector('circle')?.getAttribute('r')).toBe('250');
+    expect(card.querySelectorAll('path').length).toBe(2);
+    expect([...card.querySelectorAll('label')].map((l) => l.textContent?.trim())).toEqual(['Indexed (2)', 'Not indexed (1)', 'Resolution rings']);
+    card.querySelectorAll('input')[1].click();
+    card.querySelectorAll('input')[2].click();
+    await settle();
+    expect(card.querySelectorAll('path').length).toBe(1);
+    expect(card.querySelector('circle')).toBeNull();
+  });
+
+  it('names a ring where it is in the picture', () => {
+    const z = { w: 1000, h: 1000 };
+    expect(labelAt(500, 500, 200, z)).toEqual([500, 300]);
+    expect(labelAt(500, 100, 200, z)).toEqual([500, 300]); // cut off above
+    expect(labelAt(500, 500, 900, z)).toBeNull();
   });
 });

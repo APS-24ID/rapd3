@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, signal } from '@an
 
 import type { Block } from './blocks';
 import type { ResultFiles } from './files';
+import { MarkedPicture } from './marked-picture';
 
 export type ImageBlock = Extract<Block, { type: 'image' }>;
 
@@ -15,13 +16,16 @@ export function imageFile(block: ImageBlock, files: ResultFiles | null): string 
 @Component({
   selector: 'r-images',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [MarkedPicture],
   template: `
     <section class="card" [attr.aria-label]="title()">
       <h2>{{ title() }}</h2>
-      <div class="shots">
+      <div class="shots" [class.two]="marked()">
         @for (p of pictures(); track $index) {
           <figure>
-            @if (p.src && !failed().has(p.src)) {
+            @if (p.src && !failed().has(p.src) && marked()) {
+              <r-marked-picture [src]="p.src" [alt]="p.caption || p.title" [marks]="p.marks" [circles]="p.rings" (gone)="fail(p.src)" />
+            } @else if (p.src && !failed().has(p.src)) {
               <img [src]="p.src" [alt]="p.caption || p.title" loading="lazy" (error)="fail(p.src)" />
             } @else {
               <p class="sub gone">This picture could not be read.</p>
@@ -39,6 +43,7 @@ export function imageFile(block: ImageBlock, files: ResultFiles | null): string 
   `,
   styles: `
     .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 260px), (100% - 24px) / 3), 1fr)); gap: 12px; }
+    .shots.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
     figure { margin: 0; min-width: 0; }
     img { display: block; width: 100%; max-height: 80vh; object-fit: contain; border-radius: 6px; }
     figcaption { margin-top: 4px; }
@@ -52,11 +57,13 @@ export class Images {
   readonly heading = input<string>();
 
   protected readonly title = computed(
-    () => this.heading() ?? (this.blocks().length === 1 ? this.blocks()[0].title : 'Pictures'),
+    () => this.heading() ?? (this.marked() ? 'Diffraction images' : this.blocks().length === 1 ? this.blocks()[0].title : 'Pictures'),
   );
   protected readonly pictures = computed(() =>
-    this.blocks().map((b) => ({ title: b.title, caption: b.caption ?? '', src: imageFile(b, this.files()) })),
+    this.blocks().map((b) => ({ title: b.title, caption: b.caption ?? '', src: imageFile(b, this.files()), marks: b.marks ?? [], rings: b.rings ?? [] })),
   );
+  /** Pictures with marks to switch on and off, such as spots, are shown larger. */
+  protected readonly marked = computed(() => this.blocks().some((b) => b.marks?.length || b.rings?.length));
   protected readonly failed = signal<ReadonlySet<string>>(new Set());
 
   protected fail(src: string): void {

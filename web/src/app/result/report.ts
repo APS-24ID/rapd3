@@ -1,16 +1,16 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   ElementRef,
   PendingTasks,
-  afterNextRender,
   effect,
   inject,
   input,
   signal,
   viewChild,
 } from '@angular/core';
+
+import { whenNear } from '../ui/near';
 
 /**
  * A result's `report`: a page of its own that a program wrote, scripts and all, shown
@@ -58,7 +58,6 @@ export class Report {
 
   private readonly tasks = inject(PendingTasks);
   private readonly frame = viewChild<ElementRef<HTMLIFrameElement>>('frame');
-  private asked = false;
 
   protected readonly page = signal<string | null>(null);
   protected readonly problem = signal<string | null>(null);
@@ -70,21 +69,7 @@ export class Report {
       const [page, frame] = [this.page(), this.frame()?.nativeElement];
       if (page !== null && frame) frame.srcdoc = page;
     });
-    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    const destroyed = inject(DestroyRef);
-    afterNextRender(() => {
-      if (typeof IntersectionObserver === 'undefined') return this.load();
-      const watch = new IntersectionObserver(
-        (seen) => {
-          if (!seen.some((s) => s.isIntersecting)) return;
-          watch.disconnect();
-          this.load();
-        },
-        { rootMargin: '600px' },
-      );
-      watch.observe(host);
-      destroyed.onDestroy(() => watch.disconnect());
-    });
+    whenNear(() => this.load());
   }
 
   protected fill(): void {
@@ -92,8 +77,6 @@ export class Report {
   }
 
   private load(): void {
-    if (this.asked) return;
-    this.asked = true;
     void this.tasks.run(async () => {
       try {
         this.page.set(await this.read()());
