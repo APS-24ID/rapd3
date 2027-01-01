@@ -7,7 +7,7 @@ import {
   type CollectionPlan,
   LIMITS,
   type LatticeChoice,
-  latticeWords,
+  latticeName,
 } from './characterise1';
 import type { Cell } from './reduce1';
 
@@ -16,10 +16,11 @@ import type { Cell } from './reduce1';
  * from the summary alone, so any characterise pipeline shows the same figures.
  */
 
-/** The page's heading: the lattice and its cell, "tP · 57.7 57.7 149.8 Å". */
+/** The page's heading: the lattice and how far the spots reach, "Primitive tetragonal · about 2.0 Å". */
 export function characteriseTitle(summary: Characterise1): string {
   const l = summary.lattice?.lattice;
-  if (l) return `${l.lattice} · ${edges(l.cell)} Å`;
+  const d = summary.resolution_estimate?.d;
+  if (l) return `${latticeName(l.lattice)}${d != null ? ` · about ${fixed(d, 1)} Å` : ''}`;
   return summary.negative ? characteriseReason(summary.negative.reason) : 'Characterisation';
 }
 
@@ -51,17 +52,19 @@ export function angles(cell: Cell): string {
     }
     @if (s.lattice; as l) {
       <p class="sub cell">
-        {{ words(l.lattice.lattice) }} · a b c {{ edges(l.lattice.cell) }} Å · α β γ {{ angles(l.lattice.cell) }}°
+        a b c {{ edges(l.lattice.cell) }} Å · α β γ {{ angles(l.lattice.cell) }}°
       </p>
       <div class="kf" style="margin-top: 12px">
-        <div><b>{{ l.lattice.lattice }}</b><span>lattice</span></div>
+        <div><b>{{ totalSpots() }}</b><span>spots</span></div>
         <div><b>{{ pct(l.indexed_fraction) }}</b><span>indexed, image{{ l.from_images.length > 1 ? 's' : '' }} {{ l.from_images.join(', ') }}</span></div>
         @if (s.resolution_estimate; as r) {
           <div><b>{{ num(r.d, 1) }} Å</b><span>spots to</span></div>
         }
-        <div><b>{{ totalSpots() }}</b><span>spots</span></div>
+        <div><b>{{ num(l.lattice.distortion, 2) }}°</b><span>bent to fit the lattice</span></div>
       </div>
     }
+
+    <ng-content />
 
     <div class="g2">
       <section class="card" aria-label="Images">
@@ -104,7 +107,7 @@ export function angles(cell: Cell): string {
               <dt>Cell in P1</dt>
               <dd>{{ edges(l.cell) }} Å, {{ angles(l.cell) }}°</dd>
               <dt>Highest symmetry</dt>
-              <dd>{{ l.lattice.lattice }} <span class="sub">(distortion {{ num(l.lattice.distortion, 2) }}°)</span></dd>
+              <dd>{{ name(l.lattice.lattice) }} ({{ l.lattice.lattice }}) <span class="sub">(distortion {{ num(l.lattice.distortion, 2) }}°)</span></dd>
               <dt>Space group</dt>
               <dd class="sub">not from a snapshot: it needs the intensities of a run</dd>
             </dl>
@@ -121,7 +124,7 @@ export function angles(cell: Cell): string {
                   <tbody>
                     @for (a of l.alternatives ?? []; track a.lattice) {
                       <tr>
-                        <th scope="row">{{ a.lattice }}</th>
+                        <th scope="row">{{ name(a.lattice) }} <span class="sub">({{ a.lattice }})</span></th>
                         <td class="mono">{{ cellText(a) }}</td>
                         <td class="n">{{ num(a.distortion, 2) }}</td>
                       </tr>
@@ -216,7 +219,7 @@ export class CharacteriseView {
   }
 
   protected readonly reason = characteriseReason;
-  protected readonly words = latticeWords;
+  protected readonly name = latticeName;
   protected readonly edges = edges;
   protected readonly angles = angles;
   protected readonly num = fixed;

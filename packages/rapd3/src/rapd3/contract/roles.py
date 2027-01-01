@@ -137,6 +137,7 @@ ROLES: dict[str, dict[str, Role]] = {
         *_COMMON,
     ),
     "characterise": _roles(*_COMMON),
+    "picture-fit": _roles(*_COMMON),
 }
 
 

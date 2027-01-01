@@ -1,0 +1,20 @@
+L test for twinning: (Padilla and Yeates Acta Cryst. D59 1124 (2003))
+L statistic =  0.515  (untwinned 0.5 perfect twin 0.375)
+Data has used to  53.88 -   1.95 A resolution
+   Relation between L statistics and twinning fraction:
+      Twinning fraction = 0.000  L statistics = 0.500:
+      Twinning fraction = 0.100  L statistics = 0.440:
+      Twinning fraction = 0.500  L statistics = 0.375:
+
+
+
+$TABLE: L test for twinning:
+$GRAPHS: cumulative distribution function for |L|, twin fraction of 0.03:0|1x0|1:1,2,3,4:
+$$ |L|   N(L) Untwinned Twinned $$
+$$
+0.0000 0.0000  0.0000   0.0000
+0.2500 0.2409  0.2500   0.3672
+0.5000 0.4781  0.5000   0.6875
+0.7500 0.7240  0.7500   0.9141
+1.0000 1.0000  1.0000   1.0000
+$$

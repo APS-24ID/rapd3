@@ -1,0 +1,46 @@
+ WARNING : XDS version (Apr 16, 2026, built on 20260616)
+           found. This is a newer version of XDS than the one
+           against which this version of autoPROC was
+           (mainly) tested (Jan 19, 2025, built on 20251103).
+           This might be OK, but we would recommend that you
+           look out for newer versions of autoPROC that would
+           have been tested against your current version of
+           XDS.
+
+
+
+ Number of spots (total)  :     119193
+   within ice-ring ranges               :       3706 =   3.11 %
+   outside those ranges                 :     115487 =  96.89 %
+
+ WARNING : POINTLESS version 1.15.2 found. This seems newer
+           than the latest this program was tested with
+           (1.14.2) - this should hopefully be ok
+
+
+
+   Scores for each symmetry element
+
+      Nelmt  Lklhd  Z-cc    CC        N  Rmeas    Symmetry & operator (in Lattice Cell)
+
+        1   0.899   8.08   0.81  481962  0.271     identity
+        2   0.892   8.17   0.82  323415  0.283 **  2-fold l ( 0 0 1) {-h,-k,l}
+        3   0.908   7.93   0.79  510525  0.285 *** 2-fold k ( 0 1 0) {-h,k,-l}
+        4   0.893   8.16   0.82  323242  0.277 **  2-fold h ( 1 0 0) {h,-k,-l}
+        5   0.902   8.03   0.80  352257  0.286 *** 2-fold   ( 1-1 0) {-k,-h,-l}
+        6   0.899   8.07   0.81  344426  0.279 **  2-fold   ( 1 1 0) {k,h,-l}
+        7   0.905   7.98   0.80  696638  0.300 *** 4-fold l ( 0 0 1) {-k,h,l}{k,-h,l}
+
+   Best Solution:    space group P 41 21 2
+
+      Reindex operator:                   [h,k,l]
+      Laue group probability:             0.997
+      Systematic absence probability:     0.980
+      Total probability:                  0.977
+      Space group confidence:             0.973
+      Laue group confidence               0.997
+
+
+  Number of active ice-rings within this resolution range =  0
+
+  Number of active ice-rings within this resolution range =  0

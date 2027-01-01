@@ -15,7 +15,7 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.runner.pipeline import Context, Failed, Negative, OutFile, Output
-from rapd3_pipelines.dials_reduce.summary import Found
+from rapd3_pipelines.dials_reduce.summary import Found, blocks
 from rapd3_pipelines.reduction import clean, no_signal, write_log
 from rapd3_pipelines.wrappers import dials as d
 from rapd3_pipelines.wrappers.dials import Dials, DialsError
@@ -44,7 +44,7 @@ class Settings(BaseModel):
 
 class DialsReduce:
     name: ClassVar[str] = "dials"
-    version: ClassVar[str] = "1.0.0"
+    version: ClassVar[str] = "1.1.0"
     question: ClassVar[str] = "reduce"
     summary_version: ClassVar[str] = "reduce/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -82,6 +82,7 @@ class DialsReduce:
             raise Negative("no_signal", message, clean(summary), files=[log])
         return Output(
             summary=summary,
+            blocks=blocks(folder, dict(dials.logs)),
             files=[
                 OutFile("merged", folder / "merged.mtz", "mtz"),
                 OutFile("unmerged", folder / "unmerged.mtz", "mtz"),

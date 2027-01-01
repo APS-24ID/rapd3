@@ -1,0 +1,55 @@
+                 ----------Ice ring related problems----------
+
+ The following statistics were obtained from ice-ring insensitive resolution
+ ranges:
+
+    mean bin z_score      : 1.63
+        ( rms deviation   : 1.28 )
+    mean bin completeness : 0.82
+        ( rms deviation   : 0.29 )
+
+ The following table shows the Wilson plot Z-scores and completeness for
+ observed data in ice-ring sensitive areas.  The expected relative intensity
+ is the theoretical intensity of crystalline ice at the given resolution.
+ Large z-scores and high completeness in these resolution ranges might
+ be a reason to re-assess your data processsing if ice rings were present.
+
+  -------------------------------------------------------------
+  | d_spacing | Expected rel. I | Data Z-score | Completeness |
+  -------------------------------------------------------------
+  |     3.897 |      1.000      |    0.59      |    1.00      |
+  |     3.669 |      0.750      |    1.97      |    1.00      |
+  |     3.441 |      0.530      |    4.10      |    1.00      |
+  |     2.671 |      0.170      |    0.99      |    1.00      |
+  |     2.249 |      0.390      |    3.67      |    1.00      |
+  |     2.072 |      0.300      |    4.25      |    1.00      |
+  |     1.948 |      0.040      |    3.30      |    1.00      |
+  |     1.918 |      0.180      |    1.66      |    1.00      |
+  |     1.883 |      0.030      |    0.63      |    0.99      |
+  |     1.721 |      0.020      |    1.29      |    0.81      |
+  -------------------------------------------------------------
+ Abnormalities in mean intensity or completeness at resolution ranges with a
+ relative ice ring intensity lower than 0.10 will be ignored.
+ No ice ring related problems detected.
+ If ice rings were present, the data does not look worse at ice ring related
+ d_spacings as compared to the rest of the data set.
+
+                  ----------Next analysis----------
+
+                       ----------Final verdict----------
+
+
+The largest off-origin peak in the Patterson function is 6.46% of the
+height of the origin peak. No significant pseudotranslation is detected.
+
+The results of the L-test indicate that the intensity statistics behave as
+expected. No twinning is suspected.
+
+            ----------Statistics independent of twin laws----------
+
+  <I^2>/<I>^2 : 1.980  (untwinned: 2.0, perfect twin: 1.5)
+  <F>^2/<F^2> : 0.793  (untwinned: 0.785, perfect twin: 0.885)
+  <|E^2-1|>   : 0.722  (untwinned: 0.736, perfect twin: 0.541)
+  <|L|>       : 0.484  (untwinned: 0.500; perfect twin: 0.375)
+  <L^2>       : 0.316  (untwinned: 0.333; perfect twin: 0.200)
+  Multivariate Z score L-test: 0.448

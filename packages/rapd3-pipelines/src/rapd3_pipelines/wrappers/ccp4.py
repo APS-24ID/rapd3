@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from rapd3.runner.programs import Runner
+from rapd3_pipelines.plots import screw_axis
 
 
 @lru_cache(maxsize=8)
@@ -187,6 +188,56 @@ def read_pointless(xml: Path) -> dict:
     return out
 
 
+def element_name(said: str) -> str:
+    """POINTLESS's name of a symmetry element without its operator: "2-fold l", or
+    "2-fold (1 −1 0)" for one along no axis of the lattice."""
+    found = re.match(r"(\d-fold)\s+([a-z])?\s*\(\s*(-?\d+)\s*(-?\d+)\s*(-?\d+)\s*\)", said.strip())
+    if not found:
+        return re.sub(r"\s+", " ", said.split("{")[0]).strip()
+    fold, along, *direction = found.groups()
+    return f"{fold} {along}" if along else f"{fold} ({' '.join(direction).replace('-', '−')})"
+
+
+LIKELY = 0.5  # what a symmetry element scores to get a star from POINTLESS or DIALS
+
+
+def read_elements(xml: Path) -> list[dict]:
+    """How well each symmetry element of the lattice is seen in the data."""
+    out = []
+    for element in ET.parse(xml).getroot().iterfind("ElementScores/Element"):
+        said = (element.findtext("SymmetryElementString") or "").strip()
+        likelihood = _number(element.findtext("Likelihood"))
+        if not said or said == "identity" or likelihood is None:
+            continue
+        out.append(
+            {
+                "element": element_name(said),
+                "cc": _number(element.findtext("CC")),
+                "r_meas": _number(element.findtext("R")),
+                "present": likelihood > LIKELY,
+            }
+        )
+    return out
+
+
+def read_screw_axes(xml: Path) -> list[dict]:
+    """How likely POINTLESS holds each screw axis, from the reflections it would leave
+    absent. None for one whose reflections were not measured, where it writes 0."""
+    out = []
+    for zone in ET.parse(xml).getroot().iterfind("ZoneScoreList//Zone"):
+        said = (zone.findtext("ZoneType") or "").strip()
+        named = re.match(r"screw axis (\d)\((\d)\) \[(\w)\]", said)
+        n = _number(zone.findtext("Nobs"), int)
+        out.append(
+            {
+                "axis": screw_axis(*named.groups()) if named else said,
+                "reflections": n,
+                "probability": _number(zone.findtext("Prob")) if n else None,
+            }
+        )
+    return out
+
+
 class Aimless(Ccp4Program):
     program: ClassVar[str] = "aimless"
     banner: ClassVar[str] = "AIMLESS"
@@ -285,6 +336,16 @@ def _table(root: ET.Element, graph: str) -> dict[int, dict[str, str]]:
     return {}
 
 
+def read_batches(xml: Path) -> list[tuple[int, float]]:
+    """AIMLESS's Rmerge by batch, which for one sweep from XDS is its images."""
+    out = []
+    for row in _table(ET.parse(xml).getroot(), "Graph-StatsVsBatch").values():
+        batch, r = _number(row.get("Batch"), int), _number(row.get("Rmerge"))
+        if batch is not None and r is not None:
+            out.append((batch, r))
+    return sorted(out)
+
+
 def _aimless_shells(root: ET.Element) -> list[dict]:
     """Its figures by resolution. The shells are equal steps in 1/d², given by their
     middles, so each runs half a step either side."""
@@ -342,6 +403,30 @@ class Ctruncate(Ccp4Program):
         text = (self.runner.workdir / "ctruncate.log").read_text(errors="replace")
         found = re.search(r"Estimate of Wilson B factor:\s*(-?[\d.]+)", text)
         return mtz, float(found.group(1)) if found else None
+
+
+TWINNED = 0.44  # ⟨|L|⟩ of a twin fraction of 0.1, below which CTRUNCATE holds data twinned
+
+
+def read_l_test(ctruncate: str) -> dict:
+    """CTRUNCATE's L-test, from its log: ⟨|L|⟩ (`mean`), and the curves of its plot, which
+    are the share of reflections with |L| below each value."""
+    out: dict[str, Any] = {}
+    if found := re.search(r"^L statistic =\s*([\d.]+)", ctruncate, re.M):
+        out["mean"] = float(found.group(1))
+    table = re.search(
+        r"^\$TABLE: L test for twinning:.*?\|L\|\s+N\(L\)\s+Untwinned\s+Twinned\s*\$\$\s*\$\$"
+        r"(.*?)\$\$",
+        ctruncate,
+        re.M | re.S,
+    )
+    rows = [line.split() for line in table.group(1).splitlines()] if table else []
+    columns = list(zip(*(map(float, r) for r in rows if len(r) == 4), strict=True))
+    if columns:
+        out |= {
+            k: list(v) for k, v in zip(("l", "observed", "untwinned", "twin"), columns, strict=True)
+        }
+    return out
 
 
 class Freerflag(Ccp4Program):

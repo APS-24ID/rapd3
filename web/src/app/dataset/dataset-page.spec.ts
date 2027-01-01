@@ -68,7 +68,7 @@ describe('the dataset page', () => {
     const hub = new FakeHub();
     hub.reads = [{ data: processing([job()]), seq: 5 }];
     const { page, streams, settle, card } = await open(hub);
-    expect(card('mxi-reduce').querySelector('.chip')?.textContent).toContain('queued');
+    expect(card('mxi-reduce').querySelector('r-state .chip')?.textContent).toContain('queued');
 
     streams.send(eventAt(6, 'job.started', T(18), { worker: 'studio-1' }));
     streams.send(eventAt(7, 'job.step', T(23), { step: 'index', summary_partial: PARTIAL_AFTER_INDEX }));
@@ -77,7 +77,7 @@ describe('the dataset page', () => {
       job_id: FIT_ID,
     });
     await settle();
-    expect(card('mxi-reduce').querySelector('.chip')?.textContent).toContain('running');
+    expect(card('mxi-reduce').querySelector('r-state .chip')?.textContent).toContain('running');
     expect(card('mxi-reduce').textContent).toContain('studio-1');
     expect(card('dimple-refine').textContent).toContain('Waits for mxi-reduce');
 
@@ -109,7 +109,7 @@ describe('the dataset page', () => {
     await settle();
     await settle();
     const reduce = card('mxi-reduce');
-    expect(reduce.querySelector('.chip')?.textContent).toContain('succeeded');
+    expect(reduce.querySelector('r-state .chip')?.textContent).toContain('succeeded');
     expect(reduce.querySelector('.kf')?.textContent).toContain('1.26 Å');
     expect(reduce.querySelector('a[href="/results/r1"]')).not.toBeNull();
     expect(hub.asked.filter((a) => a.startsWith('processing')).length).toBe(2);

@@ -5,7 +5,9 @@ from typing import Any
 
 import gemmi
 
+from rapd3_pipelines import plots
 from rapd3_pipelines import reduction as r
+from rapd3_pipelines.dials_reduce.summary import integration_plots
 from rapd3_pipelines.wrappers import dials
 from rapd3_pipelines.wrappers import xia2 as x
 from rapd3_pipelines.wrappers.xia2 import Xia2Run
@@ -117,3 +119,48 @@ def reduce_summary(
 def _read(run: Xia2Run, name: str) -> str:
     path = run.folder / name
     return path.read_text(errors="replace") if path.is_file() else ""
+
+
+VERDICTS = {
+    "untwinned": "No twinning suspected",
+    "twinned": "Twinning suspected",
+    "strange": "Not the intensities of good, untwinned data, though this lattice has no twin law",
+}
+
+
+def blocks(run: Xia2Run) -> list[dict]:
+    """What the summary does not hold: DIALS's figures image by image, where xia2 used it,
+    and what Xtriage found of twinning and ice."""
+
+    def xtriage() -> dict:
+        logs = sorted(run.folder.glob("LogFiles/*[Xx]triage*.log"))
+        return x.read_xtriage(logs[-1].read_text(errors="replace")) if logs else {}
+
+    def twinning():
+        found = xtriage()
+        rows = [[name, *values] for name, values in found.get("statistics", {}).items()]
+        if found.get("ice") is not None:
+            rows.append(["Ice rings where the data look wrong", len(found["ice"]), None, None])
+        columns = ["Test", "This crystal", "Untwinned", "Perfect twin"]
+        return plots.table("Twinning and ice", columns, rows)
+
+    def remarks():
+        found = xtriage()
+        said = []
+        if verdict := VERDICTS.get(found.get("verdict")):
+            figures = found["statistics"].get("⟨|L|⟩")
+            by = (
+                f": ⟨|L|⟩ is {figures[0]:.3f} ({figures[1]:g} untwinned, {figures[2]:g} a "
+                "perfect twin)"
+                if figures
+                else ""
+            )
+            said.append(f"{verdict}, by the L-test{by}.")
+        if rings := found.get("ice"):
+            said.append(
+                f"The data look wrong at ice rings: {', '.join(f'{d:g}' for d in rings)} Å."
+            )
+        return plots.noticing(said)
+
+    logs = sorted(run.folder.glob("LogFiles/*_INTEGRATE.log"))
+    return plots.gather(remarks, *(integration_plots(logs[-1]) if logs else []), twinning)

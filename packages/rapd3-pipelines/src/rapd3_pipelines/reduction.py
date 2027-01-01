@@ -8,6 +8,7 @@ from typing import Any
 import gemmi
 
 from rapd3.runner.pipeline import Context
+from rapd3_pipelines import plots
 
 CELL = ("a", "b", "c", "alpha", "beta", "gamma")
 
@@ -93,3 +94,16 @@ def write_log(workdir: Path, name: str, parts: list[tuple[str, Path]]) -> Path:
         or "Nothing was run.\n"
     )
     return log
+
+
+def symmetry_table(elements: list[dict], figure: str, label: str) -> dict | None:
+    """The display block of how the symmetry was chosen: each element of the lattice, its
+    correlation and one more figure, and whether the program took it to be there."""
+    return plots.table(
+        "How the symmetry was chosen",
+        ["Element", "CC", label, "In the data"],
+        [
+            [e["element"], e["cc"], e[figure], "present" if e["present"] else "not seen"]
+            for e in elements
+        ],
+    )

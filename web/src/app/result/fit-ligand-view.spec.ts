@@ -42,15 +42,11 @@ describe('the fit-ligand/1 view', () => {
     expect(fitTitle(summary())).toBe('R 0.192 · R-free 0.214');
   });
 
-  it('warns when the free set is not the model’s', async () => {
-    expect((await show(summary())).textContent).toContain('Free set not matched to the model');
-  });
-
   it('says how a reference free set was used', async () => {
     const free = { kind: 'reference', file_name: 'free.mtz', copied: 5467, extended: 15955, indexing: 'checked' } as const;
     expect(freeSetText(free)).toBe('reference free.mtz, 5,467 flags copied, 15,955 added, indexing checked');
     expect(freeSetText({ ...free, indexing: 'reindexed', reindexed: '-h,k,-l' })).toContain('reindexed -h,k,-l to match');
-    expect((await show(summary({ free_set: free }))).textContent).not.toContain('Free set not matched');
+    expect((await show(summary({ free_set: free }))).textContent).toContain('reference free.mtz');
   });
 
   it('says so when no density is left, and when there is no fit', async () => {

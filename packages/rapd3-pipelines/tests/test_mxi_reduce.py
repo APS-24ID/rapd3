@@ -9,6 +9,7 @@ from rapd3.contract.summaries import validate_summary
 from rapd3.contract.verify import verify
 from rapd3.runner.job import run_job
 from rapd3.runner.pipeline import describe, find_pipeline
+from rapd3_pipelines import plots
 from rapd3_pipelines.mxi_reduce import MxiReduce, frame_bits
 from rapd3_pipelines.mxi_reduce import summary as s
 from rapd3_pipelines.wrappers.mxi import parse_version, read_summary
@@ -133,7 +134,7 @@ def test_blocks_are_plots_by_image_not_the_summarys_statistics(steps):
     assert all(b["type"] == "plot" for b in blocks)
     spots = blocks[0]["figure"]["data"]
     assert len(spots) == 1 and "name" not in spots[0]  # one sweep: no legend
-    assert 0 < len(spots[0]["x"]) <= s.POINTS
+    assert 0 < len(spots[0]["x"]) <= plots.POINTS
     cell = blocks[1]["figure"]["data"]
     assert [t["name"].split()[0] for t in cell] == ["a", "b", "c"]
     assert all(abs(y) < 1 for t in cell for y in t["y"] if y is not None)  # per cent
@@ -146,10 +147,10 @@ def test_blocks_add_scale_and_i_over_sigma_by_image(steps):
 
 
 def test_values_image_by_image_are_binned_to_at_most_the_points():
-    xs, ys = s._binned([1, 3, 5, 7, None, 9, 2], first=1, points=3)
+    xs, ys = plots.binned([1, 3, 5, 7, None, 9, 2], first=1, points=3)
     assert xs == [2.0, 5.0, 7.0] and ys == [3.0, 8.0, 2.0]  # a None is left out of its bin
-    assert s._binned([4, 6], first=10, points=360) == ([10.0, 11.0], [4.0, 6.0])
-    xs, ys = s._binned(list(range(10)), first=1, points=5)
+    assert plots.binned([4, 6], first=10, points=360) == ([10.0, 11.0], [4.0, 6.0])
+    xs, ys = plots.binned(list(range(10)), first=1, points=5)
     assert xs == [1.5, 3.5, 5.5, 7.5, 9.5] and ys == [0.5, 2.5, 4.5, 6.5, 8.5]
 
 

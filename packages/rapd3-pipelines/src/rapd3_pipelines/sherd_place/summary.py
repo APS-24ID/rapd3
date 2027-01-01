@@ -13,6 +13,7 @@ from pathlib import Path
 import gemmi
 import numpy as np
 
+from rapd3_pipelines import plots
 from rapd3_pipelines.density import nearest, peak, read_model
 from rapd3_pipelines.wrappers.sherd import SherdRun
 
@@ -65,11 +66,16 @@ def sites(run: SherdRun) -> list[dict]:
     ]
 
 
-def blobs(run: SherdRun) -> list[dict]:
-    """The sites with most electrons, largest first, measured in the final map."""
+def _looks_like(site: dict) -> str | None:
+    return LABELS.get(site.get("label"), site.get("label"))
+
+
+def blobs(run: SherdRun) -> tuple[list[dict], list[str | None]]:
+    """The sites with most electrons, largest first, measured in the final map; and what
+    sherd says each looks like, in the same order."""
     found = sites(run)
     if not found:
-        return []
+        return [], []
     mtz = gemmi.read_mtz_file(str(run.map_coefficients))
     grid = mtz.transform_f_phi_to_map("DELFWT", "PHDELWT", sample_rate=3)
     rms = float(np.std(np.array(grid, copy=False)))
@@ -79,21 +85,21 @@ def blobs(run: SherdRun) -> list[dict]:
         # A site can be larger than the sphere searched for its peak: look about its own.
         top = site.get("peak") or site["centroid"]
         pos = gemmi.Position(*site["centroid"])
-        out.append(
-            {
-                "position": [round(float(v), 3) for v in site["centroid"]],
-                "peak_sigma": round(peak(grid, gemmi.Position(*top)) / rms, 2) if rms else 0.0,
-                "volume": _number(site.get("site_volume"), 1) or 0.0,
-                "score": _number(site.get("site_electrons"), 1) or 0.0,
-                "nearest": nearest(model, pos) if model else [],
-            }
-        )
-    out.sort(key=lambda b: b["score"], reverse=True)
-    return out[:MAX_BLOBS]
+        blob = {
+            "position": [round(float(v), 3) for v in site["centroid"]],
+            "peak_sigma": round(peak(grid, gemmi.Position(*top)) / rms, 2) if rms else 0.0,
+            "volume": _number(site.get("site_volume"), 1) or 0.0,
+            "score": _number(site.get("site_electrons"), 1) or 0.0,
+            "nearest": nearest(model, pos) if model else [],
+        }
+        out.append((blob, _looks_like(site)))
+    out.sort(key=lambda pair: pair[0]["score"], reverse=True)
+    return [blob for blob, _ in out[:MAX_BLOBS]], [label for _, label in out[:MAX_BLOBS]]
 
 
 def fit_summary(run: SherdRun, model_ref: dict, free_set: dict) -> dict:
     by_mr = bool(run.report.get("mr"))
+    found, looks_like = blobs(run)
     return {
         "model": {
             "sha256": model_ref["sha256"],
@@ -104,60 +110,149 @@ def fit_summary(run: SherdRun, model_ref: dict, free_set: dict) -> dict:
         },
         "refinement": refinement(run),
         "free_set": free_set,
-        "blobs": blobs(run),
-        "extras": {"sherd.status": run.report.get("status")},
+        "blobs": found,
+        "extras": {
+            "sherd.status": run.report.get("status"),
+            "sherd.looks_like": looks_like,  # one for each blob
+        },
     }
 
 
-def blocks(run: SherdRun, summary: dict) -> list[dict]:
-    """What the summary does not hold: sherd's doubts, and what it makes of each site."""
-    out = []
+VERDICTS = {
+    "ok": "trusts the model",
+    "suspect": "does not trust the model",
+    "bad_rfree": "R-free is too high to look for unmodelled density",
+}
+
+
+def blocks(run: SherdRun) -> list[dict]:
+    """What the summary does not hold: sherd's doubts, how the model fits, and what sherd
+    makes of each site."""
     report = run.report
-    doubts = list(report.get("warnings") or [])
-    if report.get("status") == "bad_rfree":
-        doubts.append("R-free is too high to look for unmodelled density.")
-    if doubts:
-        out.append(
-            {"type": "text", "title": "sherd does not trust this model", "text": _text(doubts)}
-        )
-    if found := sites(run)[:MAX_BLOBS]:
-        out.append(
-            {
-                "type": "table",
-                "title": "What sherd makes of each site",
-                "columns": [
-                    {"label": "Looks like"},
-                    {"label": "Why"},
-                    {"label": "Electrons"},
-                    {"label": "Height (Z)"},
-                    {"label": "Height without the model near it (Z)"},
-                    {"label": "x, y, z", "unit": "Å"},
-                ],
-                "rows": [
-                    [
-                        LABELS.get(site.get("label"), site.get("label")),
-                        site.get("reason"),
-                        _number(site.get("site_electrons"), 1),
-                        _number(site.get("z"), 1),
-                        _number(site.get("polder_z"), 1),
-                        ", ".join(f"{v:.1f}" for v in site["centroid"]),
-                    ]
-                    for site in found
-                ],
-            }
-        )
-    if removed := (report.get("model") or {}).get("removed"):
-        out.append(
-            {
-                "type": "text",
-                "title": "Taken out of the model before refinement",
-                "text": _text([", ".join(map(str, removed))]),
-            }
-        )
-    if notes := report.get("notes"):
-        out.append({"type": "text", "title": "sherd's notes", "text": _text(notes)})
-    out.append({"type": "viewer3d", "title": "Model and maps"})
-    return out
+
+    def doubts():
+        said = list(report.get("warnings") or [])
+        if report.get("status") == "bad_rfree":
+            said.append("R-free is too high to look for unmodelled density.")
+        return _words("sherd does not trust this model", said)
+
+    def removed():
+        names = (report.get("model") or {}).get("removed")
+        said = [", ".join(map(str, names))] if names else []
+        return _words("Taken out of the model before refinement", said)
+
+    return plots.gather(
+        doubts,
+        lambda: _fit(report),
+        lambda: _by_cycle(report),
+        lambda: _site_table(run),
+        removed,
+        lambda: _words("sherd's notes", report.get("notes") or []),
+        lambda: {"type": "viewer3d", "title": "Model and maps"},
+    )
+
+
+def _words(title: str, said: list) -> dict | None:
+    return {"type": "text", "title": title, "text": _text(said)} if said else None
+
+
+def _site_table(run: SherdRun) -> dict | None:
+    """Every site, in sherd's order. Its heights are in units of the noise in the
+    solvent, so they do not compare with the summary's."""
+    columns = [
+        ("Looks like", None),
+        ("Why", None),
+        ("Electrons", None),
+        ("Height (Z)", None),
+        ("Height without the model near it (Z)", None),
+        ("x, y, z", "Å"),
+        ("Anomalous (Z)", None),
+        ("Volume", "Å³"),
+        ("Nearest", None),
+        ("Distance to it", "Å"),
+    ]
+    rows = [
+        [
+            _looks_like(site),
+            site.get("reason"),
+            _number(site.get("site_electrons"), 1),
+            _number(site.get("z"), 1),
+            _number(site.get("polder_z"), 1),
+            ", ".join(f"{round(v, 1) + 0.0:.1f}" for v in site["centroid"]),
+            _number(site.get("anomalous"), 1),
+            _number(site.get("site_volume"), 1),
+            site.get("near"),
+            _number(site.get("distance"), 1),
+        ]
+        for site in sites(run)
+    ]
+    if not rows:
+        return None
+    return {
+        "type": "table",
+        "title": "What sherd makes of each site",
+        "columns": [{"label": label, "unit": unit} for label, unit in columns],
+        "rows": rows,
+    }
+
+
+def _by_cycle(report: dict) -> dict | None:
+    """Servalcat's R as it refined: on the stronger reflections, so not the summary's."""
+    final = (report.get("refinement") or {}).get("final") or {}
+    values = [_number(v, 4) for v in final.get("r_work") or []]
+    if len(values) < 2:
+        return None
+    trace = {"x": list(range(len(values))), "y": values, "mode": "lines+markers"}
+    return plots.plot("R by cycle", "Cycle", "R on reflections above 2σ", [trace])
+
+
+def _broken(geometry: dict) -> str | None:
+    """The restraints left broken, by kind, and where the worst is."""
+    counts = geometry.get("outliers")
+    if not counts:
+        return None
+    said = [
+        f"{n} {kind[:-1] if n == 1 and kind[-1] == 's' else kind}"
+        for kind, n in counts.items()
+        if n
+    ]
+    if not said:
+        return "none"
+    worst = next(iter(geometry.get("worst") or []), {})
+    chain, _, rest = str(next(iter(worst.get("atoms") or []), "")).partition("/")
+    residue = rest.split("/")[0].split()
+    at = f"; the worst at {residue[0]} {chain}{residue[1]}" if len(residue) == 2 else ""
+    return ", ".join(said) + at
+
+
+def _fit(report: dict) -> dict:
+    """sherd's verdict and what it is made from: each chain, the geometry, twinning."""
+    refined = report.get("refinement") or {}
+    quality = (report.get("data") or {}).get("quality") or {}
+    items = [("sherd's verdict", VERDICTS.get(report.get("status"), report.get("status")), None)]
+    for name, chain in (refined.get("chains") or {}).items():
+        items += [
+            (f"Chain {name}, correlation with its density", _number(chain.get("cc"), 2), None),
+            (f"Chain {name}, mean B", _number(chain.get("b"), 1), "Å²"),
+            (f"Chain {name}, residues", chain.get("residues"), None),
+        ]
+    geometry = (refined.get("final") or {}).get("geometry") or {}
+    items.append(("Restraints broken", _broken(geometry), None))
+    test = _number(quality.get("l_test"), 3)
+    twinned = None
+    if refined.get("twin"):
+        twinned = "refined as a twin"
+    elif quality.get("warning"):
+        twinned = str(quality["warning"])
+    elif test is not None:
+        twinned = "not suspected"
+    items.append(("Twinning", twinned, None))
+    items.append(("⟨|L|⟩ (0.5 untwinned, 0.375 a perfect twin)", test, None))
+    return {
+        "type": "keyvalue",
+        "title": "Does the model fit?",
+        "items": [{"label": k, "value": v, "unit": u} for k, v, u in items if v is not None],
+    }
 
 
 def _text(lines: list) -> str:

@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- A model in its maps, drawn by GemmiMol (MIT licence, see LICENSE; its gemmi.wasm is
+     Gemmi, MPL 2.0, https://github.com/project-gemmi/gemmi). It is a page of its own, shown
+     in a frame, because a GemmiMol viewer cannot be taken down again and listens to the
+     whole window. The page around it hands it the files (viewer.js).
+
+     GemmiMol asks GitHub for the definition of each ligand it does not know, by name, which
+     would tell others what is in a user's crystal. viewer.js turns that off, and this policy
+     lets the page connect nowhere but to the hub. Keep both. ('unsafe-eval' is for
+     gemmi.js, which makes its bindings with new Function; scripts are still the hub's.) -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src data: blob:"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Model and maps</title>
+    <link rel="stylesheet" href="viewer.css" />
+  </head>
+  <body>
+    <div id="viewer"></div>
+    <p id="hud" role="status">Loading…</p>
+    <form id="bar" hidden>
+      <span id="sites" role="group" aria-label="Unmodelled sites"></span>
+      <label>2mFo−DFc <input id="full" type="range" min="0.5" max="5" step="0.1" /><output for="full"></output></label>
+      <label>mFo−DFc <input id="difference" type="range" min="2" max="10" step="0.1" /><output for="difference"></output></label>
+      <label>Map within <input id="radius" type="range" min="5" max="25" step="1" /><output for="radius"></output></label>
+      <label><input id="copies" type="checkbox" checked /> Neighbouring molecules</label>
+    </form>
+    <script src="gemmi.js"></script>
+    <script src="gemmimol.min.js"></script>
+    <script src="viewer.js"></script>
+  </body>
+</html>

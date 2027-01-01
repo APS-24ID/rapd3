@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.contract.roles import check_report
 from rapd3.runner.pipeline import Context, Failed, Negative, OutFile, Output
-from rapd3_pipelines.autoproc.summary import partial, reduce_summary
+from rapd3_pipelines.autoproc.summary import blocks, partial, reduce_summary
 from rapd3_pipelines.reduction import clean, no_signal, write_log
 from rapd3_pipelines.wrappers import xds as x
 from rapd3_pipelines.wrappers.autoproc import AutoprocError, AutoprocRun, Process
@@ -45,7 +45,7 @@ class Settings(BaseModel):
 
 class Autoproc:
     name: ClassVar[str] = "autoproc"
-    version: ClassVar[str] = "1.1.0"
+    version: ClassVar[str] = "1.2.0"
     question: ClassVar[str] = "reduce"
     summary_version: ClassVar[str] = "reduce/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -114,7 +114,8 @@ class Autoproc:
         page = run.find("summary_inlined.html")
         if page and page.stat().st_size <= MOST_REPORT and check_report(page) is None:
             files.append(OutFile("report", page, "html"))
-        return Output(summary=clean(summary), files=files)
+        said = ctx.workdir / "autoproc.log"
+        return Output(summary=clean(summary), blocks=blocks(said), files=files)
 
     @staticmethod
     def _stopped(ctx: Context, run: AutoprocRun, error: AutoprocError) -> None:

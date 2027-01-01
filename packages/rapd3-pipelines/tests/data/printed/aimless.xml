@@ -1,0 +1,13 @@
+<AIMLESS><CCP4Table groupID="Graph" id="Graph-StatsVsBatch" title=" Analysis against all Batches for all runs">
+<headers separator=" ">
+    N   Batch    Mn(I)   RMSdev  I/rms  Rmerge    Number  Nrej Cm%poss  AnoCmp MaxRes CMlplc   Chi^2  Chi^2c SmRmerge SmMaxRes
+</headers>
+<data>
+    3       3    133.9    155.4   0.86   0.744      3089     0     5.2     0.0   1.70   0.05    1.57    1.57    0.680     1.80
+    8       8     67.7     91.6   0.74   0.494      2826     0     9.7     0.2   1.67   0.10    2.15    2.12    0.680     1.80
+   13      13    125.7    148.3   0.85   0.798      3356     0    14.7     0.5   1.71   0.16    1.56    1.56    0.680     1.80
+   18      18    104.2    182.8   0.57   0.729      3169     0    19.0     0.9   1.74   0.22    2.04    2.01    0.635     1.80
+   23      23    100.1    110.2   0.91   0.566      3032     0    22.8     1.6   1.67   0.27    1.52    1.51    0.593     1.80
+ 1797    1797     99.5     93.7   1.06       -      3042     0    95.1    94.2   1.67  20.43    1.23    1.23    0.253     1.67
+</data>
+</CCP4Table></AIMLESS>

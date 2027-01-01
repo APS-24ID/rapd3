@@ -1,0 +1,42 @@
+{
+ "cb_op_inp_min": [
+  "a,b,c"
+ ],
+ "sym_op_scores": [
+  {
+   "likelihood": 0.856,
+   "z_cc": 9.2,
+   "cc": 0.92,
+   "n_ref": 44198,
+   "operator": "x,y,z"
+  },
+  {
+   "likelihood": 0.85,
+   "z_cc": 8.47,
+   "cc": 0.85,
+   "n_ref": 66210,
+   "operator": "-y,x,z"
+  },
+  {
+   "likelihood": 0.861,
+   "z_cc": 8.64,
+   "cc": 0.86,
+   "n_ref": 29464,
+   "operator": "x,-y,-z"
+  },
+  {
+   "likelihood": 0.32,
+   "z_cc": 2.1,
+   "cc": 0.21,
+   "n_ref": 29422,
+   "operator": "-y,-x,-z"
+  }
+ ],
+ "subgroup_scores": [
+  {
+   "patterson_group": "-P 4 2",
+   "likelihood": 0.97,
+   "cb_op": "a,b,c"
+  }
+ ]
+}

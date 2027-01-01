@@ -23,6 +23,8 @@ export type Job = Schemas['JobOut'];
 export type ResultDocument = Schemas['ResultDocument'];
 export type ResultContext = Schemas['ResultContext'];
 export type FileRef = Schemas['FileRef'];
+/** What a result found, and with which programs, for a card. */
+export type ResultSummary = Schemas['ResultSummary'];
 export type Infrastructure = Schemas['InfrastructureOut'];
 export type Machine = Infrastructure['machines'][number];
 export type ProcessingPage = Schemas['ProcessingPage'];
@@ -207,6 +209,8 @@ export interface HubClient {
   result(resultId: string): Promise<ResultDocument>;
   /** What the result's page shows beside it: its job, dataset and ledger entry. */
   resultContext(resultId: string): Promise<ResultContext>;
+  /** Its summary and programs alone, for a card. */
+  resultSummary(resultId: string): Promise<ResultSummary>;
   /** A result's file as text, such as its log. */
   resultText(resultId: string, name: string): Promise<string>;
   /** The links made to a result, newest first. */
@@ -216,6 +220,8 @@ export interface HubClient {
   endShare(resultId: string, shareId: string): Promise<Share>;
   /** Gives the hub a link's token, for a cookie good for that link alone. */
   openShared(shareId: string, token: string): Promise<void>;
+  /** A file of an opened link as text. */
+  sharedText(shareId: string, name: string): Promise<string>;
   /** What an opened link shows. */
   shared(shareId: string): Promise<SharedResult>;
 }
@@ -557,6 +563,14 @@ export function hubClient(
       );
     },
 
+    async resultSummary(resultId) {
+      return ok(
+        await api.GET('/api/v1/results/{result_id}/summary', {
+          params: { path: { result_id: resultId } },
+        }),
+      );
+    },
+
     async resultText(resultId, name) {
       const response = await watched(resultFile(resultId, name, baseUrl));
       if (!response.ok) throw new HubError(response.status, response.statusText);
@@ -586,6 +600,12 @@ export function hubClient(
       if (!got.response.ok) {
         throw new HubError(got.response.status, detail(got.error) ?? got.response.statusText);
       }
+    },
+
+    async sharedText(shareId, name) {
+      const response = await watched(baseUrl + sharedFile(shareId, name));
+      if (!response.ok) throw new HubError(response.status, response.statusText);
+      return response.text();
     },
 
     async shared(shareId) {

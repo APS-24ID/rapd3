@@ -3,7 +3,8 @@
 xds_par, pointless, aimless, ctruncate, freerflag, DIALS, xia2 and process (autoPROC) write what
 the real ones do, small, in their own formats: the reports as XDS (2026), CCP4 9, xia2 3.21
 and autoPROC 1.0.5 write them, the reflections made with gemmi for a tetragonal crystal
-that never was. `FAKE_REDUCTION` is what goes wrong, as each program below says.
+that never was. `FAKE_REDUCTION` is what goes wrong, as each program below says. What the
+display blocks are read from is in `printed/`, trimmed from real runs; `bare` leaves it out.
 """
 
 import json
@@ -20,6 +21,12 @@ EDGE, REAL = 1.2, 1.5  # Å: what the detector reaches, and what the crystal doe
 
 def say(*lines):
     print(*lines, sep="\n")
+
+
+def printed(name):
+    """A sample of what the real program writes, for the display blocks."""
+    path = Path(__file__).with_name("printed") / name
+    return "" if MODE == "bare" else path.read_text()
 
 
 def write_mtz(path, *, merged, free=None, d_min=6.0):
@@ -132,7 +139,9 @@ def _defpix(given, _):
 
 
 def _integrate(given, passes):
-    Path("INTEGRATE.LP").write_text(f" INTEGRATE from {Path('XPARM.XDS').read_text()}\n")
+    Path("INTEGRATE.LP").write_text(
+        f" INTEGRATE from {Path('XPARM.XDS').read_text()}\n" + printed("INTEGRATE.LP")
+    )
     if MODE == "size" and "REFLECTING_RANGE" not in given:
         return "DETERMINATION OF SPOT SIZE PARAMETERS HAS FAILED"
     if MODE == "integrate" or (MODE == "second" and passes > 1):
@@ -199,7 +208,9 @@ def pointless():
     high = Path(given["xdsin"]).read_text().split()[-1]
     Path(given["hklout"]).write_text(high)
     Path(given["xmlout"]).write_text(
-        "<POINTLESS><LaueGroupScoreList><LaueGroupScore Accept='Accepted'><LaueGroupName>"
+        "<POINTLESS>"
+        + re.sub("</?POINTLESS>", "", printed("pointless.xml"))
+        + "<LaueGroupScoreList><LaueGroupScore Accept='Accepted'><LaueGroupName>"
         "P 4/m m m</LaueGroupName></LaueGroupScore></LaueGroupScoreList><SpacegroupList>"
         f"<Spacegroup><SpacegroupName>{SG}</SpacegroupName><TotalProb>0.96</TotalProb>"
         "</Spacegroup><Spacegroup><SpacegroupName>P 43 21 2</SpacegroupName>"
@@ -285,10 +296,11 @@ def aimless():
         "</ResolutionLimitEstimate>"
         for kind, threshold, d in (("CChalf", 0.3, high), ("I/sd", 1.5, soft))
     )
+    batches = re.sub("</?AIMLESS>", "", printed("aimless.xml"))
     names = ("a", "b", "c", "alpha", "beta", "gamma")
     cell = "".join(f"<{k}>{v}</{k}>" for k, v in zip(names, CELL, strict=True))
     Path(given["xmlout"]).write_text(
-        f"<AIMLESS>{tables}<Result><Dataset name='x'><SpacegroupName>{SG}</SpacegroupName>"
+        f"<AIMLESS>{tables}{batches}<Result><Dataset name='x'><SpacegroupName>{SG}</SpacegroupName>"
         f"<cell>{cell}</cell>{figures}<AnomalousNPslope>1.02</AnomalousNPslope>{limits}"
         "</Dataset></Result></AIMLESS>"
     )
@@ -305,7 +317,7 @@ def ctruncate():
     given = dict(zip(args[::2], args[1::2], strict=True))
     assert Path(given["-hklin"]).is_file()
     write_mtz(given["-hklout"], merged=True)
-    say(" Estimate of Wilson B factor:  21.500 A**2")
+    say(" Estimate of Wilson B factor:  21.500 A**2", printed("ctruncate.log"))
 
 
 def freerflag():
@@ -405,7 +417,7 @@ def dials(step):
         Path("imported.expt").write_text(expt)
     elif step == "find_spots":
         spots = 0 if MODE == "blank" else 1200
-        say(f"Saved {spots} reflections to strong.refl")
+        say(printed("dials.find_spots.log"), f"Saved {spots} reflections to strong.refl")
         Path("strong.refl").touch()
     elif step == "index":
         say("|          0 |        1140 |            60 |        95.0 |")
@@ -422,13 +434,16 @@ def dials(step):
         Path("refined.expt").write_text(expt)
         Path("refined.refl").touch()
     elif step == "integrate":
+        say(printed("dials.integrate.log"))
         profile = {"profile": [{"sigma_m": 0.09}]}
         Path("integrated.expt").write_text(json.dumps(EXPERIMENT | profile))
         Path("integrated.refl").touch()
     elif step == "symmetry":
         say("Using space group P 41 21 2, space group P 43 21 2 is equally likely.")
         best = {"patterson_group": "-P 4 2", "likelihood": 0.97}
-        Path("dials.symmetry.json").write_text(json.dumps({"subgroup_scores": [best]}))
+        scores = json.loads(printed("dials.symmetry.json") or "{}")
+        scores["subgroup_scores"] = [best | {"cb_op": "a,b,c"}]
+        Path("dials.symmetry.json").write_text(json.dumps(scores))
         Path("symmetrized.expt").write_text(expt)
         Path("symmetrized.refl").touch()
     elif step == "scale":
@@ -440,6 +455,7 @@ def dials(step):
         lines = [{"x": [1 / 1.2**2, 0.01], "y": [0.1, 1.0]}]
         Path(given["output.json"]).write_text(json.dumps({"cc_half": {"data": lines}}))
     elif step == "merge":
+        say(printed("dials.merge.log"))
         table = merging_table(high, 0.05 if MODE == "noise" else 0.999)
         table["Wilson B factor"] = [16.4]
         rows = ["                         Overall    Low     High"]
@@ -511,6 +527,8 @@ def xia2():
     shells = merging_statistics(high)
     Path("LogFiles/A_merging-statistics.json").write_text(json.dumps(shells))
     Path("LogFiles/A_SCALE.log").write_text("scaled\n")
+    Path("LogFiles/A_INTEGRATE.log").write_text(printed("dials.integrate.log"))
+    Path("LogFiles/Xtriage.log").write_text(printed("Xtriage.log"))
     model = {"error_model_parameters": [1.1, 0.02]}
     Path("DataFiles/A_scaled.expt").write_text(
         json.dumps({"scaling_model": [{"configuration_parameters": model}]})
@@ -595,6 +613,7 @@ def process():
         (out / "IDXREF.LP").write_text(" !!! ERROR !!! CANNOT INDEX REFLECTIONS\n")
         say(" ERROR: indexing failed")
         return 1
+    say(printed("autoproc.log"))
     (out / "IDXREF.LP").write_text("       1150 OUT OF       1200 SPOTS INDEXED.\n")
     (out / "XPARM.XDS").write_text("x")
     if MODE == "broken":
@@ -604,6 +623,16 @@ def process():
     (folder / "autoPROC.xml").write_text(_ispyb(1.42, inner, 99.5))
     write_mtz(out / "truncate-unique.mtz", merged=True, free="FreeR_flag")
     write_mtz(out / "aimless_unmerged.mtz", merged=False)
+    # As autoPROC has XDS write it, with both of the detector's axes turned round
+    (out / "XDS_ASCII.HKL").write_text(
+        "!FORMAT=XDS_ASCII    MERGE=FALSE    FRIEDEL'S_LAW=FALSE\n"
+        "!INCIDENT_BEAM_DIRECTION= -0.003775  0.005168  0.999979\n"
+        "!NX=  4148  NY=  4362    QX=  0.075000  QY=  0.075000\n"
+        "!ORGX=   2080.58  ORGY=   2260.63\n!DETECTOR_DISTANCE=   270.263\n"
+        "!DIRECTION_OF_DETECTOR_X-AXIS=  -1.00000   0.00000   0.00000\n"
+        "!DIRECTION_OF_DETECTOR_Y-AXIS=   0.00000  -1.00000   0.00000\n"
+        "!VARIANCE_MODEL=  3.027E+00  2.415E-02\n!END_OF_HEADER\n"
+    )
     (folder / "report.pdf").write_bytes(b"%PDF-1.4 a report")
     (folder / "summary_inlined.html").write_text("<!DOCTYPE html><html><body>x</body></html>")
     if MODE != "plain":

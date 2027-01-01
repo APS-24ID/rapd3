@@ -219,6 +219,7 @@ def test_every_address_is_the_staffs_unless_it_has_a_rule(world):
         "GET /jobs/{job_id}",
         "GET /results/{result_id}",
         "GET /results/{result_id}/context",
+        "GET /results/{result_id}/summary",
         "GET /results/{result_id}/files/{name}",
         "GET /results/{result_id}/shares",
         "POST /results/{result_id}/shares",

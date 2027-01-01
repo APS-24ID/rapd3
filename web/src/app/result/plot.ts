@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 
 /**
  * A `plot` block's figure drawn as SVG (rapd3-result-summary.md, section 7).
@@ -9,6 +19,10 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
  * "reversed"`, `tickvals` and `ticktext`; and `line` shapes, such as a threshold,
  * with an optional label. Anything else in the figure is left out, and a trace of
  * another type is named as one this page cannot draw.
+ *
+ * It fills the width it is given, and pointing at it, by mouse or finger, says each
+ * trace's value there. A trace's `customdata`, one string a point, says what a point is
+ * of ("1.88–1.71 Å"), and its `hovertext` adds lines to what is said.
  */
 
 export interface Figure {
@@ -33,7 +47,10 @@ interface Axis {
 interface Point {
   x: number;
   y: number;
-  hint: string;
+  /** what the point is of, and its trace's value there */
+  at: string;
+  value: string;
+  more: string[];
 }
 
 interface Series {
@@ -42,6 +59,8 @@ interface Series {
   dash: string | null;
   line: string[];
   markers: Point[];
+  /** every point drawn, for what is said at the pointer */
+  points: Point[];
 }
 
 interface Rule {
@@ -63,16 +82,31 @@ export interface Drawn {
   label: string;
 }
 
-export const W = 440;
-export const H = 230;
+/** The size drawn at until the page has given the plot its width. */
+export const W = 560;
+export const H = 232;
 const LEFT = 54;
 const RIGHT = 12;
-const TOP = 12;
+const TOP = 8;
 const BOTTOM = 42;
-const PW = W - LEFT - RIGHT;
-const PH = H - TOP - BOTTOM;
-/** Trace colours in order, from the site's own: readable in light and dark. */
-const COLOURS = ['var(--run)', 'var(--ok)', 'var(--warn)', 'var(--bad)', 'var(--mute)'];
+
+interface Size {
+  w: number;
+  h: number;
+  /** no axis titles, and little room around: for a card */
+  small?: boolean;
+}
+
+function frame({ w, h, small }: Size) {
+  const [left, right, top, bottom] = small ? [28, 8, 8, 20] : [LEFT, RIGHT, TOP, BOTTOM];
+  return { left, top, pw: Math.max(40, w - left - right), ph: h - top - bottom };
+}
+
+/** Trace colours in this order, then the site's own: told apart in light and dark. */
+const COLOURS = [
+  'var(--s1)', 'var(--s2)', 'var(--s3)',
+  'var(--run)', 'var(--ok)', 'var(--warn)', 'var(--bad)', 'var(--mute)',
+];
 const DASHES: Record<string, string> = { dash: '6 4', dot: '2 3', dashdot: '6 3 2 3', longdash: '10 4' };
 
 @Component({
@@ -80,36 +114,6 @@ const DASHES: Record<string, string> = { dash: '6 4', dot: '2 3', dashdot: '6 3 
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (drawn(); as d) {
-      <svg [attr.viewBox]="'0 0 ' + w + ' ' + h" width="100%" role="img" [attr.aria-label]="d.label" class="plot">
-        @for (t of d.x.ticks; track $index) {
-          <line [attr.x1]="t.at" [attr.x2]="t.at" [attr.y1]="top" [attr.y2]="bottom" class="grid" />
-          <text [attr.x]="t.at" [attr.y]="bottom + 15" text-anchor="middle">{{ t.label }}</text>
-        }
-        @for (t of d.y.ticks; track $index) {
-          <line [attr.x1]="left" [attr.x2]="right" [attr.y1]="t.at" [attr.y2]="t.at" class="grid" />
-          <text [attr.x]="left - 6" [attr.y]="t.at + 4" text-anchor="end">{{ t.label }}</text>
-        }
-        <line [attr.x1]="left" [attr.x2]="right" [attr.y1]="bottom" [attr.y2]="bottom" class="axis" />
-        <line [attr.x1]="left" [attr.x2]="left" [attr.y1]="top" [attr.y2]="bottom" class="axis" />
-        @for (r of d.rules; track $index) {
-          <line
-            [attr.x1]="r.x1" [attr.x2]="r.x2" [attr.y1]="r.y1" [attr.y2]="r.y2"
-            [style.stroke]="r.colour" [attr.stroke-dasharray]="r.dash" />
-          @if (r.label) {
-            <text [attr.x]="left + 6" [attr.y]="r.y1 - 5" [style.fill]="r.colour">{{ r.label }}</text>
-          }
-        }
-        @for (s of d.series; track $index) {
-          @for (path of s.line; track $index) {
-            <polyline [attr.points]="path" fill="none" stroke-width="2" [style.stroke]="s.colour" [attr.stroke-dasharray]="s.dash" />
-          }
-          @for (p of s.markers; track $index) {
-            <circle [attr.cx]="p.x" [attr.cy]="p.y" r="3" [style.fill]="s.colour"><title>{{ p.hint }}</title></circle>
-          }
-        }
-        <text [attr.x]="left + pw / 2" [attr.y]="h - 4" text-anchor="middle">{{ d.x.title }}</text>
-        <text x="12" [attr.y]="top + ph / 2" text-anchor="middle" [attr.transform]="'rotate(-90 12 ' + (top + ph / 2) + ')'">{{ d.y.title }}</text>
-      </svg>
       @if (d.series.length > 1) {
         <p class="legend">
           @for (s of d.series; track $index) {
@@ -117,6 +121,56 @@ const DASHES: Record<string, string> = { dash: '6 4', dot: '2 3', dashdot: '6 3 
           }
         </p>
       }
+      <div class="box">
+        <svg
+          [attr.viewBox]="'0 0 ' + size().w + ' ' + size().h" [attr.height]="size().h" width="100%"
+          role="img" [attr.aria-label]="label() || d.label" class="plot"
+          (pointermove)="point($event)" (pointerdown)="point($event)" (pointerleave)="at.set(null)" (pointercancel)="at.set(null)">
+          <rect x="0" y="0" [attr.width]="size().w" [attr.height]="size().h" fill="transparent" />
+          @for (t of d.x.ticks; track $index) {
+            <text [attr.x]="t.at" [attr.y]="bottom() + 15" text-anchor="middle">{{ t.label }}</text>
+          }
+          @for (t of d.y.ticks; track $index) {
+            <line [attr.x1]="f().left" [attr.x2]="right()" [attr.y1]="t.at" [attr.y2]="t.at" class="grid" />
+            <text [attr.x]="f().left - 6" [attr.y]="t.at + 4" text-anchor="end">{{ t.label }}</text>
+          }
+          @for (r of d.rules; track $index) {
+            <line
+              [attr.x1]="r.x1" [attr.x2]="r.x2" [attr.y1]="r.y1" [attr.y2]="r.y2"
+              [style.stroke]="r.colour" [attr.stroke-dasharray]="r.dash" />
+            @if (r.label) {
+              <text [attr.x]="f().left + 6" [attr.y]="r.y1 - 5" [style.fill]="r.colour">{{ r.label }}</text>
+            }
+          }
+          @for (s of d.series; track $index) {
+            @for (path of s.line; track $index) {
+              <polyline [attr.points]="path" fill="none" stroke-width="2" stroke-linejoin="round" [style.stroke]="s.colour" [attr.stroke-dasharray]="s.dash" />
+            }
+            @for (p of s.markers; track $index) {
+              <circle [attr.cx]="p.x" [attr.cy]="p.y" r="3" [style.fill]="s.colour" />
+            }
+          }
+          @if (!small()) {
+            <text [attr.x]="f().left + f().pw / 2" [attr.y]="size().h - 4" text-anchor="middle">{{ d.x.title }}</text>
+            <text x="12" [attr.y]="f().top + f().ph / 2" text-anchor="middle" [attr.transform]="'rotate(-90 12 ' + (f().top + f().ph / 2) + ')'">{{ d.y.title }}</text>
+          }
+          @if (said(); as p) {
+            <line class="cross" [attr.x1]="p.x" [attr.x2]="p.x" [attr.y1]="f().top" [attr.y2]="bottom()" />
+            @for (v of p.values; track $index) {
+              <circle class="dot" [attr.cx]="v.x" [attr.cy]="v.y" r="4" [style.fill]="v.colour" />
+            }
+          }
+        </svg>
+        @if (said(); as p) {
+          <div class="tip" [style.left.px]="p.leftSide ? null : p.x + 12" [style.right.px]="p.leftSide ? size().w - p.x + 12 : null">
+            <b>{{ p.at }}</b>
+            @for (v of p.values; track $index) {
+              <div><i [style.background]="v.colour"></i>{{ v.name }} {{ v.value }}</div>
+              @for (m of v.more; track $index) { <div>{{ m }}</div> }
+            }
+          </div>
+        }
+      </div>
       @for (u of d.undrawn; track $index) {
         <p class="sub">{{ u }}</p>
       }
@@ -124,26 +178,73 @@ const DASHES: Record<string, string> = { dash: '6 4', dot: '2 3', dashdot: '6 3 
   `,
   styles: `
     :host { display: block; min-width: 0; }
-    .plot { display: block; max-width: 440px; font-size: 11px; }
+    .box { position: relative; }
+    .plot { display: block; font-size: 11px; overflow: visible; touch-action: pan-y; }
     .plot text { fill: var(--mute); }
-    .grid { stroke: var(--soft); }
-    .axis { stroke: var(--line); }
-    .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 0 54px; font-size: 12px; color: var(--mute); }
-    .legend i { display: inline-block; width: 16px; border-top: 3px solid; margin-right: 5px; vertical-align: middle; }
+    .grid { stroke: var(--line); }
+    .cross { stroke: var(--mute); }
+    .dot { stroke: var(--panel); stroke-width: 2; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 6px; font-size: 12px; color: var(--mute); }
+    .legend i { display: inline-block; width: 14px; border-top: 3px solid; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
     .legend i.dashed { border-top-style: dashed; }
+    .tip { position: absolute; top: 0; z-index: 2; pointer-events: none; white-space: nowrap; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px #0003; font-variant-numeric: tabular-nums; }
+    .tip b { display: block; }
+    .tip i { display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: 3px; }
   `,
 })
 export class Plot {
   readonly figure = input.required<Figure>();
-  protected readonly drawn = computed(() => draw(this.figure()));
-  protected readonly w = W;
-  protected readonly h = H;
-  protected readonly pw = PW;
-  protected readonly ph = PH;
-  protected readonly left = LEFT;
-  protected readonly right = LEFT + PW;
-  protected readonly top = TOP;
-  protected readonly bottom = TOP + PH;
+  /** For a card: low, and without its axes' titles. */
+  readonly small = input(false);
+  /** What it shows, for those who do not see it; by default from its axes. */
+  readonly label = input('');
+
+  private readonly width = signal(W);
+  protected readonly size = computed<Size>(() => ({
+    w: this.width(),
+    h: this.small() ? 96 : H,
+    small: this.small(),
+  }));
+  protected readonly drawn = computed(() => draw(this.figure(), this.size()));
+  protected readonly f = computed(() => frame(this.size()));
+  protected readonly right = computed(() => this.f().left + this.f().pw);
+  protected readonly bottom = computed(() => this.f().top + this.f().ph);
+  /** Where the pointer is, along the plot. */
+  protected readonly at = signal<number | null>(null);
+  protected readonly said = computed(() => {
+    const x = this.at();
+    return x === null ? null : nearest(this.drawn().series, x, this.size().w);
+  });
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const destroyed = inject(DestroyRef);
+    afterNextRender(() => {
+      if (typeof ResizeObserver === 'undefined') return;
+      const watch = new ResizeObserver(([seen]) => {
+        const w = Math.round(seen.contentRect.width);
+        if (w > 0) this.width.set(Math.max(w, 160));
+      });
+      watch.observe(host);
+      destroyed.onDestroy(() => watch.disconnect());
+    });
+  }
+
+  protected point(event: PointerEvent): void {
+    const box = (event.currentTarget as Element).getBoundingClientRect();
+    if (box.width) this.at.set(((event.clientX - box.left) * this.size().w) / box.width);
+  }
+}
+
+/** What a plot says at a place along it: each trace's nearest point. */
+export function nearest(series: Series[], x: number, width: number) {
+  const values = series.flatMap((s) => {
+    if (!s.points.length) return [];
+    const p = s.points.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
+    return [{ ...p, name: s.name, colour: s.colour }];
+  });
+  if (!values.length) return null;
+  return { x: values[0].x, at: values[0].at, leftSide: values[0].x > width / 2, values };
 }
 
 type Tree = Record<string, unknown>;
@@ -170,12 +271,41 @@ export function tickLabel(v: number): string {
   return String(Number(v.toPrecision(3)));
 }
 
-function linearTicks(lo: number, hi: number, wanted = 5): number[] {
+/** A value as it is said at the pointer. */
+export function valueText(v: number): string {
+  const a = Math.abs(v);
+  if (a && a < 1e-3) return v.toExponential(1);
+  return v.toLocaleString(undefined, { maximumFractionDigits: a >= 1000 ? 0 : a >= 100 ? 1 : a >= 10 ? 2 : 3 });
+}
+
+/**
+ * Whether an axis runs in 1/d² with its labels in Å, as plots by resolution do, so that
+ * its places can be said in Å too.
+ */
+function inverseSquare(values: number[], labels: string[] | null): boolean {
+  return !!labels && values.length > 0 && values.every((v, i) => {
+    const d = Number(labels[i]);
+    return d > 0 && Math.abs(1 / d ** 2 - v) < 0.03 * v;
+  });
+}
+
+/** Labels far enough apart to read; the last given, which may be the data's limit, stays. */
+function apart(ticks: Tick[]): Tick[] {
+  const kept: Tick[] = [];
+  for (const t of [...ticks].reverse()) {
+    if (kept.every((k) => Math.abs(k.at - t.at) > 3.4 * (k.label.length + t.label.length) + 4)) kept.unshift(t);
+  }
+  return kept;
+}
+
+/** `whole`: the values are counts, such as cycles, so no tick falls between two of them. */
+function linearTicks(lo: number, hi: number, whole = false, wanted = 5): number[] {
   const span = hi - lo;
   if (!(span > 0)) return [lo];
   const raw = span / wanted;
   const p = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => span / s <= wanted + 1) ?? 10 * p;
+  const fits = [1, 2, 2.5, 5, 10].map((m) => m * p).filter((s) => !whole || Number.isInteger(s));
+  const step = fits.find((s) => span / s <= wanted + 1) ?? Math.max(10 * p, whole ? 1 : 0);
   const out: number[] = [];
   for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) {
     out.push(Number(v.toPrecision(12)));
@@ -233,12 +363,13 @@ function axis(spec: Tree, values: number[], pixels: number, flip: boolean): Omit
   };
   const tickvals = numbers(spec['tickvals']).filter((v): v is number => v !== null);
   const ticktext = Array.isArray(spec['ticktext']) ? spec['ticktext'].map(String) : null;
-  const tickValues = tickvals.length ? tickvals : log ? logTicks(lo, hi) : linearTicks(lo, hi);
+  const tickValues = tickvals.length ? tickvals : log ? logTicks(lo, hi) : linearTicks(lo, hi, usable.every(Number.isInteger));
   return { log, lo, hi, reversed, title: text(spec['title']), at, tickValues, tickText: tickvals.length ? ticktext : null };
 }
 
 /** The figure in SVG coordinates. */
-export function draw(figure: Figure): Drawn {
+export function draw(figure: Figure, size: Size = { w: W, h: H }): Drawn {
+  const { left: LEFT, top: TOP, pw: PW, ph: PH } = frame(size);
   const layout = tree(figure.layout);
   const undrawn: string[] = [];
   const traces = (Array.isArray(figure.data) ? figure.data : []).map(tree).filter((t) => {
@@ -256,6 +387,10 @@ export function draw(figure: Figure): Drawn {
   const inside = (v: number, a: { lo: number; hi: number; log: boolean }) =>
     (!a.log || v > 0) && v >= a.lo - (a.hi - a.lo) * 1e-6 && v <= a.hi + (a.hi - a.lo) * 1e-6;
 
+  const byResolution = inverseSquare(xa.tickValues, xa.tickText);
+  const place = (v: number) =>
+    byResolution ? `${(1 / Math.sqrt(v)).toFixed(2)} Å` : `${xa.title || 'x'} ${valueText(v)}`;
+
   const series: Series[] = traces.map((t, i) => {
     const x = numbers(t['x']);
     const y = numbers(t['y']);
@@ -265,7 +400,9 @@ export function draw(figure: Figure): Drawn {
     const colour = String(line['color'] ?? tree(t['marker'])['color'] ?? COLOURS[i % COLOURS.length]);
     const name = typeof t['name'] === 'string' ? t['name'] : `trace ${i + 1}`;
     const paths: string[] = [];
-    const markers: Point[] = [];
+    const points: Point[] = [];
+    const texts = (key: string) => (Array.isArray(t[key]) ? (t[key] as unknown[]) : []);
+    const [of, more] = [texts('customdata'), texts('hovertext')];
     let path: string[] = [];
     for (let k = 0; k < n; k++) {
       const px = x[k];
@@ -276,10 +413,12 @@ export function draw(figure: Figure): Drawn {
         continue;
       }
       path.push(`${X(px)},${Y(py)}`);
-      markers.push({
+      points.push({
         x: X(px),
         y: Y(py),
-        hint: `${name}: ${tickLabel(py)} at ${xa.title || 'x'} ${tickLabel(px)}`,
+        at: typeof of[k] === 'string' ? (of[k] as string) : place(px),
+        value: valueText(py),
+        more: typeof more[k] === 'string' ? (more[k] as string).split('\n') : [],
       });
     }
     if (path.length > 1) paths.push(path.join(' '));
@@ -288,7 +427,8 @@ export function draw(figure: Figure): Drawn {
       colour,
       dash: DASHES[String(line['dash'])] ?? null,
       line: mode.includes('lines') ? paths : [],
-      markers: mode.includes('markers') ? markers : [],
+      markers: mode.includes('markers') ? points : [],
+      points,
     };
   });
 
@@ -305,21 +445,21 @@ export function draw(figure: Figure): Drawn {
       x2: px(x1),
       y1: py(y0),
       y2: py(y1),
-      colour: String(line['color'] ?? 'var(--warn)'),
+      colour: String(line['color'] ?? 'var(--mute)'),
       dash: DASHES[String(line['dash'] ?? 'dash')] ?? null,
       label: text(tree(s['label'])['text']),
     });
   }
 
-  const ticks = (a: typeof xa, place: (v: number) => number): Tick[] =>
+  const ticks = (a: typeof xa, where: (v: number) => number): Tick[] =>
     a.tickValues
       .map((v, i) => ({ v, label: a.tickText?.[i] ?? tickLabel(v) }))
       .filter(({ v }) => inside(v, a))
-      .map(({ v, label }) => ({ at: place(v), label }));
+      .map(({ v, label }) => ({ at: where(v), label }));
 
   const yTitle = ya.title || series.map((s) => s.name).join(', ');
   return {
-    x: { ...xa, ticks: ticks(xa, X) },
+    x: { ...xa, ticks: apart(ticks(xa, X)) },
     y: { ...ya, title: ya.title, ticks: ticks(ya, Y) },
     series,
     rules,

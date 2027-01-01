@@ -22,7 +22,8 @@ import numpy as np
 
 from rapd3.runner.programs import Runner
 from rapd3_pipelines import reduction as r
-from rapd3_pipelines.wrappers.ccp4 import ccp4_environment
+from rapd3_pipelines.plots import screw_axis
+from rapd3_pipelines.wrappers.ccp4 import LIKELY, ccp4_environment
 
 _VERSION = re.compile(r"DIALS (\d+(?:\.\d+)+)")
 
@@ -218,6 +219,133 @@ def equally_likely(symmetry_log: str) -> list[str]:
     said = re.findall(r"space groups? ([^.]+?) (?:is|are) equally likely", symmetry_log)
     names = [n.strip() for part in said for n in re.split(r", | and | & |space groups? ", part)]
     return [n for n in names if gemmi.find_spacegroup_by_name(n)]
+
+
+def strong_by_image(find_spots_log: str) -> dict[int, float | None]:
+    """The strong pixels `dials.find_spots` found on each image."""
+    found = re.findall(r"^Found (\d+) strong pixels on image (\d+)", find_spots_log, re.M)
+    return {int(image): float(n) for n, image in found}
+
+
+def _rows(text: str) -> tuple[list[str], list[list[str]]]:
+    """The first table DIALS drew in the text: its headings, each on one line, and rows."""
+    head: list[list[str]] = []
+    rows: list[list[str]] = []
+    rules = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if re.match(r"[+|]-", line):
+            rules += 1
+            if rules == 3:
+                break
+        elif rules and line.startswith("|"):
+            (head if rules == 1 else rows).append([c.strip() for c in line.strip("|").split("|")])
+        elif rules:
+            break
+    if not head:
+        return [], []
+    return [" ".join(filter(None, parts)) for parts in zip(*head, strict=True)], rows
+
+
+BY_IMAGE = {"i_over_sigma": "I/sigI (prf)", "profile_cc": "CC prf", "rmsd": "RMSD XY"}
+
+
+def integrated_by_image(integrate_log: str) -> dict[str, dict[int, float | None]]:
+    """From the last "Summary vs image number" of `dials.integrate`: the mean I/σ(I) and
+    correlation of the profiles fitted on each image, and how far, in pixels, its spots
+    are from where they were predicted. An image with none fitted has none of these."""
+    start = integrate_log.rfind("Summary vs image number")
+    names, rows = _rows(integrate_log[start:]) if start >= 0 else ([], [])
+    out: dict[str, dict[int, float | None]] = {k: {} for k in BY_IMAGE}
+    for values in rows:
+        row = dict(zip(names, values, strict=True))
+        if row["ID"] != rows[0][names.index("ID")]:
+            continue  # another crystal on the same images
+        for key, name in BY_IMAGE.items():
+            fitted = _number(row["# prf"])
+            out[key][int(row["Image"])] = _number(row[name]) if fitted else None
+    return out
+
+
+def _axis(op: gemmi.Op, best: gemmi.Op, least: gemmi.Op) -> tuple[int, str]:
+    """An element's order, and its axis in the cell chosen, as "a" or "a−b".
+
+    `op` acts on the coordinates of the least cell; `least` takes the input cell's
+    coordinates to that one's; `best` gives the axes of the cell chosen by the input's.
+    """
+    rotation = np.array(op.rot) / op.DEN
+    rotation = rotation * round(float(np.linalg.det(rotation)))
+    order = {3: 1, -1: 2, 0: 3, 1: 4, 2: 6}[round(float(np.trace(rotation)))]
+    # The sum of its powers takes any direction onto the axis
+    onto = sum(np.linalg.matrix_power(rotation, n) for n in range(order))
+    along = max(onto.T, key=lambda v: abs(v).sum())
+    along = np.linalg.inv(np.array(least.rot) / least.DEN) @ along
+    along = np.linalg.inv((np.array(best.rot) / best.DEN).T) @ along
+    along = along / min(abs(v) for v in along if abs(v) > 1e-6)
+    steps = [round(float(v)) for v in along]
+    if next(v for v in steps if v) < 0:
+        steps = [-v for v in steps]
+    said = ""
+    for n, name in zip(steps, "abc", strict=True):
+        if n:
+            said += ("−" if n < 0 else "+" if said else "") + (str(abs(n)) if abs(n) > 1 else "")
+            said += name
+    return order, said
+
+
+def _to_least(symmetry_json: dict) -> gemmi.Op:
+    """What takes the input cell's coordinates to the least cell's. DIALS gives it for each
+    dataset, in a list, and as the new axes ("a,b,c"), not as coordinates ("x,y,z")."""
+    given = symmetry_json["cb_op_inp_min"]
+    text = given if isinstance(given, str) else given[0]
+    op = gemmi.Op(text)
+    if "a" not in text:
+        return op
+    op = op.inverse()
+    op.rot = op.transposed_rot()
+    return op
+
+
+def read_elements(symmetry_json: dict) -> list[dict]:
+    """How well each symmetry element of the lattice is seen in the data."""
+    least = _to_least(symmetry_json)
+    best = gemmi.Op(symmetry_json["subgroup_scores"][0]["cb_op"])
+    out = []
+    for score in symmetry_json["sym_op_scores"]:
+        op = gemmi.Op(score["operator"])
+        if op == gemmi.Op("x,y,z"):
+            continue
+        order, along = _axis(op, best, least)
+        out.append(
+            {
+                "element": f"{order}-fold {along}",
+                "cc": round(score["cc"], 3),
+                "z_cc": round(score["z_cc"], 2),
+                "present": score["likelihood"] > LIKELY,
+            }
+        )
+    return out
+
+
+def read_screw_axes(log: str) -> list[dict]:
+    """DIALS's table of systematic absences, from the log of `dials.merge` or
+    `dials.symmetry`: the mean I/σ(I) of the reflections each screw axis leaves present
+    and of those it makes absent, and its score, 1 for an axis that is there."""
+    start = re.search(r"^\+-.*\n\|\s*Screw axis ", log, re.M)
+    names, rows = _rows(log[start.start() :]) if start else ([], [])
+    out = []
+    for values in rows:
+        row = dict(zip(names, values, strict=True))
+        named = re.fullmatch(r"(\d)(\d)(\w)", row["Screw axis"])
+        out.append(
+            {
+                "axis": screw_axis(*named.groups()) if named else row["Screw axis"],
+                "present": _number(row["<I/sig> present"]),
+                "absent": _number(row["<I/sig> absent"]),
+                "score": _number(row["Score"]),
+            }
+        )
+    return out
 
 
 def read_table(text: str) -> dict[str, list[float | None]]:
