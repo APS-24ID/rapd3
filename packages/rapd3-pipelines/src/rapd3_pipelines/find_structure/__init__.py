@@ -1,6 +1,6 @@
 """`find-structure`: whether a crystal nobody has named is a structure already solved.
 
-It answers `assess` (ADR 0028). The hub gives it a reduction's merged data and the
+It answers `assess` (ADR 0030). The hub gives it a reduction's merged data and the
 structures whose cell and symmetry are the crystal's: PDB entries, or models refined
 earlier on the same group's data. Half of the PDB's crystals share a cell with something
 unrelated, so each is compared with the data's intensities, where it lies in its own

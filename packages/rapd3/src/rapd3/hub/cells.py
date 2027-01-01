@@ -1,4 +1,4 @@
-"""The cells of every crystal in the PDB, in a table the hub keeps (ADR 0028).
+"""The cells of every crystal in the PDB, in a table the hub keeps (ADR 0030).
 
 It is made from two public lists, each fetched whole, so that making it tells nobody
 anything: the wwPDB's `crystal.idx`, with each entry's cell and space group, and RCSB's

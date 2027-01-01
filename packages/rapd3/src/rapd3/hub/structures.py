@@ -1,4 +1,4 @@
-"""Finding structures a crystal may be: the part of it that is the hub's (ADR 0028).
+"""Finding structures a crystal may be: the part of it that is the hub's (ADR 0030).
 
 A planner rule never calls another system (ADR 0004), so it asks here, and an event
 answers it. `structures.asked` says for which reduction; `structures.found` lists the

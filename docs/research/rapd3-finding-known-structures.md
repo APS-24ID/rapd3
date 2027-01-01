@@ -1,6 +1,6 @@
 # rapd3: finding a known structure when nobody has named the target
 
-*Written 2026-12-31 for the maintainer. It follows ADR 0027, which runs DIMPLE and sherd on crystals a site lists itself (`fit-known-target`). The question here: when a dataset has been reduced and no person has named its target, how should rapd3 look for a common or already solved structure, so that sherd and DIMPLE can run on it? The first two tiers were built from it the same day, as ADR 0028 says; where the two differ, the ADR is right. Each statement is marked **measured** (by me, section 4), **cited** (with its link) or **inference** (mine).*
+*Written 2026-12-31 for the maintainer. It follows ADR 0027, which runs DIMPLE and sherd on crystals a site lists itself (`fit-known-target`). The question here: when a dataset has been reduced and no person has named its target, how should rapd3 look for a common or already solved structure, so that sherd and DIMPLE can run on it? The first two tiers were built from it the same day, as ADR 0030 says; where the two differ, the ADR is right. Each statement is marked **measured** (by me, section 4), **cited** (with its link) or **inference** (mine).*
 
 ## 1. Recommendation
 

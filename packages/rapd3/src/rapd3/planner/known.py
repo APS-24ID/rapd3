@@ -1,4 +1,4 @@
-"""Two rules for a crystal nobody has named (ADR 0028).
+"""Two rules for a crystal nobody has named (ADR 0030).
 
 `find-known-structure` has the structures it may be compared with the data. When a
 standard reduction succeeds and no model is to be placed in it, it proposes a

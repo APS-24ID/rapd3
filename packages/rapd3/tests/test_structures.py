@@ -1,5 +1,5 @@
 """Finding known structures: the table of cells, the hub's fetching, the rules, and what
-a dataset's page says (ADR 0028)."""
+a dataset's page says (ADR 0030)."""
 
 import gzip
 import json

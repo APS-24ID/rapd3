@@ -238,7 +238,7 @@ class ProcessingJob(JobOut):
 
 
 class KnownStructureOut(Out):
-    """A structure already solved that the crystal seems to be (ADR 0028)."""
+    """A structure already solved that the crystal seems to be (ADR 0030)."""
 
     confirmed: bool = Field(description="whether its model, placed and refined, fits the data")
     source: str = Field(description="pdb: a PDB entry; own: the group's own earlier model")

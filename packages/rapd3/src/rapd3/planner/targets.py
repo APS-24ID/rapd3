@@ -9,7 +9,7 @@ recognised all the same.
 It is for crystals nobody has said anything about. Where the dataset's project holds a
 model, someone has said what the crystal is, and `dimple-after-reduce` places theirs.
 Where the group has a model of its own from an earlier dataset of such a crystal,
-`find-known-structure` tries that first, and this rule waits for its answer (ADR 0028).
+`find-known-structure` tries that first, and this rule waits for its answer (ADR 0030).
 """
 
 import math

@@ -153,7 +153,7 @@ sherd does what DIMPLE does, by its own methods, and runs beside it to be compar
 ## `find-structure` (pipeline, question `assess`, summary `assess/1`)
 
 Whether a crystal is a structure already solved, asked of its merged intensities (ADR
-0028). The hub gives it the candidates: `rapd3`'s README says where they come from.
+0030). The hub gives it the candidates: `rapd3`'s README says where they come from.
 
 - It takes a result's `merged` file and any number of models, as `candidate.1`,
   `candidate.2` and so on, with what is known of each in the setting `candidates`.

@@ -2622,7 +2622,7 @@ export interface components {
         };
         /**
          * KnownStructureOut
-         * @description A structure already solved that the crystal seems to be (ADR 0028).
+         * @description A structure already solved that the crystal seems to be (ADR 0030).
          */
         KnownStructureOut: {
             /**

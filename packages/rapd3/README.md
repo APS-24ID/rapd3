@@ -280,7 +280,7 @@ Each edge may differ by 2% (`within = 0.02`) and each angle by 2°. A dataset wh
 project holds a model is left to `dimple-after-reduce`.
 
 **Crystals nobody has named.** `find-known-structure` looks for a structure already solved
-of the same cell and symmetry (ADR 0028): first among the models refined earlier on the
+of the same cell and symmetry (ADR 0030): first among the models refined earlier on the
 same group's data, then in the PDB. A worker with `rapd3-pipelines` compares them with the
 data (`find-structure`), and `fit-found-structure` has sherd fit the one found, so some
 worker must take `sherd-place`. The dataset's page then says "Already published", with the

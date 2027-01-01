@@ -350,7 +350,7 @@ class Candidate(Model):
 
 
 class KnownStructure(Model):
-    """A search for a structure already solved that is this crystal's (ADR 0028)."""
+    """A search for a structure already solved that is this crystal's (ADR 0030)."""
 
     looked_in: Literal["own", "table", "search"] = Field(
         description="own: the group's earlier results; table: the site's table of PDB cells; "

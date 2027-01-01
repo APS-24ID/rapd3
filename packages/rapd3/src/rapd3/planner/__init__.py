@@ -30,7 +30,7 @@ from pydantic import ValidationError
 log = logging.getLogger(__name__)
 
 ENTRY_POINTS = "rapd3.rules"
-# The rule that looks for known structures, and the pipeline it proposes (ADR 0028)
+# The rule that looks for known structures, and the pipeline it proposes (ADR 0030)
 FINDS, FIND_PIPELINE = "find-known-structure", "find-structure"
 
 
