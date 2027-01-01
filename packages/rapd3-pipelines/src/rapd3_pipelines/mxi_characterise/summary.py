@@ -1,14 +1,17 @@
 """The `characterise/1` summary, from mxi's files for each wedge."""
 
 import math
+from collections.abc import Sequence
 from pathlib import Path
 
 import h5py
 import hdf5plugin  # noqa: F401  (registers the filters mxi's files are written with)
 import numpy as np
 
+from rapd3_pipelines import plots
 from rapd3_pipelines.mxi_characterise.lattice import Fit, lattices
 from rapd3_pipelines.mxi_characterise.wedges import Wedge, image_numbers
+from rapd3_pipelines.wrappers.mxi import read_summary
 
 INDEXED = 1 << 2  # DIALS's reflection flag, which mxi keeps
 
@@ -92,3 +95,82 @@ def resolution_estimate(index_step: dict) -> dict | None:
     if d is None or not math.isfinite(d) or d <= 0:
         return None
     return {"d": round(float(d), 2), "method": RESOLUTION_METHOD}
+
+
+SHELLS = 10  # as many as mxi prints; it records its table in finer ones
+
+
+def spots_by_resolution(find_step: dict) -> list[tuple[float, float, int]]:
+    """mxi find's table: each shell's limits, in 1/d², of equal steps, and its spots."""
+    t = find_step["spots_by_resolution"]
+    rows = list(zip(t["d_max"], t["d_min"], t["spots"], strict=True))
+    if not rows:
+        return []
+    every = -(-len(rows) // SHELLS)
+    out = []
+    for i in range(0, len(rows), every):
+        part = rows[i : i + every]
+        # The first has no lower limit, which mxi writes as 0 Å
+        low = 1 / part[0][0] ** 2 if part[0][0] else 0.0
+        out.append((low, 1 / part[-1][1] ** 2, sum(int(n) for _, _, n in part)))
+    return out
+
+
+def blocks(
+    strong: list[Path],
+    wedges: list[Wedge],
+    numbers: list[list[int]],
+    longer: dict[int, tuple[float, float, float]],
+    pictures: Sequence[dict] = (),
+) -> list[dict]:
+    """What the summary does not hold: what mxi found that a person should see, the images
+    (`pictures`, made already), and the spots by resolution, a line for each wedge.
+    `longer`: by wedge, the longest cell edge that had to be allowed to index it, and the
+    fraction indexed before and with it."""
+
+    def step(k: int) -> dict:
+        steps = [x for x in read_summary(strong[k]) if x.get("program") == "mxi_find"]
+        return steps[-1] if steps else {}
+
+    def named(k: int) -> str:
+        first, last = numbers[k][0], numbers[k][-1]
+        return f"Image {first}" if first == last else f"Images {first}–{last}"
+
+    def by_resolution():
+        traces, d_min = [], []
+        for k, wedge in enumerate(wedges):
+            found = step(k)
+            shells = spots_by_resolution(found) if found.get("spots_by_resolution") else []
+            if not shells:
+                continue
+            d_min.append(shells[-1][1] ** -0.5)
+            traces.append(
+                {
+                    "name": f"{named(k)}, {wedge.start % 360:g}°",
+                    "x": [round((low + high) / 2, 5) for low, high, _ in shells],
+                    "y": [n for *_, n in shells],
+                    "mode": "lines+markers",
+                }
+            )
+        if not traces:
+            return None
+        axis = plots.resolution_axis(min(d_min))
+        return plots.plot("Spots by resolution", axis, "Spots in the shell", traces)
+
+    def ice():
+        for k in range(len(strong)):
+            if rings := step(k).get("ice_rings"):
+                have = "has" if len(numbers[k]) == 1 else "have"
+                at = ", ".join(f"{d:.2f}" for d in rings)
+                yield f"{named(k)} {have} spots crowding {at} Å, where ice diffracts."
+
+    def remarks():
+        said = list(ice())
+        for k, (edge, before, after) in sorted(longer.items()):
+            said.append(
+                f"{named(k)} indexed only once cell edges up to {edge:g} Å were allowed: "
+                f"{after:.0%} of the spots, and {before:.0%} before."
+            )
+        return plots.noticing(said)
+
+    return plots.gather(remarks, *(lambda p=p: p for p in pictures), by_resolution)

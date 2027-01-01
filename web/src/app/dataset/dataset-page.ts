@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -12,21 +13,23 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import type { Dataset, HubEvent, ProcessingJob } from '../api/client';
+import type { Dataset, HubEvent, KnownStructure, ProcessingJob } from '../api/client';
 import { integrations } from '../compare/compare';
-import { between, clock, dateTime, fileName, fixed, images, seconds } from '../format';
+import { between, clock, dateTime, fileName, images, seconds } from '../format';
 import { HUB, LiveMark, OPEN_STREAM } from '../hub';
 import type { EventStream } from '../live/stream';
 import { masterKey } from '../datasets/datasets-state';
 import { DatasetPictures } from '../timeline/dataset-pictures';
+import { PICTURES, pictureJobOf } from '../result/fit-pictures';
+import { besideName, programName } from '../ui/programs';
 import { StateChip } from '../ui/state-chip';
+import { carded, curvesEnd } from './card';
 import {
   DATASET_KINDS,
   type DatasetState,
   FINAL_STATES,
   apply,
   fromRead,
-  knownText,
   stepsOf,
   related,
   waitsForLabel,
@@ -34,6 +37,7 @@ import {
   withFigures,
 } from './dataset-state';
 import { PartialFigures } from './partial-figures';
+import { ResultCard } from './result-card';
 
 /**
  * A dataset and its processing, live (web design, 5.4): first the state, then the
@@ -42,7 +46,7 @@ import { PartialFigures } from './partial-figures';
 @Component({
   selector: 'r-dataset-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, StateChip, PartialFigures, DatasetPictures],
+  imports: [NgTemplateOutlet, RouterLink, StateChip, PartialFigures, DatasetPictures, ResultCard],
   template: `
     <main>
       <p class="crumb"><a routerLink="/datasets">Datasets</a> › {{ title() }}</p>
@@ -75,12 +79,6 @@ import { PartialFigures } from './partial-figures';
 
         <r-dataset-pictures [datasetId]="s.dataset.dataset_id" [called]="title()" [state]="s.dataset.state" />
 
-        @if (s.known; as k) {
-          <p class="note" role="status">
-            <b>{{ known(k) }}</b> · <a [routerLink]="['/results', k.result_id]">how it was found</a>
-          </p>
-        }
-
         @if (relatives(); as rel) {
           <section class="card" [attr.aria-label]="rel.title">
             <h2>{{ rel.title }}</h2>
@@ -105,112 +103,101 @@ import { PartialFigures } from './partial-figures';
         @if (compared() > 1) {
           <p style="margin: 14px 0 0"><a class="btn" [routerLink]="['/datasets', id(), 'compare']">Compare its {{ compared() }} integrations</a></p>
         }
-        <div class="g2">
-          @for (job of s.jobs; track job.job_id) {
+        <div class="cards">
+          @for (job of cards(); track job.job_id) {
             <section class="card" [attr.aria-label]="job.pipeline">
               <div class="hd">
                 <h2>
-                  {{ job.pipeline }}
-                  @if (job.standard) {
-                    <span class="sub" style="font-weight: 400">standard</span>
-                  }
+                  {{ program(job.pipeline) }}&ngsp;@if (job.standard) {<span class="chip tag">standard</span>&ngsp;}
+                  <span class="sub pipe">{{ beside(job.pipeline) }}</span>
                 </h2>
                 <r-state [state]="job.state" [label]="stateLabel(job)" />
               </div>
-              <p class="sub" style="margin: -4px 0 8px">
-                @if (job.worker) {
-                  {{ job.worker }} ·
-                }
-                attempt {{ job.attempt }} · queued {{ time(job.queued_at) }}
-                @if (job.started_at) {
-                  · started {{ time(job.started_at) }}
-                }
-                @if (job.ended_at) {
-                  · ended {{ time(job.ended_at) }}
-                }
-              </p>
-
-              @if (job.state === 'queued') {
-                @if (waitsFor(job); as w) {
-                  <p class="sub">Waits for {{ w }}.</p>
-                }
-                @if (waitingMessage(job); as m) {
-                  <p class="note">{{ m }}</p>
-                }
-              }
-
-              @if (steps(job); as list) {
-                @if (list.length || job.state === 'running') {
-                  <ol class="steps">
-                    @for (st of list; track st.at) {
-                      <li>
-                        <span class="w"><r-state state="succeeded" label="done" /></span>
-                        <b>{{ st.step }}</b>
-                        <span class="s">
-                          @if (st.problem) {
-                            <span class="problem">{{ st.problem }}</span>
-                          }
-                        </span>
-                        <span class="n">{{ secs(st.seconds) }}</span>
-                      </li>
-                    }
-                    @if (job.state === 'running') {
-                      <li>
-                        <span class="w"><r-state state="running" label="running" /></span>
-                        <b>{{ list.length ? 'next step' : 'first step' }}</b>
-                        <span class="s">on {{ job.worker }}</span>
-                        <span class="n">{{ secs(sinceLast(job, list)) }}…</span>
-                      </li>
-                    }
-                  </ol>
-                }
-              }
-
-              @if (job.state === 'running' || job.state === 'queued') {
-                <r-partial-figures [partial]="job.partial" [step]="job.step" />
-              }
-
-              @if (job.reason && job.state !== 'succeeded') {
-                <p class="note">{{ job.reason }}</p>
-              }
-
-              @if (job.result; as r) {
-                @if (r.superseded_by) {
-                  <p class="note problem">This result was wrong. <a [routerLink]="['/results', r.superseded_by]">Another</a> corrects it.</p>
-                }
-                @if (r.outcome === 'negative') {
-                  <p class="note">{{ r.negative_message ?? r.negative_reason }}</p>
-                } @else if (r.lattice) {
-                  <div class="kf">
-                    <div><b>{{ r.lattice }}</b><span>lattice</span></div>
-                  </div>
-                } @else if (r.r_free != null) {
-                  <div class="kf">
-                    <div><b>{{ num(r.r_free, 3) }}</b><span>R-free</span></div>
-                  </div>
-                } @else if (r.space_group || r.d_high != null) {
-                  <div class="kf">
-                    @if (r.space_group) {
-                      <div><b>{{ r.space_group }}</b><span>space group</span></div>
-                    }
-                    @if (r.d_high != null) {
-                      <div><b>{{ num(r.d_high, 2) }} Å</b><span>resolution</span></div>
-                    }
-                    @if (r.percent_possible != null) {
-                      <div><b>{{ num(r.percent_possible, 1) }}%</b><span>completeness</span></div>
-                    }
-                  </div>
-                }
-                <p style="margin: 10px 0 0">
-                  <a [routerLink]="['/results', r.result_id]">{{ r.outcome === 'negative' ? 'Negative result' : 'Result' }}</a>
-                  @if (job.used_by.length) {
-                    <span class="sub"> · used by {{ usedBy(job) }}</span>
-                  }
-                </p>
+              @if (job.state === 'succeeded' && job.result_id) {
+                <r-result-card [id]="job.result_id" [job]="job" [to]="curvesEnd()" [pictures]="pictures(job)" [known]="known(job)">
+                  <details>
+                    <summary>How it ran</summary>
+                    <ng-container [ngTemplateOutlet]="ran" [ngTemplateOutletContext]="{ $implicit: job }" />
+                  </details>
+                </r-result-card>
+              } @else {
+                <ng-container [ngTemplateOutlet]="ran" [ngTemplateOutletContext]="{ $implicit: job }" />
               }
             </section>
           }
         </div>
+
+        <ng-template #ran let-job>
+          <p class="sub times">
+            @if (job.worker) {
+              {{ job.worker }} ·
+            }
+            attempt {{ job.attempt }} · queued {{ time(job.queued_at) }}
+            @if (job.started_at) {
+              · started {{ time(job.started_at) }}
+            }
+            @if (job.ended_at) {
+              · ended {{ time(job.ended_at) }}
+            }
+          </p>
+
+          @if (job.state === 'queued') {
+            @if (waitsFor(job); as w) {
+              <p class="sub">Waits for {{ w }}.</p>
+            }
+            @if (waitingMessage(job); as m) {
+              <p class="note">{{ m }}</p>
+            }
+          }
+
+          @if (steps(job); as list) {
+            @if (list.length || job.state === 'running') {
+              <ol class="steps">
+                @for (st of list; track st.at) {
+                  <li>
+                    <span class="w"><r-state state="succeeded" label="done" /></span>
+                    <b>{{ st.step }}</b>
+                    <span class="s">
+                      @if (st.problem) {
+                        <span class="problem">{{ st.problem }}</span>
+                      }
+                    </span>
+                    <span class="n">{{ secs(st.seconds) }}</span>
+                  </li>
+                }
+                @if (job.state === 'running') {
+                  <li>
+                    <span class="w"><r-state state="running" label="running" /></span>
+                    <b>{{ list.length ? 'next step' : 'first step' }}</b>
+                    <span class="s">on {{ job.worker }}</span>
+                    <span class="n">{{ secs(sinceLast(job, list)) }}…</span>
+                  </li>
+                }
+              </ol>
+            }
+          }
+
+          @if (job.state === 'running' || job.state === 'queued') {
+            <r-partial-figures [partial]="job.partial" [step]="job.step" />
+          }
+
+          @if (job.reason && job.state !== 'succeeded') {
+            <p class="note">{{ job.reason }}</p>
+          }
+
+          @if (job.state !== 'succeeded' && job.result; as r) {
+            @if (r.superseded_by) {
+              <p class="note problem">This result was wrong. <a [routerLink]="['/results', r.superseded_by]">Another</a> corrects it.</p>
+            }
+            @if (r.outcome === 'negative') {
+              <p class="note">{{ r.negative_message ?? r.negative_reason }}</p>
+            }
+            <p class="to"><a [routerLink]="['/results', r.result_id]">{{ r.outcome === 'negative' ? 'Negative result' : 'Result' }}</a></p>
+          }
+          @if (usedBy(job); as by) {
+            <p class="sub to">Used by {{ by }}.</p>
+          }
+        </ng-template>
 
         <section class="card">
           <div class="hd">
@@ -239,6 +226,16 @@ import { PartialFigures } from './partial-figures';
       }
     </main>
   `,
+  styles: `
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; margin-top: 14px; }
+    .cards .card { margin: 0; display: flex; flex-direction: column; }
+    .cards h2 { margin: 0; }
+    .pipe { font-weight: 400; font-size: 12px; margin-left: 4px; }
+    .times { margin: 4px 0 8px; }
+    .to { margin: 10px 0 0; }
+    details { margin-top: 10px; font-size: 13px; }
+    summary { cursor: pointer; color: var(--link); }
+  `,
 })
 export class DatasetPage {
   readonly id = input.required<string>();
@@ -262,15 +259,17 @@ export class DatasetPage {
     return s ? fileName(masterKey(s.dataset)) || 'Dataset' : 'Dataset';
   });
   protected readonly compared = computed(() => integrations(this.state()?.jobs ?? []).length);
+  protected readonly cards = computed(() => carded(this.state()?.jobs ?? []));
+  protected readonly curvesEnd = computed(() => curvesEnd(this.state()?.jobs ?? []));
   protected readonly newestFirst = computed(() => [...(this.state()?.events ?? [])].reverse());
 
   protected readonly time = clock;
   protected readonly when = dateTime;
   protected readonly range = images;
   protected readonly secs = seconds;
-  protected readonly num = fixed;
+  protected readonly program = programName;
+  protected readonly beside = besideName;
   protected readonly wedges = wedgesText;
-  protected readonly known = knownText;
   protected readonly nameOf = (d: Dataset) => fileName(masterKey(d)) || d.dataset_id;
 
   constructor() {
@@ -315,9 +314,24 @@ export class DatasetPage {
     return typeof w?.message === 'string' ? w.message : null;
   }
 
+  /** The job that draws a fit's pictures. */
+  protected pictures(job: ProcessingJob): ProcessingJob | null {
+    return job.question === 'fit-ligand' ? pictureJobOf(this.state()?.jobs ?? [], job.job_id) : null;
+  }
+
+  /** What the hub says of a known structure, for the card of the search that found it. */
+  protected known(job: ProcessingJob): KnownStructure | null {
+    const k = this.state()?.known;
+    return k && k.result_id === job.result_id ? k : null;
+  }
+
   protected usedBy(job: ProcessingJob): string {
     const jobs = this.state()?.jobs ?? [];
-    return job.used_by.map((id) => jobs.find((j) => j.job_id === id)?.pipeline ?? id).join(', ');
+    return job.used_by
+      .map((id) => jobs.find((j) => j.job_id === id))
+      .filter((j) => j && j.question !== PICTURES) // the card speaks of its pictures itself
+      .map((j) => programName(j!.pipeline))
+      .join(', ');
   }
 
   protected detail(e: HubEvent): string {
@@ -375,7 +389,7 @@ export class DatasetPage {
     try {
       const { data } = await this.hub.processing(id);
       const job = data.jobs.find((j) => j.job_id === jobId);
-      if (job) this.state.update((s) => (s ? withFigures(s, jobId, job.result, data.known_structure ?? null) : s));
+      if (job) this.state.update((s) => (s ? withFigures(s, jobId, job.result, job.inputs, data.known_structure ?? null) : s));
     } catch {
       // the figures stay unshown; the result's link is there
     }

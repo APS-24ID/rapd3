@@ -110,17 +110,16 @@ const SYSTEMS: Record<string, string> = {
   c: 'cubic',
 };
 const CENTRING: Record<string, string> = {
-  P: 'primitive',
+  P: 'Primitive',
   C: 'C-centred',
-  I: 'body-centred',
-  F: 'face-centred',
-  R: 'rhombohedral',
+  I: 'Body-centred',
+  F: 'Face-centred',
 };
 
-/** "tP" in words: "tetragonal primitive"; hR is "rhombohedral". */
-export function latticeWords(lattice: string): string {
-  if (lattice === 'hR') return 'rhombohedral';
+/** "tP" in words: "Primitive tetragonal"; hR is "Rhombohedral". */
+export function latticeName(lattice: string): string {
+  if (lattice === 'hR') return 'Rhombohedral';
   const system = SYSTEMS[lattice[0]];
   const centring = CENTRING[lattice[1]];
-  return system && centring ? `${system} ${centring}` : lattice;
+  return system && centring ? `${centring} ${system}` : lattice;
 }

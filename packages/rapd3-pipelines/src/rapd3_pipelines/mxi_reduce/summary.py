@@ -6,6 +6,8 @@ recorded from real runs.
 
 from typing import Any
 
+from rapd3_pipelines import plots
+from rapd3_pipelines.plots import binned
 from rapd3_pipelines.reduction import isa, no_signal  # noqa: F401
 from rapd3_pipelines.reduction import space_group as _space_group
 
@@ -200,37 +202,6 @@ def reduce_summary(
     }
 
 
-POINTS = 360  # the most points a plot by image takes, as mxi's report bins by the degree
-
-
-def _binned(values: list, first: int, points: int = POINTS) -> tuple[list, list]:
-    """Image numbers and the mean of each bin, for a value given image by image."""
-    n = len(values)
-    width = max(1, -(-n // points))
-    xs, ys = [], []
-    for start in range(0, n, width):
-        part = [v for v in values[start : start + width] if v is not None]
-        if part:
-            xs.append(first + start + (min(width, n - start) - 1) / 2)
-            ys.append(round(sum(part) / len(part), 3))
-    return xs, ys
-
-
-def _by_image(title: str, ytitle: str, traces: list[dict], *, ymin: float | None = 0) -> dict:
-    yaxis: dict = {"title": {"text": ytitle}}
-    if ymin is not None:
-        top = max((y for t in traces for y in t["y"] if y is not None), default=1)
-        yaxis["range"] = [ymin, top * 1.05 if top > 0 else 1]
-    return {
-        "type": "plot",
-        "title": title,
-        "figure": {
-            "data": [{"type": "scatter", "mode": "lines", **t} for t in traces],
-            "layout": {"xaxis": {"title": {"text": "Image"}}, "yaxis": yaxis},
-        },
-    }
-
-
 def _named(traces: list[dict], sweeps: int) -> list[dict]:
     """Each trace named by its sweep, where there is more than one."""
     return [t if sweeps > 1 else {k: v for k, v in t.items() if k != "name"} for t in traces]
@@ -251,10 +222,10 @@ def blocks(steps: Steps, by_image: list[dict] | None = None) -> list[dict]:
     firsts = find.get("first_image") or [1] * len(per_image)
     traces = []
     for n, (spots, first) in enumerate(zip(per_image, firsts, strict=False)):
-        x, y = _binned(list(spots), int(first))
+        x, y = binned(list(spots), int(first))
         traces.append({"name": f"Sweep {n + 1}", "x": x, "y": y})
     if traces:
-        out.append(_by_image("Spots by image", "Spots", _named(traces, len(traces))))
+        out.append(plots.by_image("Spots by image", "Spots", _named(traces, len(traces))))
     sweeps = by_image or []
     if sweeps:
         scale = [
@@ -265,9 +236,11 @@ def blocks(steps: Steps, by_image: list[dict] | None = None) -> list[dict]:
             {"name": f"Sweep {n + 1}", "x": w["image"], "y": w["i_over_sigma"]}
             for n, w in enumerate(sweeps)
         ]
-        out.append(_by_image("Scale by image", "Mean inverse scale", _named(scale, len(scale))))
         out.append(
-            _by_image("I/σ(I) by image", "Mean I/σ(I), unmerged", _named(isigma, len(isigma)))
+            plots.by_image("Scale by image", "Mean inverse scale", _named(scale, len(scale)))
+        )
+        out.append(
+            plots.by_image("I/σ(I) by image", "Mean I/σ(I), unmerged", _named(isigma, len(isigma)))
         )
     refine = step(steps, "refine") or {}
     cells = refine.get("cell_over_scan") or []
@@ -282,5 +255,5 @@ def blocks(steps: Steps, by_image: list[dict] | None = None) -> list[dict]:
                 traces.append({"name": f"{k} ({mean:.2f} Å)", "x": c["image"], "y": change})
         if traces:
             title, ytitle = "Cell over the scan", "Change from the mean (%)"
-            out.append(_by_image(title, ytitle, traces, ymin=None))
+            out.append(plots.by_image(title, ytitle, traces, ymin=None))
     return out

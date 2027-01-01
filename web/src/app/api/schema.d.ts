@@ -319,6 +319,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/{result_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Result Summary
+         * @description What a card shows of a result: its summary and programs, without the display
+         *     blocks, which can be many times larger.
+         */
+        get: operations["result_summary_api_v1_results__result_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{result_id}/files/{name}": {
         parameters: {
             query?: never;
@@ -3574,6 +3595,13 @@ export interface components {
              */
             next: string | null;
         };
+        /** ProgramUsed */
+        ProgramUsed: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string | null;
+        };
         /** ProjectEdit */
         ProjectEdit: {
             /** Group Id */
@@ -4031,6 +4059,26 @@ export interface components {
              * @description the result that corrects this one
              */
             superseded_by: string | null;
+        };
+        /**
+         * ResultSummary
+         * @description A result without its display blocks, files and provenance.
+         */
+        ResultSummary: {
+            /** Result Id */
+            result_id: string;
+            /** Question */
+            question: string;
+            /** Outcome */
+            outcome: string;
+            /** Summary Version */
+            summary_version: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Programs */
+            programs: components["schemas"]["ProgramUsed"][];
         };
         /**
          * Row
@@ -5304,6 +5352,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultContext"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    result_summary_api_v1_results__result_id__summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultSummary"];
                 };
             };
             /** @description Validation Error */

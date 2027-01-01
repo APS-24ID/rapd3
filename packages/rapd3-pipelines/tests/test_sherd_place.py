@@ -13,8 +13,9 @@ from rapd3.contract.summaries import validate_summary
 from rapd3.runner.job import run_job
 from rapd3_pipelines.dimple_refine.free_set import flagged, prepare
 from rapd3_pipelines.sherd_place import SherdPlace
+from rapd3_pipelines.sherd_place.summary import blocks
 from rapd3_pipelines.wrappers import dimple as dimple_wrapper
-from rapd3_pipelines.wrappers.sherd import Sherd, installed_version
+from rapd3_pipelines.wrappers.sherd import Sherd, SherdRun, installed_version
 
 DATA = Path(__file__).with_name("data")
 MXI_JOB = "6b1f80000000000000000001"
@@ -98,25 +99,46 @@ def test_a_model_is_placed_and_the_summary_is_as_dimple_s(tmp_path, fake_sherd):
     assert (r["rmsd_bonds"], r["d_high"], r["cycles"]) == (0.012, 1.5, 10)
     assert r.get("rmsd_angles") is None  # NaN in the report
     assert (r["program"], r["version"]) == ("servalcat", "0.4.142")
-    assert s["free_set"] == {"kind": "fresh"} and s["extras"] == {"sherd.status": "ok"}
+    assert s["free_set"] == {"kind": "fresh"} and s["extras"]["sherd.status"] == "ok"
     # By electrons, as the contract orders blobs; sherd's own order is in the table.
     assert [b["score"] for b in s["blobs"]] == [40.0, 15.4]
+    # What sherd says of each, in the blobs' order, not its own
+    assert s["extras"]["sherd.looks_like"] == ["protein missing from the model", "ligand-sized"]
     assert s["blobs"][1]["nearest"][0]["name"] == "SER"
     assert s["blobs"][1]["peak_sigma"] > 2 * s["blobs"][0]["peak_sigma"]
     roles = {f["role"] for f in done.document["files"]}
     assert roles == {"model", "map_coefficients", "log", "report"}
-    table, removed, viewer = done.document["blocks"]
+    fits, by_cycle, table, removed, viewer = done.document["blocks"]
+    items = {i["label"]: i["value"] for i in fits["items"]}
+    assert fits["title"] == "Does the model fit?"
+    assert items["sherd's verdict"] == "trusts the model"
+    assert items["Chain A, correlation with its density"] == 0.98
+    assert items["Restraints broken"] == "9 angles, 1 torsion; the worst at LYS A163"
+    assert items["Twinning"] == "not suspected"
+    assert by_cycle["figure"]["data"][0]["y"] == [0.25, 0.2, 0.18]
+    columns = [c["label"] for c in table["columns"]]
+    assert columns[6:] == ["Anomalous (Z)", "Volume", "Nearest", "Distance to it"]
+    assert table["rows"][0][6:] == [1.3, 37.7, "A 36(SER)", 2.8]
     assert [row[0] for row in table["rows"]] == ["ligand-sized", "protein missing from the model"]
     assert removed["text"] == "A 301 TLA" and viewer["type"] == "viewer3d"
     (program,) = done.document["provenance"]["execution"]["programs"]
     assert (program["name"], program["version"]) == ("sherd", "0.0.1+fdf77a2")
 
 
+def test_every_site_is_in_the_table_and_a_sparse_report_gives_what_it_can(tmp_path):
+    site = {"label": "minor", "centroid": [1.0, 2.0, -0.01], "peak": [1.0, 2.0, 0.0]}
+    run = SherdRun(tmp_path, {"status": "ok", "sites": [site] * 25})
+    fits, table, viewer = blocks(run)
+    assert [i["label"] for i in fits["items"]] == ["sherd's verdict"]
+    assert len(table["rows"]) == 25 and table["rows"][0][5] == "1.0, 2.0, 0.0"
+    assert viewer["type"] == "viewer3d"
+
+
 def test_a_model_sherd_does_not_trust_is_a_result_that_says_so(tmp_path, fake_sherd, monkeypatch):
     monkeypatch.setenv("FAKE_SHERD_STATUS", "suspect")  # and it exits with 2
     done = _run(tmp_path)
     assert done.outcome == "succeeded", done.problems
-    assert done.document["summary"]["extras"] == {"sherd.status": "suspect"}
+    assert done.document["summary"]["extras"]["sherd.status"] == "suspect"
     first = done.document["blocks"][0]
     assert first["title"] == "sherd does not trust this model"
     assert first["text"] == "chain A does not fit its density"

@@ -25,6 +25,7 @@ import type {
   Read,
   ResultContext,
   ResultDocument,
+  ResultSummary,
   NewShare,
   Sample,
   SaveDraft,
@@ -375,6 +376,16 @@ export class FakeHub implements HubClient {
     return got.context;
   }
 
+  /** What the cards read, by the result's id. */
+  summaries = new Map<string, ResultSummary>();
+
+  async resultSummary(id: string) {
+    this.asked.push(`summary ${id}`);
+    const got = this.summaries.get(id);
+    if (!got) throw new Error(`404: no result ${id}`);
+    return got;
+  }
+
   async resultText(id: string, name: string) {
     this.asked.push(`text ${id} ${name}`);
     const text = this.texts.get(name);
@@ -414,6 +425,13 @@ export class FakeHub implements HubClient {
     this.asked.push(`open ${id}`);
     if (token !== this.sharedToken) throw new HubError(404, 'this link does not work');
     this.cookie = true;
+  }
+
+  async sharedText(id: string, name: string) {
+    this.asked.push(`shared text ${id} ${name}`);
+    const text = this.texts.get(name);
+    if (text === undefined) throw new HubError(404, `no file ${name}`);
+    return text;
   }
 
   async shared(id: string) {

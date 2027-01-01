@@ -223,9 +223,11 @@ The planner (`rapd3.planner`, ADR 0004) tells each rule found by the
 `rapd3.rules` entry point of the hub events it listens for, and queues the jobs
 it proposes as the rule's, `{"kind": "rule", "id": "<name>@<version>"}`, which the
 result's provenance keeps. A rule reads the records through a read-only view
-and keeps no state; one that raises is recorded as a `rule.failed` event. Seven come with
+and keeps no state; one that raises is recorded as a `rule.failed` event. Eight come with
 rapd3: `reduce-when-complete`, `characterise-when-complete`, `dimple-after-reduce`,
-`fit-known-target`, `find-known-structure` and `fit-found-structure` (below), and
+`fit-known-target`, `find-known-structure` and `fit-found-structure` (below),
+`draw-dimple-pictures`, which has a worker with Coot draw DIMPLE's largest sites
+(ADR 0028), and
 `compare-integrations`, which queues the other integrations of a run at priority −10 when
 its standard one ends (ADR 0024), for pipelines some worker takes by name in `--takes`;
 `--min-priority 0` keeps a worker from them;

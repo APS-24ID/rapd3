@@ -349,6 +349,52 @@ export function strategy(): Record<string, unknown> {
   };
 }
 
+/** A model fitted, as `fit-ligand/1` gives it. */
+export function fitSummary(over: Record<string, unknown> = {}): Record<string, unknown> {
+  const blob = (peak_sigma: number, volume: number, number: string) => ({
+    position: [1, 2, 3], peak_sigma, volume, score: peak_sigma, nearest: [{ chain: 'A', number, name: 'SER', distance: 3.1 }],
+  });
+  return {
+    model: { file_name: 'apo.cif', placement: 'rigid_body', program: 'refmac5' },
+    refinement: {
+      r_work: { before: 0.271, after: 0.192 }, r_free: { before: 0.284, after: 0.214 },
+      rmsd_bonds: 0.0113, rmsd_angles: 1.91, d_high: 1.48, cycles: 8, program: 'refmac5', version: '5.8',
+    },
+    free_set: { kind: 'fresh' },
+    blobs: [blob(14.8, 36, '36'), blob(4.7, 20, '41'), blob(4.1, 12, '50'), blob(3.9, 9, '62')],
+    negative: null,
+    ...over,
+  };
+}
+
+export const PICTURE_ID = '6b1f79d65d2ca3a965ae8171';
+
+/** The job that draws pictures of the fit `FIT_ID`. */
+export function pictureJob(over: Partial<ProcessingJob> = {}): ProcessingJob {
+  return job({
+    job_id: '6b1f79d65d2ca3a965ae8172',
+    question: 'picture-fit',
+    pipeline: 'dimple-pictures',
+    standard: false,
+    inputs: [{ as: 'model', kind: 'result', job_id: FIT_ID, role: 'model' }],
+    ...over,
+  });
+}
+
+export function pictureDocument(summary: Record<string, unknown> = {}): ResultDocument {
+  const names = { 'Site 1, view 1': 'one.png', 'Site 2, view 1': 'two.png' };
+  return resultDocument({
+    result_id: PICTURE_ID,
+    question: 'picture-fit',
+    summary_version: 'picture-fit/1',
+    summary: { pictures: Object.keys(names).map((label, i) => ({ label, site: i + 1, view: 1 })), not_drawn: 0, ...summary },
+    blocks: Object.keys(names).map((label) => ({ type: 'image', title: label, version: 1, role: 'other', label, caption: null })),
+    files: Object.entries(names).map(([label, name]) => ({
+      role: 'other', label, name, sha256: HASH('5'), size: 1000, format: 'png', where: { kind: 'storage' },
+    })) as ResultDocument['files'],
+  });
+}
+
 const KEPT = {
   source: null,
   fed: [],

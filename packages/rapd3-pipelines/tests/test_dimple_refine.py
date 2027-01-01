@@ -9,8 +9,9 @@ import pytest
 from rapd3.contract.summaries import validate_summary
 from rapd3.runner.job import run_job
 from rapd3_pipelines.dimple_refine import DimpleRefine
+from rapd3_pipelines.dimple_refine.summary import blocks
 from rapd3_pipelines.wrappers import dimple as wrapper
-from rapd3_pipelines.wrappers.dimple import ccp4_environment, read_log
+from rapd3_pipelines.wrappers.dimple import DimpleRun, ccp4_environment, read_log
 
 DATA = Path(__file__).with_name("data")
 MXI_JOB = "6b1f80000000000000000001"
@@ -112,7 +113,22 @@ def test_a_model_is_placed_refined_and_its_blobs_measured(tmp_path, fake_dimple)
     assert [(c["name"], c["version"]) for c in p["execution"]["programs"]] == [("dimple", "2.7")]
     command = p["execution"]["programs"][0]["command"]
     assert command[1:3] == ["-R", "-"]  # the reduction's own free-R flags
-    assert [b["type"] for b in d["blocks"]] == ["viewer3d"]
+    by_cycle, viewer = d["blocks"]
+    assert viewer["type"] == "viewer3d"
+    assert by_cycle["title"] == "R and R-free by cycle"
+    figure = by_cycle["figure"]
+    # One axis: the second refinement starts from the last cycle of the first
+    assert [t["name"] for t in figure["data"]] == ["R", "R-free"]
+    assert figure["data"][0]["x"] == [0, 1, 2, 3, 4]
+    assert figure["data"][0]["y"] == [0.31, 0.27, 0.25, 0.21, 0.2]
+    assert figure["data"][1]["y"] == [0.33, 0.3, 0.28, 0.24, 0.23]
+    said = figure["layout"]["xaxis"]["title"]["text"]
+    assert said == "Cycle: 2 jelly-body, then 2 restrained"
+
+
+def test_without_r_by_cycle_there_is_only_the_viewer(tmp_path):
+    run = DimpleRun(tmp_path, {"refmacat jelly": {"free_r": 0.3, "overall_r": 0.25}})
+    assert [b["type"] for b in blocks(run)] == ["viewer3d"]
 
 
 def test_molecular_replacement_is_recorded_as_the_placement(tmp_path, fake_dimple, monkeypatch):

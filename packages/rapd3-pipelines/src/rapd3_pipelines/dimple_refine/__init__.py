@@ -41,7 +41,7 @@ class Settings(BaseModel):
 
 class DimpleRefine:
     name: ClassVar[str] = "dimple-refine"
-    version: ClassVar[str] = "1.1.0"
+    version: ClassVar[str] = "1.2.0"
     question: ClassVar[str] = "fit-ligand"
     summary_version: ClassVar[str] = "fit-ligand/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -95,7 +95,7 @@ class DimpleRefine:
             raise Failed("dimple", "its log has no refinement")
         return Output(
             summary=result,
-            blocks=s.blocks(result),
+            blocks=s.blocks(run),
             files=[
                 OutFile("model", run.model, "mmcif"),
                 OutFile("map_coefficients", run.map_coefficients, "mtz"),

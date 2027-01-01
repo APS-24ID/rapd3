@@ -8,6 +8,8 @@ from rapd3.planner.characterise import Options as CharacteriseOptions
 from rapd3.planner.compare import CompareIntegrations
 from rapd3.planner.compare import Options as CompareOptions
 from rapd3.planner.dimple import DimpleAfterReduce, Options
+from rapd3.planner.pictures import DrawDimplePictures
+from rapd3.planner.pictures import Options as PictureOptions
 from rapd3.planner.targets import FitKnownTarget
 from rapd3.planner.targets import Options as TargetOptions
 
@@ -200,6 +202,47 @@ def test_a_known_target_s_options_are_checked():
     for wrong in ({"space_group": "P 99"}, {"cell": [1, 2, 3]}, {"project_id": "site"}):
         with pytest.raises(ValueError):
             TargetOptions(targets=[THAUMATIN | wrong])
+
+
+# Pictures of what DIMPLE found
+
+FITTED = {
+    "kind": "job.finished",
+    "dataset_id": "d1",
+    "job_id": "f1",
+    "question": "fit-ligand",
+    "pipeline": "dimple-refine",
+    "outcome": "succeeded",
+    "summary": {"blobs": [{"position": [float(n), 0.0, 1.0]} for n in range(3)]},
+}
+
+
+def draw(event=FITTED, jobs=(), takes=("dimple-refine", "dimple-pictures"), **options):
+    records = Records(jobs=[{"job_id": "f1", "pipeline": "dimple-refine", "priority": 3}, *jobs])
+    records.takes = set(takes)
+    return DrawDimplePictures().propose(FITTED | event, records, PictureOptions(**options))
+
+
+def test_dimple_s_two_largest_sites_are_drawn_from_its_model_and_maps():
+    (request,) = draw()
+    assert request == JobRequest(
+        pipeline="dimple-pictures",
+        settings={"sites": [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0]]},
+        priority=1,
+        inputs=[
+            {"as": "model", "kind": "result", "job_id": "f1", "role": "model"},
+            {"as": "maps", "kind": "result", "job_id": "f1", "role": "map_coefficients"},
+        ],
+    )
+    assert len(draw(sites=3)[0].settings["sites"]) == 3
+
+
+def test_nothing_is_drawn_where_there_is_nothing_to_draw_or_nobody_to_draw_it():
+    assert draw({"summary": {"blobs": []}}) == []
+    assert draw({"outcome": "failed"}) == []
+    assert draw({"pipeline": "sherd-place"}) == []  # sherd's page has its own
+    assert draw(takes=("dimple-refine",)) == []
+    assert draw(jobs=[{"pipeline": "dimple-pictures", "inputs": [{"job_id": "f1"}]}]) == []
 
 
 SNAPSHOT = {

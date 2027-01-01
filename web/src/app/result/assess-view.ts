@@ -23,7 +23,7 @@ export function assessTitle(summary: Assess1): string {
   return c.protein ? `May be ${c.protein} (${name})` : `May be ${name}`;
 }
 
-function chosenOf(k?: KnownStructure1 | null): Candidate | null {
+export function chosenOf(k?: KnownStructure1 | null): Candidate | null {
   return k?.chosen == null ? null : (k.candidates?.[k.chosen] ?? null);
 }
 
@@ -57,6 +57,9 @@ export function lookedIn(k: KnownStructure1): string {
           </p>
         }
       }
+    }
+    <ng-content />
+    @if (s.known_structure; as k) {
       <section class="card" aria-label="Known structures compared">
         <h2>Known structures compared</h2>
         <p class="sub">

@@ -68,7 +68,7 @@ describe('the dataset page', () => {
     const hub = new FakeHub();
     hub.reads = [{ data: processing([job()]), seq: 5 }];
     const { page, streams, settle, card } = await open(hub);
-    expect(card('mxi-reduce').querySelector('.chip')?.textContent).toContain('queued');
+    expect(card('mxi-reduce').querySelector('r-state .chip')?.textContent).toContain('queued');
 
     streams.send(eventAt(6, 'job.started', T(18), { worker: 'studio-1' }));
     streams.send(eventAt(7, 'job.step', T(23), { step: 'index', summary_partial: PARTIAL_AFTER_INDEX }));
@@ -77,7 +77,7 @@ describe('the dataset page', () => {
       job_id: FIT_ID,
     });
     await settle();
-    expect(card('mxi-reduce').querySelector('.chip')?.textContent).toContain('running');
+    expect(card('mxi-reduce').querySelector('r-state .chip')?.textContent).toContain('running');
     expect(card('mxi-reduce').textContent).toContain('studio-1');
     expect(card('dimple-refine').textContent).toContain('Waits for mxi-reduce');
 
@@ -109,7 +109,7 @@ describe('the dataset page', () => {
     await settle();
     await settle();
     const reduce = card('mxi-reduce');
-    expect(reduce.querySelector('.chip')?.textContent).toContain('succeeded');
+    expect(reduce.querySelector('r-state .chip')?.textContent).toContain('succeeded');
     expect(reduce.querySelector('.kf')?.textContent).toContain('1.26 Å');
     expect(reduce.querySelector('a[href="/results/r1"]')).not.toBeNull();
     expect(hub.asked.filter((a) => a.startsWith('processing')).length).toBe(2);
@@ -200,19 +200,21 @@ describe('the dataset page', () => {
     expect(card('Snapshots of this sample').textContent).toContain('No snapshot of this sample before this run.');
   });
 
-  it('says what the crystal seems to be once the last fit has ended', async () => {
+  it('says what the crystal seems to be once the last fit has ended, on the card of the search', async () => {
     const hub = new FakeHub();
-    hub.reads = [{ data: processing([job()]), seq: 5 }];
-    const { page, streams, settle } = await open(hub);
+    const over = { state: 'succeeded', question: 'assess', pipeline: 'find-structure', standard: false, result_id: 'r7' };
+    const found = job({ job_id: 'a1', ...over });
+    hub.reads = [{ data: processing([job(), found]), seq: 5 }];
+    const { page, streams, settle, card } = await open(hub);
     expect(page.textContent).not.toContain('Already published');
     const known = { confirmed: true, source: 'pdb', entry: '1LR2', protein: 'Thaumatin I', r_free: 0.193, result_id: 'r7' };
-    hub.reads = [{ data: { ...processing([job()]), known_structure: known }, seq: 6 }];
+    hub.reads = [{ data: { ...processing([job(), found]), known_structure: known }, seq: 6 }];
     streams.send(eventAt(6, 'job.finished', T(40), { outcome: 'failed' })); // it leaves no result
     await settle();
     await settle();
-    expect(page.textContent).toContain('Already published: Thaumatin I (PDB 1LR2)');
-    const link = [...page.querySelectorAll('a')].find((a) => a.textContent === 'how it was found');
-    expect(link?.getAttribute('href')).toBe('/results/r7');
+    expect(card('find-structure').querySelector('.note')?.textContent).toBe('Already published: Thaumatin I (PDB 1LR2), R-free 0.193');
+    expect(card('find-structure').querySelector('.foot a')?.getAttribute('href')).toBe('/results/r7');
+    expect(card('mxi-reduce').textContent).not.toContain('Already published');
   });
 
   it('leads to the comparison once more than one integration is there', async () => {

@@ -51,7 +51,7 @@ describe('the page a share link opens', () => {
   it('opens for someone who is not signed in, and takes the token out of the address', async () => {
     const { hub, page, location } = await open('/shared/s1#right-token');
     expect(hub.asked).toEqual(['open s1', 'shared s1']); // not who they are, nor the result itself
-    expect(page.querySelector('h1')?.textContent).toBe('I 2 3 · 1.26 Å');
+    expect(page.querySelector('h1')?.textContent).toBe('I23 · 1.26 Å');
     expect(location.path(true)).toBe('/shared/s1');
     expect(page.textContent).not.toContain('Sign in');
     expect(page.textContent).toContain('mxi 1.3.5');

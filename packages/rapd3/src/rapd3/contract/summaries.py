@@ -392,8 +392,28 @@ class Assess1(Summary):
     known_structure: KnownStructure | None = None
 
 
+class DrawnPicture(Model):
+    """One picture of a fit: the label its file has, and what it is of."""
+
+    label: str = Field(min_length=1)
+    site: int = Field(ge=1, description="in the order of the fit's blobs, from 1")
+    view: int = Field(ge=1)
+
+
+class PictureFit1(Summary):
+    """`picture-fit/1`: pictures of a fit's largest sites in their maps (ADR 0028)."""
+
+    question: ClassVar[str] = "picture-fit"
+    version: ClassVar[int] = 1
+    negative_reasons: ClassVar[frozenset[str]] = frozenset()
+    required_on_success: ClassVar[tuple[str, ...]] = ("pictures",)
+
+    pictures: list[DrawnPicture] | None = Field(None, min_length=1)
+    not_drawn: int = Field(0, ge=0, description="how many were wanted and could not be drawn")
+
+
 SUMMARIES: dict[str, type[Summary]] = {
-    c.name(): c for c in (Reduce1, FitLigand1, Characterise1, Assess1)
+    c.name(): c for c in (Reduce1, FitLigand1, Characterise1, Assess1, PictureFit1)
 }
 
 

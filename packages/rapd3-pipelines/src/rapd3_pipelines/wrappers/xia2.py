@@ -204,6 +204,53 @@ def dials_version(text: str) -> str | None:
     return found.group(1) if found else None
 
 
+# The figures of Xtriage's test for twinning, by its names for them.
+_INTENSITY = {
+    "<|L|>": "⟨|L|⟩",
+    "<L^2>": "⟨L²⟩",
+    "<I^2>/<I>^2": "⟨I²⟩/⟨I⟩²",
+    "<|E^2-1|>": "⟨|E²−1|⟩",
+}
+
+
+def read_xtriage(text: str) -> dict:
+    """What Xtriage, which xia2 runs on the merged data, found of twinning and ice.
+
+    `statistics`: each figure's name, and its value for this crystal, for one not twinned
+    and for a perfect twin. `verdict`: untwinned, twinned, or strange, where the
+    intensities are not those of good data but no twin law is possible; None if it gave
+    none it is known to give. `ice`: the ice rings (Å) where the data look wrong, None if
+    it did not say.
+    """
+    statistics = {}
+    start = text.rfind("Statistics independent of twin laws")
+    for name, *values in re.findall(
+        r"^\s*(<\S+>\S*)\s*:\s*([\d.]+)\s+\(untwinned: ([\d.]+)[;,] perfect twin: ([\d.]+)\)",
+        text[start:] if start >= 0 else "",
+        re.M,
+    ):
+        if name in _INTENSITY:
+            statistics[_INTENSITY[name]] = [float(v) for v in values]
+    said = " ".join(text[text.rfind("Final verdict") :].split()) if "Final verdict" in text else ""
+    verdict = None
+    if "No twinning is suspected" in said:
+        verdict = "untwinned"
+    elif "significantly different than is expected" in said:
+        verdict = "strange" if "no twin laws possible" in said else "twinned"
+    ice = None
+    if found := re.search(
+        r"Ice ring related problems-+\n(.*?)(?:\n\s*-{10}[A-Z]|\n={10}|\Z)", text, re.S
+    ):
+        rings = re.findall(r"^\s*At ([\d.]+) A (?:there|the z-score)", found.group(1), re.M)
+        if rings or "No ice ring related problems detected" in found.group(1):
+            ice = sorted({float(d) for d in rings}, reverse=True)
+    return {
+        "statistics": {k: statistics[k] for k in _INTENSITY.values() if k in statistics},
+        "verdict": verdict,
+        "ice": ice,
+    }
+
+
 def read_scaler(xia2_json: dict) -> dict:
     """What xia2's own record of the run holds of its one crystal: the summary table by
     name (overall, low and high), the limit used, and the cell."""

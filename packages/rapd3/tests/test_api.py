@@ -768,6 +768,12 @@ def test_a_results_page_reads_its_document_and_what_surrounds_it(place, nxmx):
     }
     assert httpx.get(f"{place.api}/results/{'0' * 24}/context").status_code == 404
 
+    short = httpx.get(f"{place.api}/results/{rid}/summary").json()  # what a card reads
+    assert short["summary"] == document.json()["summary"]
+    assert (short["summary_version"], short["outcome"]) == ("reduce/1", "succeeded")
+    assert "blocks" not in short and isinstance(short["programs"], list)
+    assert httpx.get(f"{place.api}/results/{'0' * 24}/summary").status_code == 404
+
     paths = httpx.get(f"{place.api}/openapi.json").json()["paths"]
     shown = paths["/api/v1/results/{result_id}"]["get"]["responses"]["200"]["content"]
     assert shown["application/json"]["schema"] == {"$ref": "#/components/schemas/ResultDocument"}

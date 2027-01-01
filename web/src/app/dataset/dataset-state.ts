@@ -78,19 +78,20 @@ export function apply(state: DatasetState, event: HubEvent): DatasetState {
 }
 
 /**
- * A finished job's result figures, fetched once when it finishes, and what the hub now
- * says of a known structure.
+ * A finished job's result figures and what it took, which its events do not say, fetched
+ * once when it finishes, and what the hub now says of a known structure.
  */
 export function withFigures(
   state: DatasetState,
   jobId: string,
   result: ResultFigures | null,
+  inputs?: ProcessingJob['inputs'],
   known: KnownStructure | null = state.known,
 ): DatasetState {
   return {
     ...state,
     known,
-    jobs: state.jobs.map((j) => (j.job_id === jobId ? { ...j, result } : j)),
+    jobs: state.jobs.map((j) => (j.job_id === jobId ? { ...j, result, inputs: inputs ?? j.inputs } : j)),
   };
 }
 

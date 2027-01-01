@@ -1,5 +1,5 @@
 import { bytes, shortHash, withSu } from '../format';
-import { H, W, draw, tickLabel } from './plot';
+import { H, W, draw, nearest, tickLabel } from './plot';
 
 const LEFT = 54;
 const RIGHT = W - 12;
@@ -19,6 +19,7 @@ describe('a plot block’s figure', () => {
     expect(s.line.length).toBe(1);
     expect(d.y.ticks.map((t) => t.label)).toEqual(['0', '0.2', '0.4', '0.6', '0.8', '1']);
     expect(d.label).toBe('CC½ by Resolution (Å)');
+    expect(s.points[0]).toMatchObject({ at: 'Resolution (Å) 4', value: '0.99' });
   });
 
   it('takes a log axis’s range in powers of ten, and its own tick labels', () => {
@@ -51,6 +52,36 @@ describe('a plot block’s figure', () => {
     expect(d.undrawn[0]).toContain('“heatmap”');
   });
 
+  it('says places on a 1/d² axis in Å, or as the figure says them', () => {
+    const at = [4, 2, 1.5].map((d) => 1 / d ** 2);
+    const layout = { xaxis: { title: { text: 'Resolution (Å)' }, tickvals: at, ticktext: ['4', '2', '1.5'] } };
+    const [plain, own] = draw({
+      data: [
+        { x: at, y: [1, 2, 3] },
+        { x: at, y: [1, 2, 3], customdata: ['9–4 Å', '4–2 Å', '2–1.5 Å'], hovertext: ['a\nb', '', ''] },
+      ],
+      layout,
+    }).series;
+    expect(plain.points.map((p) => p.at)).toEqual(['4.00 Å', '2.00 Å', '1.50 Å']);
+    expect(own.points[0]).toMatchObject({ at: '9–4 Å', more: ['a', 'b'] });
+  });
+
+  it('says every trace’s nearest value where it is pointed at', () => {
+    const { series } = draw({ data: [{ name: 'a', x: [0, 1, 2], y: [1, 2, 3] }, { name: 'b', x: [0, 2], y: [1234.5, 6] }] });
+    const said = nearest(series, series[0].points[0].x + 5, W);
+    expect(said?.values.map((v) => `${v.name} ${v.value}`)).toEqual(['a 1', 'b 1,235']);
+    expect(said?.leftSide).toBe(false);
+    expect(nearest(series, W, W)?.leftSide).toBe(true);
+    expect(nearest([], 5, W)).toBeNull();
+  });
+
+  it('colours its traces in one order, and leaves out labels that would run together', () => {
+    const d = draw({ data: Array.from({ length: 4 }, () => ({ x: [1, 2], y: [1, 2] })) });
+    expect(d.series.map((s) => s.colour)).toEqual(['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--run)']);
+    const close = { data: [{ x: [0, 100], y: [0, 1] }], layout: { xaxis: { tickvals: [0, 98, 100], ticktext: ['0', '1.55', '1.51'] } } };
+    expect(draw(close).x.ticks.map((t) => t.label)).toEqual(['0', '1.51']);
+  });
+
   it('labels ticks with no more digits than they need', () => {
     expect([0, 0.25, 1.5, 100, 0.0004].map(tickLabel)).toEqual(['0', '0.25', '1.5', '100', '4e-4']);
   });
@@ -70,5 +101,12 @@ describe('figures as the result page writes them', () => {
     expect(bytes(3023200)).toBe('2.9 MB');
     expect(bytes(500)).toBe('500 B');
     expect(shortHash('3cccbc5177c866e7de5283ebced600fd3d20852f450c898a85f9d7a72ce169b8')).toBe('3cccbc…69b8');
+  });
+
+  it('puts no mark between two whole numbers, such as cycles', () => {
+    const cycles = Array.from({ length: 13 }, (_, n) => n);
+    const marks = (x: number[]) => draw({ data: [{ type: 'scatter', x, y: x.map(() => 1) }] }).x.ticks.map((t) => t.label);
+    expect(marks(cycles).every((t) => Number.isInteger(Number(t)))).toBe(true);
+    expect(marks([0, 1, 2])).toEqual(['0', '1', '2']);
   });
 });

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import gemmi
+import numpy as np
 
 from rapd3.runner.programs import Runner
 from rapd3_pipelines.nxmx import Geometry
@@ -323,6 +324,28 @@ def significant_to(shells: list[dict]) -> float | None:
     return limit
 
 
+def by_image(integrate: str) -> dict[str, dict[int, float | None]]:
+    """INTEGRATE's table of the images, by the names it gives its columns (SCALE,
+    NSTRONG, SIGMAR and others): each figure by image number, None for an image it could
+    not use. The table is printed anew for each batch of images."""
+    out: dict[str, dict[int, float | None]] = {}
+    names: list[str] = []
+    for line in integrate.splitlines():
+        words = line.split()
+        if words[:2] == ["IMAGE", "IER"] or not words:
+            names = words  # a blank line ends the table
+            continue
+        if not names:
+            continue
+        try:
+            row = dict(zip(names, map(float, words), strict=True))
+        except ValueError:  # stars, or figures run together: this image is left out
+            continue
+        for name in names[2:]:
+            out.setdefault(name, {})[int(row["IMAGE"])] = None if row["IER"] else row[name]
+    return out
+
+
 def read_header(xds_ascii: Path) -> dict[str, Any]:
     """The figures CORRECT writes at the head of XDS_ASCII.HKL."""
     values: dict[str, str] = {}
@@ -356,6 +379,8 @@ def read_header(xds_ascii: Path) -> dict[str, Any]:
         "distance": one("DETECTOR_DISTANCE"),
         "origin": [one("ORGX"), one("ORGY")],
         "beam": numbers("INCIDENT_BEAM_DIRECTION"),
+        "x_axis": numbers("DIRECTION_OF_DETECTOR_X-AXIS"),
+        "y_axis": numbers("DIRECTION_OF_DETECTOR_Y-AXIS"),
         "variance_model": variance,
         "isa": isa(variance),
     }
@@ -369,12 +394,22 @@ def isa(variance: list[float] | None) -> float | None:
 
 
 def beam_centre(header: dict) -> tuple[float, float] | None:
-    """Where the refined beam meets the detector, in XDS's pixels."""
+    """Where the refined beam meets the detector, in XDS's pixels.
+
+    The origin is the foot of the detector's normal, and the beam's offset from it is
+    counted along the detector's own axes. These need not be the laboratory's: rapd3
+    sets them so, but autoPROC turns both round.
+    """
     beam, origin, distance = header.get("beam"), header.get("origin"), header.get("distance")
     pixel = header.get("pixel")
-    if not beam or not distance or not pixel or None in origin or beam[2] == 0:
+    if not beam or not distance or not pixel or None in origin:
+        return None
+    x = np.array(header.get("x_axis") or (1.0, 0.0, 0.0))
+    y = np.array(header.get("y_axis") or (0.0, 1.0, 0.0))
+    towards = float(np.dot(beam, np.cross(x, y)))
+    if towards == 0:
         return None
     return (
-        origin[0] + distance * beam[0] / beam[2] / pixel[0],
-        origin[1] + distance * beam[1] / beam[2] / pixel[1],
+        origin[0] + distance * float(np.dot(beam, x)) / towards / pixel[0],
+        origin[1] + distance * float(np.dot(beam, y)) / towards / pixel[1],
     )

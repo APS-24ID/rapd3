@@ -304,6 +304,8 @@ SHOWN: dict[str, dict] = {
         "mosaicity": FIGURE,
         "angles_from": WORD,
     },
+    # The pictures themselves are not shared, as no file but data and models is.
+    "picture-fit/1": _COMMON | {"pictures": {"site": FIGURE, "view": FIGURE}, "not_drawn": FIGURE},
 }
 BLOCKS = frozenset({"keyvalue", "table", "plot"})  # not text, nor what draws a file
 # A folder anywhere in a text, on any system, or an address: "/data/x", "~/x", "C:\\x"

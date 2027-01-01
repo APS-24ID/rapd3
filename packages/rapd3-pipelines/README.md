@@ -12,6 +12,24 @@ Part of [rapd3](https://github.com/APS-24ID/rapd3). See the
   summary, display blocks and files. It is found through the `rapd3.pipelines` entry
   point.
 
+**Display blocks** hold what the summary does not: figures image by image, how the symmetry
+was chosen, twinning, R by cycle. They are extras. Some come from what a program only prints,
+so `plots.gather` makes each on its own and leaves out one that cannot be made: a log in an
+unexpected form loses a block, never the result. The text block "Worth noticing" has a line
+for each thing the program itself found that a person should see, made by a fixed rule from
+figures it wrote.
+
+| Pipeline | Blocks |
+|---|---|
+| `mxi-reduce` | spots, scale and I/σ(I) by image; the cell over the scan |
+| `mxi-characterise` | spots by resolution, a line for each wedge; ice rings, and a wedge that needed a longer cell limit |
+| `rapd-integrate` | XDS's scale, strong spots and mosaicity by image; R by batch; the L-test; symmetry elements and screw axes |
+| `dials` | strong pixels, I/σ(I), profile fit and prediction error by image; symmetry elements and screw axes |
+| `xia2` | the last three of those by image; Xtriage on twinning and ice |
+| `autoproc` | symmetry elements; spots, and those where ice diffracts; its warnings of programs newer than it was tested with |
+| `dimple-refine` | R and R-free by cycle |
+| `sherd-place` | whether the model fits; R by cycle; what sherd makes of every site |
+
 ## `mxi` (wrapper)
 
 `rapd3_pipelines.wrappers.mxi`. Runs mxi's steps one at a time (`import`, `find`,
@@ -75,7 +93,12 @@ Run on each snapshot a sender signals as complete, by the planner rule
   but not yet confirmed is named in `hardware.guessed`: the plan keeps to it, and
   `assumed_limits` still names it.
 - A snapshot of one image, which mxi cannot import, is imported by DIALS.
-- Negative answers: `no_diffraction`, `too_few_spots` and `could_not_index`. The only file
+- Each wedge's first image (of at most four) is sent as a PNG, role `other`, shrunk to about
+  1,000 pixels wide by the largest count of each block of pixels. Its image block carries the
+  spots found (`marks`: indexed or not) and the resolution rings (`rings`), which the page
+  draws over it. Pictures are sent with a negative answer too; one that cannot be made is
+  left out. `pictures` set to false leaves them all out.
+- Negative answers: `no_diffraction`, `too_few_spots` and `could_not_index`. The other file
   is `log`.
 
 ## `dimple` (wrapper)
@@ -139,6 +162,8 @@ sherd does what DIMPLE does, by its own methods, and runs beside it to be compar
   `report`. Settings: `mr_when_r`, `blob_z`, `minutes`.
 - **Install it in an environment of its own,** from git, so that results name its commit:
   `uv tool install git+ssh://…`. It needs CCP4, which is found as DIMPLE's is.
+- `extras["sherd.looks_like"]` is what sherd takes each of the summary's blobs for, in the
+  blobs' order.
 - **R and R-free** are on all reflections, as REFMAC's are. There is none from before
   refinement: sherd has it only at low resolution.
 - **sherd takes ligands out of the model,** and DIMPLE keeps them. To compare the two,
@@ -218,6 +243,7 @@ take these unless told to.
   (`nxmx.as_dectris_writes`), its images linked, and the rotation axis is given apart.
 - ISa is given on one scale: 1/√(a·b) for XDS's error model, 1/(a·b) for DIALS's and mxi's.
 
-The tests run against stand-ins for all of these programs (`tests/data/fake_reductions.py`).
+The tests run against stand-ins for all of these programs (`tests/data/fake_reductions.py`),
+and read the display blocks from samples trimmed from real runs (`tests/data/printed`).
 *Tried on real data (2026-12-30):* all four, on 1,800 images of thaumatin from an EIGER2 16M, on a
 Linux machine of 32 threads. *Not yet tried:* `pipeline=3dii`.

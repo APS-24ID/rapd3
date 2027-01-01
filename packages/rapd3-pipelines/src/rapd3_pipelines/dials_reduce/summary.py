@@ -1,5 +1,6 @@
 """What `dials` has found so far, as `reduce/1` (rapd3-result-summary.md section 3)."""
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 import gemmi
 
 from rapd3.runner.pipeline import Context
+from rapd3_pipelines import plots
 from rapd3_pipelines import reduction as r
 from rapd3_pipelines.wrappers import dials as d
 
@@ -112,3 +114,49 @@ class Found:
         if wilson is not None:
             out["wilson_b"] = wilson
         return out
+
+
+def integration_plots(log: Path) -> list:
+    """For `plots.gather`: the profiles fitted image by image, from the log of
+    `dials.integrate`, which xia2 runs too."""
+
+    def images(title: str, ytitle: str, key: str):
+        found = d.integrated_by_image(log.read_text(errors="replace"))
+        return plots.image_series(title, ytitle, found[key])
+
+    return [
+        lambda: images("I/σ(I) by image", "Mean I/σ(I), profile-fitted", "i_over_sigma"),
+        lambda: images("Profile fit by image", "Correlation with the profile", "profile_cc"),
+        lambda: images("Prediction error by image", "RMSD (pixels)", "rmsd"),
+    ]
+
+
+def blocks(folder: Path, logs: dict[str, Path]) -> list[dict]:
+    """What the summary does not hold: figures image by image, and how the symmetry was
+    chosen. `logs` are the steps', by name."""
+
+    def said(step: str) -> str:
+        path = logs.get(f"dials.{step}")
+        return path.read_text(errors="replace") if path else ""
+
+    def strong():
+        found = d.strong_by_image(said("find_spots"))
+        return plots.image_series("Strong pixels by image", "Strong pixels", found, digits=1)
+
+    def symmetry():
+        path = folder / "dials.symmetry.json"
+        if not path.is_file():  # the space group was given
+            return None
+        return r.symmetry_table(d.read_elements(json.loads(path.read_text())), "z_cc", "Z(CC)")
+
+    def screws():
+        # Merging looks for absences too, in the scaled data, where they are clearer
+        axes = d.read_screw_axes(said("merge")) or d.read_screw_axes(said("symmetry"))
+        return plots.table(
+            "Screw axes",
+            ["Axis", "⟨I/σ(I)⟩ of those present", "⟨I/σ(I)⟩ of those absent", "Score"],
+            [[a["axis"], a["present"], a["absent"], a["score"]] for a in axes],
+        )
+
+    integrated = integration_plots(logs["dials.integrate"]) if "dials.integrate" in logs else []
+    return plots.gather(strong, *integrated, symmetry, screws)

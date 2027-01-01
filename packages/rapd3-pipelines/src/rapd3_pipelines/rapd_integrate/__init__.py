@@ -87,7 +87,7 @@ class Settings(BaseModel):
 
 class RapdIntegrate:
     name: ClassVar[str] = "rapd-integrate"
-    version: ClassVar[str] = "1.0.0"
+    version: ClassVar[str] = "1.1.0"
     question: ClassVar[str] = "reduce"
     summary_version: ClassVar[str] = "reduce/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -157,7 +157,11 @@ class _Run:
         merged, unmerged = self.merge()
         self.tell("merge")
         files = self.finish(merged, unmerged)
-        return Output(summary=self.found.summary(self.ctx), files=files)
+        return Output(
+            summary=self.found.summary(self.ctx),
+            blocks=s.blocks(self.folder, self.ctx.workdir, was_cut=self.found.was_cut),
+            files=files,
+        )
 
     def index(self) -> None:
         first, last = self.found.images

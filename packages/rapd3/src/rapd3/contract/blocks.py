@@ -14,6 +14,7 @@ from rapd3.contract.base import Model, canonical_json
 
 BLOCKS_LIMIT = 256 * 1024  # all blocks of one result, as canonical JSON; a site may set it
 TEXT_LIMIT = 16 * 1024
+POINTS_LIMIT = 5000  # marked on one image, in all its groups
 
 Scalar = str | int | float | bool | None
 
@@ -85,18 +86,48 @@ class Plot(Block):
     figure: Figure
 
 
+# A place on a picture: x and y from its top left corner, as fractions of its width and height
+Fraction = Annotated[float, Field(ge=0, le=1)]
+Finite = Annotated[float, Field(allow_inf_nan=False)]
+
+
+class Marks(Model):
+    """Places on a picture under one name, such as the spots a program found."""
+
+    label: str = Field(min_length=1)
+    points: list[tuple[Fraction, Fraction]]
+
+
+class Ring(Model):
+    """A circle on a picture. Its centre may lie outside; its radius is a fraction of the
+    picture's width."""
+
+    label: str = Field(min_length=1)
+    centre: tuple[Finite, Finite]
+    radius: float = Field(gt=0, allow_inf_nan=False)
+
+
 class Image(Block):
-    """A file of the result, by role, or an `other` file by its label."""
+    """A file of the result, by role, or an `other` file by its label.
+
+    `marks` and `rings` are drawn over the picture by the page, not into it, so a person
+    can switch them off. Both came after version 1 was in use and may be left out: a
+    reader that does not know them shows the picture alone.
+    """
 
     type: Literal["image"] = "image"
     role: str = Field(min_length=1)
     label: str | None = None
     caption: str | None = None
+    marks: list[Marks] = Field(default_factory=list)
+    rings: list[Ring] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _label(self):
         if self.role == "other" and not self.label:
             raise ValueError("an image of an `other` file names its label")
+        if (n := sum(len(m.points) for m in self.marks)) > POINTS_LIMIT:
+            raise ValueError(f"{n} points are marked, over the limit of {POINTS_LIMIT}")
         return self
 
 

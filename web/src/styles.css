@@ -6,6 +6,8 @@
   --soft: #eceff3; --ok: #13704b; --run: #1d58b0; --warn: #9a4a00; --bad: #b42318;
   --q: #56606b; --link: #1d58b0; --kf: #f0f4f9; --part: #f5f9ff; --part-line: #9db6dc;
   --note: #fff6e0; --note-line: #e9c66b; --top: #14243b;
+  /* a plot's traces, in this order */
+  --s1: #257de0; --s2: #f47230; --s3: #00b894;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -13,6 +15,7 @@
     --soft: #252c36; --ok: #4cc38a; --run: #6ea8fe; --warn: #f0a050; --bad: #ff7b72;
     --q: #9aa5b1; --link: #6ea8fe; --kf: #222a35; --part: #17212f; --part-line: #36507a;
     --note: #2e2614; --note-line: #7a6326; --top: #0c1522;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888;
   }
 }
 * { box-sizing: border-box; }

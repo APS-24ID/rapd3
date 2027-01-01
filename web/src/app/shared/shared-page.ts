@@ -7,6 +7,7 @@ import { HubError, type SharedResult, sharedFile } from '../api/client';
 import { bytes, fullDate, shortHash } from '../format';
 import { HUB } from '../hub';
 import type { Block } from '../result/blocks';
+import type { ResultFiles } from '../result/files';
 import { ResultBody, resultTitle } from '../result/result-body';
 import { StateChip } from '../ui/state-chip';
 
@@ -42,7 +43,7 @@ const ROLES: Record<string, string> = {
           @if (programs()) { with {{ programs() }} }
           @if (r.finished) { · finished {{ when(r.finished) }} }
         </p>
-        <r-result-body [version]="r.summary_version" [summary]="r.summary" [blocks]="blocks()" />
+        <r-result-body [question]="r.question" [version]="r.summary_version" [summary]="r.summary" [blocks]="blocks()" [files]="source()" />
         @if (r.files.length) {
           <section class="card" aria-label="Files">
             <h2>Processed data</h2>
@@ -91,6 +92,13 @@ export class SharedPage {
   protected readonly size = bytes;
   protected readonly short = shortHash;
   protected readonly blocks = computed(() => (this.result()?.blocks ?? []) as unknown as Block[]);
+  /** Only the files the link gives. */
+  protected readonly source = computed<ResultFiles | null>(() => {
+    const r = this.result();
+    if (!r) return null;
+    const id = this.id();
+    return { files: r.files, href: (name) => sharedFile(id, name), text: (name) => this.hub.sharedText(id, name) };
+  });
   protected readonly title = computed(() => {
     const r = this.result();
     return r ? resultTitle(r.question, r.summary_version, r.summary) : '';

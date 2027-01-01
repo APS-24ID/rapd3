@@ -162,6 +162,7 @@ A small, fixed, versioned set of block types, defined in the contract:
 | `viewer3d` | A `model` role and a `map_coefficients` role |
 
 - Each block has `type`, `title` and `version`. A new type is a contract release.
+- An `image` may also hold what the page draws over the picture, so that a person can switch it off *(added 2026-12-31; optional, so its version stays 1)*: `marks`, a list of `{label, points}`, each point `[x, y]` as fractions of the picture's width and height from its top left corner, at most 5000 points in all; and `rings`, a list of `{label, centre, radius}`, the centre likewise but perhaps outside the picture, the radius a fraction of its width.
 - All blocks of one result together are at most a site limit, default 256 KB. Larger data goes in a file.
 - A reader that meets a type it does not know shows the title and "cannot display this block", and carries on.
 - **Blocks are presentation only.** Anything a later step, a ranking rule or a search needs is in the summary or a file role, never only in a block. A pipeline need send no blocks; its question's renderer shows the summary.
