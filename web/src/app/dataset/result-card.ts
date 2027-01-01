@@ -11,12 +11,13 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import type { ProcessingJob, ResultSummary } from '../api/client';
+import type { KnownStructure, ProcessingJob, ResultSummary } from '../api/client';
 import { took } from '../compare/compare';
 import { fixed } from '../format';
 import { HUB } from '../hub';
 import { Plot } from '../result/plot';
 import { cardOf } from './card';
+import { knownText } from './dataset-state';
 
 /**
  * A finished job's result, to be read at a glance. Its summary is read once; until it
@@ -29,6 +30,9 @@ import { cardOf } from './card';
   template: `
     @if (job().result?.superseded_by; as by) {
       <p class="note problem">This result was wrong. <a [routerLink]="['/results', by]">Another</a> corrects it.</p>
+    }
+    @if (known(); as k) {
+      <p class="note" role="status"><b>{{ verdict(k) }}</b></p>
     }
     @if (card(); as c) {
       <p class="big">{{ c.headline }} <span>{{ c.beside }}</span></p>
@@ -111,6 +115,10 @@ export class ResultCard {
   readonly to = input<number | null>(null);
   /** The job that draws pictures of this fit, if there is one. */
   readonly pictures = input<ProcessingJob | null>(null);
+
+  /** What the hub says of the structure this result found, once its model has been fitted. */
+  readonly known = input<KnownStructure | null>(null);
+  protected readonly verdict = knownText;
 
   private readonly hub = inject(HUB);
   private readonly tasks = inject(PendingTasks);

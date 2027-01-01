@@ -1,6 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
+import { AssessView, assessTitle } from './assess-view';
+import type { Assess1 } from './assess1';
 import { type Block, BlockView } from './blocks';
 import { CharacteriseView, characteriseTitle } from './characterise-view';
 import type { Characterise1 } from './characterise1';
@@ -20,6 +22,7 @@ const VIEWS: Record<string, { title: (summary: never) => string }> = {
   'reduce/1': { title: reduceTitle },
   'characterise/1': { title: characteriseTitle },
   'fit-ligand/1': { title: fitTitle },
+  'assess/1': { title: assessTitle },
   [`${PICTURES}/1`]: { title: () => 'Pictures of the fit' },
 };
 
@@ -37,7 +40,7 @@ export function resultTitle(question: string, version: string, summary: Record<s
 @Component({
   selector: 'r-result-body',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, ReduceView, CharacteriseView, FitLigandView, BlockView, Images, Maps, Report],
+  imports: [NgTemplateOutlet, ReduceView, CharacteriseView, FitLigandView, AssessView, BlockView, Images, Maps, Report],
   template: `
     @switch (version()) {
       @case ('reduce/1') {
@@ -52,6 +55,9 @@ export function resultTitle(question: string, version: string, summary: Record<s
       @case ('picture-fit/1') {
         <ng-container [ngTemplateOutlet]="middle" />
         @if (missing(); as m) { <p class="sub">{{ m }}</p> }
+      }
+      @case ('assess/1') {
+        <r-assess-view [summary]="assess()"><ng-container [ngTemplateOutlet]="middle" /></r-assess-view>
       }
       @default {
         <p class="note">This site has no view of a {{ version() }} summary yet. What else the result holds follows.</p>
@@ -105,6 +111,7 @@ export class ResultBody {
   protected readonly reduce = computed(() => this.summary() as Reduce1);
   protected readonly characterise = computed(() => this.summary() as Characterise1);
   protected readonly fit = computed(() => this.summary() as unknown as FitLigand1);
+  protected readonly assess = computed(() => this.summary() as unknown as Assess1);
   protected readonly missing = computed(() => notDrawn(this.summary()));
   protected readonly notices = computed(() => noticing(this.version(), this.summary(), this.blocks()));
   protected readonly report = computed(() => {

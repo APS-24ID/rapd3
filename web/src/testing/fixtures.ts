@@ -72,7 +72,7 @@ export function job(over: Partial<ProcessingJob> = {}): ProcessingJob {
 }
 
 export function processing(jobs: ProcessingJob[] = [job()], over: Partial<Dataset> = {}): Processing {
-  return { dataset: dataset(over), jobs };
+  return { dataset: dataset(over), jobs, known_structure: null };
 }
 
 let at = Date.parse('2026-12-20T10:59:17Z');

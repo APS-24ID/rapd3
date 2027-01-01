@@ -3,8 +3,8 @@
 It answers `fit-ligand` with a `fit-ligand/1` summary: how the model was placed,
 R and R-free before and after refinement, the free set used, and the unmodelled
 blobs, measured. It reads no images: its inputs are the `merged` file of a
-reduction's result, a model, and optionally a reference free set, both project
-files.
+reduction's result, a model, and optionally a reference free set. The free set is a
+project file; the model is one too, or the known structure an `assess` job found.
 
 DIMPLE runs with its normal refinement (decided 2026-11-30): rigid body, 4 cycles
 of jelly-body and 8 of restrained refinement, molecular replacement when R is
@@ -41,7 +41,7 @@ class Settings(BaseModel):
 
 class DimpleRefine:
     name: ClassVar[str] = "dimple-refine"
-    version: ClassVar[str] = "1.1.0"
+    version: ClassVar[str] = "1.2.0"
     question: ClassVar[str] = "fit-ligand"
     summary_version: ClassVar[str] = "fit-ligand/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -50,7 +50,7 @@ class DimpleRefine:
     reads_images: ClassVar[bool] = False
     needs: ClassVar[dict[str, str]] = {
         "merged": "result:merged",
-        "model": "project_file",
+        "model": "project_file|result:model",
         "free_set": "project_file?",
     }
 
@@ -60,8 +60,6 @@ class DimpleRefine:
         dimple = Dimple(ctx.runner)
         if dimple.version is None:
             raise Failed("dimple", "dimple did not report its version; is CCP4 set up?")
-        # DIMPLE tells PDB from mmCIF by the name, so the model keeps its own.
-        name = model.ref["name"]
         free_flags, free_set = "-", {"kind": "fresh"}
         if reference := ctx.inputs.get("free_set"):
             try:
@@ -79,7 +77,7 @@ class DimpleRefine:
         try:
             run = dimple.run(
                 merged.path,
-                model.path,
+                model.path,  # DIMPLE tells PDB from mmCIF by its name
                 free_flags=free_flags,
                 mr_when_r=st.mr_when_r,
                 jelly=st.jelly_cycles,
@@ -92,7 +90,7 @@ class DimpleRefine:
             if error.negative:
                 raise Negative(error.negative, error.reason, files=[log]) from None
             raise Failed("dimple", error.reason) from None
-        result = s.fit_summary(run, model.ref, name, free_set)
+        result = s.fit_summary(run, model, free_set)
         if result["refinement"] is None:
             raise Failed("dimple", "its log has no refinement")
         return Output(

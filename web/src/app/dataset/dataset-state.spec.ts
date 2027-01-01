@@ -8,7 +8,7 @@ import {
   job,
   processing,
 } from '../../testing/fixtures';
-import { apply, fromRead, related, stepsOf, waitsForLabel, wedgesText, withFigures } from './dataset-state';
+import { apply, fromRead, knownText, related, stepsOf, waitsForLabel, wedgesText, withFigures } from './dataset-state';
 
 const T = (s: number) => `2026-12-20T10:59:${String(s).padStart(2, '0')}Z`;
 
@@ -146,5 +146,14 @@ describe('a dataset’s wedges and its sample’s other datasets', () => {
     const snap = dataset({ kind: 'snapshot', sample_id: 's', created: '2026-12-21T12:00:00Z' });
     expect(related(snap)!.pick([after, before]).map((d) => d.dataset_id)).toEqual(['a']);
     expect(related(dataset())).toBeNull();
+  });
+
+  it('says a structure is published only where its model fits', () => {
+    const k = { confirmed: true, source: 'pdb', entry: '1LR2', protein: 'Thaumatin I', r_free: 0.193, result_id: 'r' };
+    expect(knownText(k)).toBe('Already published: Thaumatin I (PDB 1LR2), R-free 0.193');
+    expect(knownText({ ...k, confirmed: false })).toBe('Placed, not confirmed: Thaumatin I (PDB 1LR2), R-free 0.193');
+    const own = { ...k, source: 'own', entry: null, protein: null };
+    expect(knownText(own)).toBe('Fits your group’s earlier model, R-free 0.193');
+    expect(knownText({ ...own, confirmed: false, r_free: null })).toBe('Placed, not confirmed: your group’s earlier model');
   });
 });

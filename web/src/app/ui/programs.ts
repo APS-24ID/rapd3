@@ -12,6 +12,7 @@ const PROGRAMS: Record<string, string> = {
   'dimple-refine': 'DIMPLE',
   'dimple-pictures': 'DIMPLE’s pictures',
   'sherd-place': 'sherd',
+  'find-structure': 'Known structure',
 };
 
 export function programName(pipeline: string): string {

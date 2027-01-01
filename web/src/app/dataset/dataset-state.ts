@@ -8,7 +8,8 @@
  * or before the seq already applied never changes it again, so the stream may
  * repeat what the past events read already gave.
  */
-import type { Dataset, HubEvent, Processing, ProcessingJob, ResultFigures } from '../api/client';
+import type { Dataset, HubEvent, KnownStructure, Processing, ProcessingJob, ResultFigures } from '../api/client';
+import { fixed } from '../format';
 
 /** The kinds the dataset page follows. */
 export const DATASET_KINDS = [
@@ -35,6 +36,8 @@ export interface DatasetState {
   events: HubEvent[];
   /** The seq the state reflects: the read's, then each event applied. */
   seq: number;
+  /** The structure already solved that the crystal seems to be, as last read. */
+  known: KnownStructure | null;
 }
 
 export interface Step {
@@ -46,7 +49,7 @@ export interface Step {
 }
 
 export function fromRead(read: Processing, seq: number, past: HubEvent[] = []): DatasetState {
-  return { dataset: read.dataset, jobs: read.jobs, events: merge([], past), seq };
+  return { dataset: read.dataset, jobs: read.jobs, events: merge([], past), seq, known: read.known_structure ?? null };
 }
 
 /** The state after one more event. */
@@ -74,18 +77,33 @@ export function apply(state: DatasetState, event: HubEvent): DatasetState {
   return { ...next, jobs };
 }
 
-/** A finished job's result figures, fetched once when `job.finished` names its result. */
+/**
+ * A finished job's result figures and what it took, which its events do not say, fetched
+ * once when it finishes, and what the hub now says of a known structure.
+ */
 export function withFigures(
   state: DatasetState,
   jobId: string,
   result: ResultFigures | null,
-  /** what the job took, which its events do not say */
   inputs?: ProcessingJob['inputs'],
+  known: KnownStructure | null = state.known,
 ): DatasetState {
   return {
     ...state,
+    known,
     jobs: state.jobs.map((j) => (j.job_id === jobId ? { ...j, result, inputs: inputs ?? j.inputs } : j)),
   };
+}
+
+/**
+ * What the page says of a known structure: a match, never a certainty where its model
+ * did not fit well.
+ */
+export function knownText(k: KnownStructure): string {
+  const named = k.protein && k.entry ? `${k.protein} (PDB ${k.entry})` : k.entry ? `PDB ${k.entry}` : null;
+  const fit = k.r_free != null ? `, R-free ${fixed(k.r_free, 3)}` : '';
+  if (!k.confirmed) return `Placed, not confirmed: ${named ?? 'your group’s earlier model'}${fit}`;
+  return named ? `Already published: ${named}${fit}` : `Fits your group’s earlier model${fit}`;
 }
 
 /** The steps a job's current attempt has finished, from its `job.step` events. */

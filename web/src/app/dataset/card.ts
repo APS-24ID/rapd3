@@ -6,6 +6,8 @@
 import type { ProcessingJob } from '../api/client';
 import { integrations } from '../compare/compare';
 import { count, fixed } from '../format';
+import type { Assess1 } from '../result/assess1';
+import { candidateName, chosenOf, lookedIn } from '../result/assess-view';
 import { type Characterise1, latticeName } from '../result/characterise1';
 import type { FitLigand1 } from '../result/fit-ligand1';
 import { PICTURES } from '../result/fit-pictures';
@@ -39,6 +41,8 @@ export function cardOf(version: string, summary: Record<string, unknown>, to: nu
       return ofFit(summary as unknown as FitLigand1);
     case 'characterise/1':
       return ofSnapshot(summary as Characterise1);
+    case 'assess/1':
+      return ofAssessment(summary as unknown as Assess1);
     default:
       return null;
   }
@@ -171,9 +175,38 @@ function ofSnapshot(s: Characterise1): Card {
   };
 }
 
+const upperFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** The fit that follows says whether it is right, so until then it is only what was compared. */
+function ofAssessment(s: Assess1): Card {
+  const k = s.known_structure;
+  const c = chosenOf(k);
+  const all = k?.candidates ?? [];
+  const compared = all.filter((a) => a.correlation != null).length;
+  return {
+    headline: c ? upperFirst(c.protein ?? candidateName(c)) : '',
+    beside: c?.protein ? candidateName(c) : '',
+    line: k ? `From ${lookedIn(k)}` : '',
+    figures: [
+      ...(c?.correlation != null ? [{ value: fixed(c.correlation, 2), label: 'correlation of the intensities' }] : []),
+      ...(k ? [{ value: String(compared), label: compared === 1 ? 'structure compared' : 'structures compared' }] : []),
+    ],
+    curve: null,
+    table: all.length
+      ? {
+          title: 'Best matches',
+          heads: ['Correlation', 'Structure', 'Protein'],
+          numbers: 1,
+          rows: all.slice(0, SITES).map((a) => [fixed(a.correlation, 2), candidateName(a), a.protein ?? '']),
+        }
+      : null,
+    says: c && !k!.clear ? ['Not a clear match: judge it by the R-free of the fit made with its model.'] : [],
+  };
+}
+
 /**
  * The jobs that get a card, in the order people want them: a snapshot, the standard
- * reduction, the fits, then the comparisons in the comparison page's order. A job that
+ * reduction, the search for a known structure, the fits, then the comparisons in the comparison page's order. A job that
  * draws pictures of a fit has none of its own: the fit's card leads to them.
  */
 export function carded(jobs: ProcessingJob[]): ProcessingJob[] {
@@ -181,7 +214,8 @@ export function carded(jobs: ProcessingJob[]): ProcessingJob[] {
   const rank = (j: ProcessingJob) => {
     if (j.question === 'characterise') return 0;
     if (j.question === 'reduce') return j.standard ? 1 : 10 + compared.indexOf(j.pipeline);
-    return j.question === 'fit-ligand' ? 2 : 100;
+    if (j.question === 'assess') return 2;
+    return j.question === 'fit-ligand' ? 3 : 100;
   };
   return jobs.filter((j) => j.question !== PICTURES).sort((a, b) => rank(a) - rank(b));
 }

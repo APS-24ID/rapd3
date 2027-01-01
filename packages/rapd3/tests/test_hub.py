@@ -489,7 +489,7 @@ def test_a_crystal_the_site_knows_is_fitted_with_the_site_s_model(
     )
     assert _run(hub, job, nxmx, tmp_path / "w").state == "succeeded"
     (fit,) = [j for j in hub.jobs(dataset_id=dataset.id) if j.pipeline == "stub-fit"]
-    assert fit.requester == {"kind": "rule", "id": "fit-known-target@1.0"}
+    assert fit.requester == {"kind": "rule", "id": "fit-known-target@1.1"}
     assert (fit.state, fit.standard, fit.waits_for) == ("queued", False, None)
     assert [i["as"] for i in fit.inputs] == ["merged", "model"]
     assert "rule.failed" not in _kinds(hub)

@@ -308,7 +308,8 @@ FIT_SHOWN = "dimple-refine"
 
 def _fit(shown: dict, jobs: dict, results: list[dict]) -> dict | None:
     """The newest ligand fit whose job took its reflections from the shown result's:
-    DIMPLE's where it gave one, so the figures do not change program as others finish."""
+    DIMPLE's where it gave one, so the figures do not change program as others finish.
+    A model rapd3 found by itself stands for one it was given only where it fits better."""
 
     def from_shown(result: dict) -> bool:
         inputs = (jobs.get(result["job_id"]) or {}).get("inputs") or []
@@ -321,9 +322,26 @@ def _fit(shown: dict, jobs: dict, results: list[dict]) -> dict | None:
     ]
     if not fits:
         return None
-    fits = [r for r in fits if (jobs.get(r["job_id"]) or {}).get("pipeline") == FIT_SHOWN] or fits
-    newest = max(fits, key=lambda r: (r["created"], r["_id"]))
-    figures = fit_ligand_1((newest.get("document") or {}).get("summary") or {})
+
+    def figures_of(result: dict) -> dict:
+        return fit_ligand_1((result.get("document") or {}).get("summary") or {})
+
+    def r_free(result: dict) -> float:
+        value = _get(figures_of(result), "r_free", "after")
+        return 1.0 if value is None else value
+
+    def found(result: dict) -> bool:
+        requester = (jobs.get(result["job_id"]) or {}).get("requester") or {}
+        return str(requester.get("id")).startswith("fit-found-structure@")
+
+    def by_dimple(result: dict) -> bool:
+        return (jobs.get(result["job_id"]) or {}).get("pipeline") == FIT_SHOWN
+
+    given = [r for r in fits if not found(r)]
+    given = [r for r in given if by_dimple(r)] or given
+    newest = max(given or fits, key=lambda r: (r["created"], r["_id"]))
+    newest = min([newest, *(r for r in fits if found(r))], key=r_free)
+    figures = figures_of(newest)
     return {name: _round(_get(figures, name, "after"), 3) for name in ("r_work", "r_free")}
 
 

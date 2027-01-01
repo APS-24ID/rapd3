@@ -42,7 +42,7 @@ class Settings(BaseModel):
 
 class SherdPlace:
     name: ClassVar[str] = "sherd-place"
-    version: ClassVar[str] = "1.1.0"
+    version: ClassVar[str] = "1.2.0"
     question: ClassVar[str] = "fit-ligand"
     summary_version: ClassVar[str] = "fit-ligand/1"
     Settings: ClassVar[type[BaseModel]] = Settings
@@ -51,7 +51,7 @@ class SherdPlace:
     reads_images: ClassVar[bool] = False
     needs: ClassVar[dict[str, str]] = {
         "merged": "result:merged",
-        "model": "project_file",
+        "model": "project_file|result:model",
         "free_set": "project_file?",
     }
 
@@ -89,7 +89,7 @@ class SherdPlace:
             if error.negative:
                 raise Negative(error.negative, error.reason, files=[log]) from None
             raise Failed("sherd", error.reason) from None
-        result = s.fit_summary(run, model.ref, free_set)
+        result = s.fit_summary(run, model, free_set)
         if result["refinement"] is None:
             raise Failed("sherd", "its report has no refinement")
         files = [

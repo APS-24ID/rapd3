@@ -221,7 +221,7 @@ class StubFit:
     reads_images: ClassVar[bool] = False
     needs: ClassVar[dict] = {
         "merged": "result:merged",
-        "model": "project_file",
+        "model": "project_file|result:model",
         "free_set": "project_file?",
     }
     data = None
@@ -232,12 +232,13 @@ class StubFit:
             k: {"path": str(i.path), "size": i.path.stat().st_size} for k, i in ctx.inputs.items()
         }
         (w / "inputs.json").write_text(json.dumps(given))
-        model = ctx.inputs["model"].ref
+        model = ctx.inputs["model"]
         summary = json.loads(json.dumps(cd.FIT_SUMMARY))
         summary["model"] |= {
-            "sha256": model["sha256"],
-            "project_id": model["project_id"],
-            "file_name": model["name"],
+            "sha256": model.ref["sha256"],
+            "project_id": None,
+            **model.source,
+            "file_name": model.name,
         }
         log = w / "fit.log"
         log.write_text("fitted\n")

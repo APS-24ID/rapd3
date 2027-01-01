@@ -223,10 +223,11 @@ The planner (`rapd3.planner`, ADR 0004) tells each rule found by the
 `rapd3.rules` entry point of the hub events it listens for, and queues the jobs
 it proposes as the rule's, `{"kind": "rule", "id": "<name>@<version>"}`, which the
 result's provenance keeps. A rule reads the records through a read-only view
-and keeps no state; one that raises is recorded as a `rule.failed` event. Six come with
+and keeps no state; one that raises is recorded as a `rule.failed` event. Eight come with
 rapd3: `reduce-when-complete`, `characterise-when-complete`, `dimple-after-reduce`,
-`fit-known-target` (below), `draw-dimple-pictures`, which has a worker with Coot draw
-DIMPLE's largest sites (ADR 0028), and
+`fit-known-target`, `find-known-structure` and `fit-found-structure` (below),
+`draw-dimple-pictures`, which has a worker with Coot draw DIMPLE's largest sites
+(ADR 0028), and
 `compare-integrations`, which queues the other integrations of a run at priority −10 when
 its standard one ends (ADR 0024), for pipelines some worker takes by name in `--takes`;
 `--min-priority 0` keeps a worker from them;
@@ -279,6 +280,29 @@ model = "insulin.cif"
 
 Each edge may differ by 2% (`within = 0.02`) and each angle by 2°. A dataset whose
 project holds a model is left to `dimple-after-reduce`.
+
+**Crystals nobody has named.** `find-known-structure` looks for a structure already solved
+of the same cell and symmetry (ADR 0030): first among the models refined earlier on the
+same group's data, then in the PDB. A worker with `rapd3-pipelines` compares them with the
+data (`find-structure`), and `fit-found-structure` has sherd fit the one found, so some
+worker must take `sherd-place`. The dataset's page then says "Already published", with the
+entry, or "Placed, not confirmed".
+
+The PDB is looked in only if the hub is started with `--find-structures`. The hub then
+needs to reach `files.wwpdb.org`, `cdn.rcsb.org` and `search.rcsb.org` over HTTPS. It keeps
+a table of the PDB's cells in `pdb/` of its data folder, made anew each week (44 MB
+fetched), and the entries it has fetched in `projects/706462000000000000000000`. Entries'
+ids go outside; a crystal's cell does only when the table is missing or over 14 days old,
+and data never do. `--without-rule find-known-structure` turns all of it off.
+
+```toml
+[find-known-structure]
+within = 0.05                 # how far an edge may be from an entry's; 0.05 at most
+bad_r_free = 0.4              # a model somebody gave has not fitted above this
+
+[find-known-structure.settings]
+keep_waters = false           # take the entry's waters out of the model
+```
 
 **Signals from a beamline.** A site's sender adds a `signal.dataset` to the
 `signals` stream for each change in a collection (signalling note, section 3),

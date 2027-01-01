@@ -45,6 +45,15 @@ class Records:
     def taken(self):
         return getattr(self, "takes", set())
 
+    def summary(self, job_id):
+        return getattr(self, "summaries", {}).get(job_id, {})
+
+    def can_find(self):
+        return getattr(self, "finds", True)
+
+    def own_models(self, dataset_id, summary, *, within, within_degrees):
+        return getattr(self, "own", [])
+
     def dataset(self, dataset_id):
         return {"dataset_id": dataset_id, "meta": getattr(self, "meta", {})}
 

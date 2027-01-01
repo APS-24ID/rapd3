@@ -266,6 +266,30 @@ SHOWN: dict[str, dict] = {
             "nearest": {"chain": WORD, "number": WORD, "name": WORD, "distance": FIGURE},
         },
     },
+    "assess/1": _COMMON
+    | {
+        "known_structure": {
+            "looked_in": WORD,
+            "table_date": WORD,
+            "within": FIGURE,
+            "chosen": FIGURE,
+            "clear": FIGURE,
+            "removed": WORD,
+            "waters_kept": FIGURE,
+            # An own candidate's job is not said, nor what kept one from being compared
+            "candidates": {
+                "source": WORD,
+                "entry": WORD,
+                "origin": WORD,
+                "protein": WORD,
+                "group": WORD,
+                "space_group": WORD,
+                "cell_difference": FIGURE,
+                "correlation": FIGURE,
+                "indexing": WORD,
+            },
+        },
+    },
     "characterise/1": _COMMON
     | {
         "images": {k: FIGURE for k in ("image", "omega", "width", "spots", "indexed")},

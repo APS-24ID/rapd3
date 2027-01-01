@@ -200,6 +200,23 @@ describe('the dataset page', () => {
     expect(card('Snapshots of this sample').textContent).toContain('No snapshot of this sample before this run.');
   });
 
+  it('says what the crystal seems to be once the last fit has ended, on the card of the search', async () => {
+    const hub = new FakeHub();
+    const over = { state: 'succeeded', question: 'assess', pipeline: 'find-structure', standard: false, result_id: 'r7' };
+    const found = job({ job_id: 'a1', ...over });
+    hub.reads = [{ data: processing([job(), found]), seq: 5 }];
+    const { page, streams, settle, card } = await open(hub);
+    expect(page.textContent).not.toContain('Already published');
+    const known = { confirmed: true, source: 'pdb', entry: '1LR2', protein: 'Thaumatin I', r_free: 0.193, result_id: 'r7' };
+    hub.reads = [{ data: { ...processing([job(), found]), known_structure: known }, seq: 6 }];
+    streams.send(eventAt(6, 'job.finished', T(40), { outcome: 'failed' })); // it leaves no result
+    await settle();
+    await settle();
+    expect(card('find-structure').querySelector('.note')?.textContent).toBe('Already published: Thaumatin I (PDB 1LR2), R-free 0.193');
+    expect(card('find-structure').querySelector('.foot a')?.getAttribute('href')).toBe('/results/r7');
+    expect(card('mxi-reduce').textContent).not.toContain('Already published');
+  });
+
   it('leads to the comparison once more than one integration is there', async () => {
     const hub = new FakeHub();
     hub.reads = [{ data: processing([job()]), seq: 5 }];

@@ -45,11 +45,13 @@ from rapd3.runner.pipeline import (
     Failed,
     InputFile,
     Negative,
-    needs,
+    in_words,
+    kinds_of,
     reads_images,
     required,
     secret_names,
     secret_values,
+    wrong_kind,
 )
 from rapd3.runner.programs import DEFAULT_TIMEOUT_S, REDACTED, ProgramError, Runner
 
@@ -310,32 +312,23 @@ def take_inputs(pipeline: type, given: list[dict]) -> dict[str, InputFile]:
     Raises ValueError naming the first input that is missing, of the wrong kind,
     unreadable, or not the file its sha256 says.
     """
-    wanted, must = needs(pipeline), required(pipeline)
     by_name: dict[str, dict] = {}
     for item in given:
         name = item.get("as")
-        if name not in wanted:
+        if kinds_of(pipeline, name or "") is None:
             raise ValueError(f"{pipeline.name} takes no input {name!r}")
         if name in by_name:
             raise ValueError(f"input {name!r} is given twice")
         by_name[name] = item
+    for name in required(pipeline):
+        if name not in by_name:
+            raise ValueError(f"no input {name!r}: {in_words(kinds_of(pipeline, name))}")
     out = {}
-    for name, kind in wanted.items():
-        item = by_name.get(name)
-        if item is None:
-            if name in must:
-                raise ValueError(f"no input {name!r} ({kind})")
-            continue
-        if kind.startswith("result:"):
-            if item.get("kind") != "result" or item.get("role") != kind.removeprefix("result:"):
-                raise ValueError(f"input {name!r} is not a result's {kind.removeprefix('result:')}")
-            keys = _RESULT_KEYS
-        elif kind == "project_file":
-            if item.get("kind") != "project_file":
-                raise ValueError(f"input {name!r} is not a project file")
-            keys = _PROJECT_KEYS
-        else:
-            raise ValueError(f"{pipeline.name} declares input {name!r} of unknown kind {kind!r}")
+    for name, item in by_name.items():
+        kinds = kinds_of(pipeline, name)
+        if problem := wrong_kind(item, kinds):
+            raise ValueError(f"input {name!r} is not {problem}")
+        keys = _RESULT_KEYS if item["kind"] == "result" else _PROJECT_KEYS
         missing = [k for k in (*keys, "path") if not item.get(k)]
         if missing:
             raise ValueError(f"input {name!r} lacks {', '.join(missing)}")

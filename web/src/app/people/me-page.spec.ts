@@ -18,7 +18,7 @@ function hubOf(staff: boolean, groups = [{ group_id: 'g1', group_name: 'Example 
   hub.sessionsAre = [session({ start_time: hours(-50), end_time: hours(-26) })];
   hub.projectsAre = [project()];
   hub.samplesAre = [sample()];
-  hub.rows.set('', { data: { datasets: [{ dataset: dataset(), jobs: [] }], next: null }, seq: 9 });
+  hub.rows.set('', { data: { datasets: [{ dataset: dataset(), jobs: [], known_structure: null }], next: null }, seq: 9 });
   return hub;
 }
 

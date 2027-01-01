@@ -14,7 +14,7 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from rapd3.planner import JobRequest, View
-from rapd3.planner.fit import fits, newest_model
+from rapd3.planner.fit import fits, newest_model, project_file
 
 
 class Options(BaseModel):
@@ -51,8 +51,7 @@ class DimpleAfterReduce:
             event["dataset_id"],
             event["job_id"],
             pipelines=[options.pipeline, *(p for p in options.beside if p in taken)],
-            project_id=project,
-            model=model,
+            model=project_file(project, model),
             free_set=free_set,
             settings={**options.beside_settings, options.pipeline: options.settings},
             priority=event.get("priority", 0),

@@ -118,14 +118,32 @@ describe('a result’s card', () => {
     expect(planned.says).toEqual(['Plan: 940 images of 0.1°, from 211° for 94°, to about 1.52 Å.']);
   });
 
+  it('gives the structure a search found, and those it was told from', () => {
+    const candidates = [
+      { source: 'pdb', entry: '1LR2', protein: 'Thaumatin I', correlation: 0.781 },
+      { source: 'pdb', entry: '1BIK', protein: 'Bikunin', correlation: 0.024 },
+      { source: 'pdb', entry: '9ZZZ', problem: 'could not be fetched' },
+    ];
+    const known_structure = { looked_in: 'table', table_date: '2026-12-25', chosen: 0, clear: true, candidates };
+    const c = cardOf('assess/1', { known_structure })!;
+    expect([c.headline, c.beside, c.line]).toEqual(['Thaumatin I', '1LR2', 'From the PDB, as of 2026-12-25']);
+    expect(c.figures.map((f) => f.value)).toEqual(['0.78', '2']);
+    expect(c.table?.rows[1]).toEqual(['0.02', '1BIK', 'Bikunin']);
+    expect(c.says).toEqual([]);
+    const own = { looked_in: 'own', chosen: 0, clear: false, candidates: [{ source: 'own', correlation: 0.2 }] };
+    const unclear = cardOf('assess/1', { known_structure: own })!;
+    expect([unclear.headline, unclear.beside]).toEqual(['Your group’s earlier model', '']);
+    expect(unclear.says[0]).toContain('Not a clear match');
+  });
+
   it('takes whatever a summary leaves out as missing', () => {
-    for (const version of ['reduce/1', 'fit-ligand/1', 'characterise/1']) expect(cardOf(version, {})).not.toBeNull();
+    for (const version of ['assess/1', 'reduce/1', 'fit-ligand/1', 'characterise/1']) expect(cardOf(version, {})).not.toBeNull();
     expect(cardOf('other/1', {})).toBeNull();
   });
 });
 
 describe('the order of the cards', () => {
-  it('is a snapshot, the standard reduction, the fits, then the comparisons', () => {
+  it('is a snapshot, the standard reduction, the known structure, the fits, then the comparisons', () => {
     const jobs = [
       job({ job_id: '1', pipeline: 'xia2', standard: false }),
       pictureJob(),
@@ -133,8 +151,9 @@ describe('the order of the cards', () => {
       job({ job_id: '3', pipeline: 'dials', standard: false }),
       job({ job_id: '4', pipeline: 'mxi-reduce' }),
       job({ job_id: '5', pipeline: 'mxi-characterise', question: 'characterise' }),
+      job({ job_id: '6', pipeline: 'find-structure', question: 'assess', standard: false }),
     ];
-    expect(carded(jobs).map((j) => j.pipeline)).toEqual(['mxi-characterise', 'mxi-reduce', 'sherd-place', 'dials', 'xia2']);
+    expect(carded(jobs).map((j) => j.pipeline)).toEqual(['mxi-characterise', 'mxi-reduce', 'find-structure', 'sherd-place', 'dials', 'xia2']);
   });
 
   it('ends their curves at the best resolution any reached', () => {

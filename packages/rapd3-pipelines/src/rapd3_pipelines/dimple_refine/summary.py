@@ -12,6 +12,7 @@ from pathlib import Path
 import gemmi
 import numpy as np
 
+from rapd3.runner.pipeline import InputFile
 from rapd3_pipelines import plots
 from rapd3_pipelines.density import nearest, peak, read_model
 from rapd3_pipelines.wrappers.dimple import DimpleRun
@@ -98,15 +99,13 @@ def blobs(run: DimpleRun) -> list[dict]:
     return out[:MAX_BLOBS]
 
 
-def fit_summary(
-    run: DimpleRun, model_ref: dict, model_name: str, free_set: dict | None = None
-) -> dict:
+def fit_summary(run: DimpleRun, model: InputFile, free_set: dict | None = None) -> dict:
     where, program = placement(run)
     return {
         "model": {
-            "sha256": model_ref["sha256"],
-            "project_id": model_ref["project_id"],
-            "file_name": model_name,
+            "sha256": model.ref["sha256"],
+            **model.source,
+            "file_name": model.name,
             "placement": where,
             "program": program,
         },

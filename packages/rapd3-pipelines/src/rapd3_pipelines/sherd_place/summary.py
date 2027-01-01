@@ -13,6 +13,7 @@ from pathlib import Path
 import gemmi
 import numpy as np
 
+from rapd3.runner.pipeline import InputFile
 from rapd3_pipelines import plots
 from rapd3_pipelines.density import nearest, peak, read_model
 from rapd3_pipelines.wrappers.sherd import SherdRun
@@ -97,14 +98,14 @@ def blobs(run: SherdRun) -> tuple[list[dict], list[str | None]]:
     return [blob for blob, _ in out[:MAX_BLOBS]], [label for _, label in out[:MAX_BLOBS]]
 
 
-def fit_summary(run: SherdRun, model_ref: dict, free_set: dict) -> dict:
+def fit_summary(run: SherdRun, model: InputFile, free_set: dict) -> dict:
     by_mr = bool(run.report.get("mr"))
     found, looks_like = blobs(run)
     return {
         "model": {
-            "sha256": model_ref["sha256"],
-            "project_id": model_ref["project_id"],
-            "file_name": model_ref["name"],
+            "sha256": model.ref["sha256"],
+            **model.source,
+            "file_name": model.name,
             "placement": "molecular_replacement" if by_mr else "rigid_body",
             "program": "phaser" if by_mr else "sherd",
         },

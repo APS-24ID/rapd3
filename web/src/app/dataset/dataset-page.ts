@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import type { Dataset, HubEvent, ProcessingJob } from '../api/client';
+import type { Dataset, HubEvent, KnownStructure, ProcessingJob } from '../api/client';
 import { integrations } from '../compare/compare';
 import { between, clock, dateTime, fileName, images, seconds } from '../format';
 import { HUB, LiveMark, OPEN_STREAM } from '../hub';
@@ -114,7 +114,7 @@ import { ResultCard } from './result-card';
                 <r-state [state]="job.state" [label]="stateLabel(job)" />
               </div>
               @if (job.state === 'succeeded' && job.result_id) {
-                <r-result-card [id]="job.result_id" [job]="job" [to]="curvesEnd()" [pictures]="pictures(job)">
+                <r-result-card [id]="job.result_id" [job]="job" [to]="curvesEnd()" [pictures]="pictures(job)" [known]="known(job)">
                   <details>
                     <summary>How it ran</summary>
                     <ng-container [ngTemplateOutlet]="ran" [ngTemplateOutletContext]="{ $implicit: job }" />
@@ -319,6 +319,12 @@ export class DatasetPage {
     return job.question === 'fit-ligand' ? pictureJobOf(this.state()?.jobs ?? [], job.job_id) : null;
   }
 
+  /** What the hub says of a known structure, for the card of the search that found it. */
+  protected known(job: ProcessingJob): KnownStructure | null {
+    const k = this.state()?.known;
+    return k && k.result_id === job.result_id ? k : null;
+  }
+
   protected usedBy(job: ProcessingJob): string {
     const jobs = this.state()?.jobs ?? [];
     return job.used_by
@@ -374,8 +380,7 @@ export class DatasetPage {
 
   private receive(id: string, event: HubEvent): void {
     this.state.update((s) => (s ? apply(s, event) : s));
-    const resultId = (event as { result_id?: unknown }).result_id;
-    if (event.kind === 'job.finished' && typeof resultId === 'string' && event.job_id) {
+    if (event.kind === 'job.finished' && event.job_id) {
       void this.tasks.run(() => this.figures(id, event.job_id as string)); // once
     }
   }
@@ -384,7 +389,7 @@ export class DatasetPage {
     try {
       const { data } = await this.hub.processing(id);
       const job = data.jobs.find((j) => j.job_id === jobId);
-      if (job) this.state.update((s) => (s ? withFigures(s, jobId, job.result, job.inputs) : s));
+      if (job) this.state.update((s) => (s ? withFigures(s, jobId, job.result, job.inputs, data.known_structure ?? null) : s));
     } catch {
       // the figures stay unshown; the result's link is there
     }

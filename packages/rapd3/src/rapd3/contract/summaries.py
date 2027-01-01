@@ -98,13 +98,21 @@ class Reduce1(Summary):
 
 
 class ModelUsed(Model):
-    """The project model DIMPLE placed, and how."""
+    """The model placed, and how: a project's file, or the one another job's result gave,
+    as a known structure found for the crystal (`assess/1`)."""
 
     sha256: Sha256
-    project_id: str = Field(min_length=1)
+    project_id: str | None = Field(None, min_length=1, description="whose file it is")
+    job_id: str | None = Field(None, min_length=1, description="or the job that gave it")
     file_name: str = Field(min_length=1)
     placement: Literal["rigid_body", "molecular_replacement"]
     program: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        if (self.project_id is None) == (self.job_id is None):
+            raise ValueError("a model is a project's file or a job's, one of them")
+        return self
 
 
 class BeforeAfter(Model):
@@ -308,6 +316,82 @@ class Characterise1(Summary):
         return self
 
 
+class Candidate(Model):
+    """A structure whose cell and symmetry are the crystal's, and how its intensities
+    compare with the data's."""
+
+    source: Literal["pdb", "own"] = Field(
+        description="pdb: a PDB entry; own: a model refined on an earlier dataset of the group's"
+    )
+    entry: str | None = Field(None, description="the PDB entry's id, e.g. 1THW")
+    job_id: str | None = Field(None, description="the job whose refined model it is")
+    origin: str | None = Field(
+        None, description="the PDB entry an own model began as, where rapd3 found it"
+    )
+    protein: str | None = Field(None, description="what the entry calls its largest molecule")
+    group: str | None = Field(None, description="entries of the same molecules share one")
+    space_group: str | None = Field(None, description="its own, Hermann–Mauguin")
+    cell_difference: float | None = Field(
+        None, ge=0, description="of the edge that differs most, a fraction"
+    )
+    correlation: float | None = Field(
+        None, ge=-1, le=1, description="of the intensities, 10 to 3 Å, in the best indexing"
+    )
+    indexing: str | None = Field(None, description="the data's index as the entry's, e.g. h,k,l")
+    problem: str | None = Field(None, description="why it was not compared")
+
+    @model_validator(mode="after")
+    def _named(self):
+        if (self.entry is None) == (self.job_id is None) or (self.source == "pdb") != bool(
+            self.entry
+        ):
+            raise ValueError("a pdb candidate names its entry, an own one its job")
+        return self
+
+
+class KnownStructure(Model):
+    """A search for a structure already solved that is this crystal's (ADR 0030)."""
+
+    looked_in: Literal["own", "table", "search"] = Field(
+        description="own: the group's earlier results; table: the site's table of PDB cells; "
+        "search: the PDB's search service, when the table could not be used"
+    )
+    table_date: str | None = Field(None, description="the PDB's list the table was made from")
+    within: float | None = Field(None, gt=0, description="how far a cell's edge might differ")
+    candidates: list[Candidate] = Field(default_factory=list, description="best first")
+    chosen: int | None = Field(None, ge=0, description="its place in `candidates`, from 0")
+    clear: bool | None = Field(
+        None, description="whether the chosen one stands clear of every other molecule"
+    )
+    removed: list[str] = Field(
+        default_factory=list, description="taken out of the chosen model, e.g. A 301 TLA"
+    )
+    waters_kept: bool | None = None
+
+    @model_validator(mode="after")
+    def _chosen(self):
+        if self.chosen is not None and self.chosen >= len(self.candidates):
+            raise ValueError("the chosen candidate is not in the list")
+        return self
+
+
+class Assess1(Summary):
+    """`assess/1`: what the merged data say of the crystal beyond their statistics.
+
+    So far whether it is a known structure. Twinning and anomalous signal are to be
+    optional parts beside it.
+    """
+
+    question: ClassVar[str] = "assess"
+    version: ClassVar[int] = 1
+    negative_reasons: ClassVar[frozenset[str]] = frozenset(
+        {"no_known_structure", "too_few_reflections"}
+    )
+    required_on_success: ClassVar[tuple[str, ...]] = ("known_structure",)
+
+    known_structure: KnownStructure | None = None
+
+
 class DrawnPicture(Model):
     """One picture of a fit: the label its file has, and what it is of."""
 
@@ -329,7 +413,7 @@ class PictureFit1(Summary):
 
 
 SUMMARIES: dict[str, type[Summary]] = {
-    c.name(): c for c in (Reduce1, FitLigand1, Characterise1, PictureFit1)
+    c.name(): c for c in (Reduce1, FitLigand1, Characterise1, Assess1, PictureFit1)
 }
 
 

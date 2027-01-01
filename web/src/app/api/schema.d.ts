@@ -2641,6 +2641,39 @@ export interface components {
                 [key: string]: components["schemas"]["FieldRule"];
             };
         };
+        /**
+         * KnownStructureOut
+         * @description A structure already solved that the crystal seems to be (ADR 0030).
+         */
+        KnownStructureOut: {
+            /**
+             * Confirmed
+             * @description whether its model, placed and refined, fits the data
+             */
+            confirmed: boolean;
+            /**
+             * Source
+             * @description pdb: a PDB entry; own: the group's own earlier model
+             */
+            source: string;
+            /**
+             * Entry
+             * @description the PDB entry, also the one an own model began as
+             */
+            entry: string | null;
+            /** Protein */
+            protein: string | null;
+            /**
+             * R Free
+             * @description the best fit's
+             */
+            r_free: number | null;
+            /**
+             * Result Id
+             * @description the result that found it
+             */
+            result_id: string;
+        };
         /** LedgerPlace */
         LedgerPlace: {
             /**
@@ -3465,6 +3498,7 @@ export interface components {
              * @description oldest first
              */
             jobs: components["schemas"]["ProcessingJob"][];
+            known_structure: components["schemas"]["KnownStructureOut"] | null;
         };
         /** ProcessingJob */
         ProcessingJob: {

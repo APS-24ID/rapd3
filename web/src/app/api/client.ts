@@ -15,6 +15,7 @@ export type Dataset = Schemas['DatasetOut'];
 export type DatasetPage = Schemas['DatasetPage'];
 export type Processing = Schemas['Processing'];
 export type ProcessingJob = Schemas['ProcessingJob'];
+export type KnownStructure = Schemas['KnownStructureOut'];
 export type ResultFigures = Schemas['ResultFigures'];
 export type HubEvent = Schemas['EventOut'];
 export type Me = Schemas['Me'];
